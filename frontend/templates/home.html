@@ -1,0 +1,148 @@
+{% extends "base.html" %}
+{% load sitetext advertising %}
+{% block head %}<link rel="stylesheet" href="{% static_v 'css/home-platform.css' %}">{% endblock %}
+{% block content %}
+<main class="home-platform page-width">
+  <section class="home-hero" aria-labelledby="home-hero-title">
+    <div class="home-hero-copy">
+      <p class="home-hero-kicker">{% t "platform.hero_kicker" %}</p>
+      <h1 id="home-hero-title">{% t "platform.hero_title" %}</h1>
+      <p class="home-hero-body">{% t "platform.hero_body" %}</p>
+      {% if not user.is_authenticated and site_config.registration_needs_invite %}<p class="workspace-help">{% t "journey.invite_notice" %}</p>{% endif %}
+      <div class="home-hero-actions">
+        <a class="btn btn-primary btn-lg" href="{% url 'books:shelf' %}">{% t "platform.hero_read" %}{% include "partials/icon.html" with name="arrow" %}</a>
+        <a class="btn btn-secondary btn-lg" href="{{ creator_entry_url }}">{% t "platform.creator" %}</a>
+      </div>
+    </div>
+    {# 封面拼貼與紅線球只是裝飾，螢幕閱讀器略過。 #}
+    <div class="home-hero-art" aria-hidden="true">
+      <img class="home-hero-cover home-hero-cover-left" src="{% static_v 'images/editorial/cover-night-road-small.webp' %}" width="240" height="360" alt="" decoding="async">
+      <img class="home-hero-cover home-hero-cover-center" src="{% static_v 'images/editorial/cover-sea-small.webp' %}" width="240" height="360" alt="" fetchpriority="high" decoding="async">
+      <img class="home-hero-cover home-hero-cover-right" src="{% static_v 'images/editorial/cover-space-small.webp' %}" width="240" height="360" alt="" decoding="async">
+      <img class="home-hero-mascot" src="{% static_v 'images/mascot/read.svg' %}" width="260" height="268" alt="">
+    </div>
+  </section>
+  {% if user.is_authenticated %}
+  <nav class="home-resume" aria-label="{% t 'journey.resume' %}">
+    {% if resume_reading %}
+      <a class="home-resume-card" href="{{ resume_reading.url }}">
+        <span class="home-resume-icon" aria-hidden="true">{% include "partials/icon.html" with name="book" %}</span>
+        <span class="home-resume-copy"><span>{% t "journey.read" %}</span><strong>{{ resume_reading.title }}</strong></span>
+        <span class="home-resume-arrow" aria-hidden="true">{% include "partials/icon.html" with name="chevron-right" %}</span>
+      </a>
+    {% else %}
+      <a class="home-resume-card" href="{% url 'books:shelf' %}">
+        <span class="home-resume-icon" aria-hidden="true">{% include "partials/icon.html" with name="search" %}</span>
+        <span class="home-resume-copy"><strong>{% t "journey.find" %}</strong></span>
+        <span class="home-resume-arrow" aria-hidden="true">{% include "partials/icon.html" with name="chevron-right" %}</span>
+      </a>
+    {% endif %}
+    {% if resume_book %}
+      <a class="home-resume-card" href="{{ resume_studio_url }}">
+        <span class="home-resume-icon" aria-hidden="true">{% include "partials/icon.html" with name="pen" %}</span>
+        <span class="home-resume-copy"><span>{% t "ui.resume_writing" %}</span><strong>{{ resume_book.title }}</strong></span>
+        <span class="home-resume-arrow" aria-hidden="true">{% include "partials/icon.html" with name="chevron-right" %}</span>
+      </a>
+    {% else %}
+      <a class="home-resume-card" href="{% url 'books:new_book' %}">
+        <span class="home-resume-icon" aria-hidden="true">{% include "partials/icon.html" with name="pen" %}</span>
+        <span class="home-resume-copy"><strong>{% t "journey.create" %}</strong></span>
+        <span class="home-resume-arrow" aria-hidden="true">{% include "partials/icon.html" with name="chevron-right" %}</span>
+      </a>
+    {% endif %}
+    <a class="home-resume-card" href="{% url 'books:inbox' %}">
+      <span class="home-resume-icon" aria-hidden="true"><svg class="ui-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg></span>
+      <span class="home-resume-copy"><strong>{% t "inbox.title" %}</strong></span>
+      <span class="home-resume-arrow" aria-hidden="true">{% include "partials/icon.html" with name="chevron-right" %}</span>
+    </a>
+  </nav>
+  {% endif %}
+  <section class="home-section" aria-labelledby="home-genres-title">
+    <header class="home-section-head">
+      <div><h2 id="home-genres-title">{% t "platform.choose_story" %}</h2><p>{% t "platform.welcome" %}</p></div>
+      <a class="home-more" href="{% url 'books:shelf' %}?state=finished">{% t "platform.finished_link" %}{% include "partials/icon.html" with name="arrow" %}</a>
+    </header>
+    <nav class="home-genres" aria-label="{% t 'ui.genre_filter' %}">
+      <a class="genre-tile genre-all" href="{% url 'books:shelf' %}"><span>{% t "shelf.filter_all" %}</span></a>
+      {% for genre in home_genres %}<a class="genre-tile" href="{% url 'books:shelf' %}?genre={{ genre.name|urlencode }}"><span>{{ genre.name }}</span><small class="tnum">{% t "ui.work_count" n=genre.public_count %}</small></a>{% endfor %}
+    </nav>
+  </section>
+  {% ad_slot 'home_banner' %}
+  <section class="home-section home-book-section" aria-labelledby="home-updated-heading" data-home-rail>
+    <header class="home-section-head">
+      <div><h2 id="home-updated-heading">{% t "platform.updated_title" %}</h2><p>{% t "platform.updated_note" %}</p></div>
+      <div class="section-actions">
+        <a class="home-more" href="{% url 'books:shelf' %}?sort=updated">{% t "platform.more" %}{% include "partials/icon.html" with name="arrow" %}</a>
+        <div class="rail-buttons" data-rail-controls hidden>
+          <button type="button" data-rail-prev aria-controls="home-updated" aria-label="{% t 'platform.previous' %}">{% include "partials/icon.html" with name="chevron-left" %}</button>
+          <button type="button" data-rail-next aria-controls="home-updated" aria-label="{% t 'platform.next' %}">{% include "partials/icon.html" with name="chevron-right" %}</button>
+        </div>
+      </div>
+    </header>
+    <div class="home-book-rail" id="home-updated" data-rail-track>
+      {% for book in featured %}{% include "partials/book_card.html" with compact=True %}{% empty %}<div class="empty-state"><p>{% t "shelf.empty" %}</p></div>{% endfor %}
+    </div>
+  </section>
+  {% if featured %}
+  <section class="home-feature" aria-labelledby="home-feature-title">
+    <div class="home-feature-cover">{% include "partials/book_cover.html" with book=featured.0 %}</div>
+    <div class="home-feature-copy">
+      <span class="feature-label">{% t "platform.pick_label" %}</span>
+      <h2 id="home-feature-title">{{ featured.0.title }}</h2>
+      <p class="feature-author">{{ featured.0.author_name }} · {% if featured.0.genre %}{{ featured.0.genre.name }}{% else %}{% t "book.uncategorized" %}{% endif %}</p>
+      {% if featured.0.blurb %}<p class="feature-blurb">{{ featured.0.blurb|truncatechars:160 }}</p>{% endif %}
+      <a class="btn btn-primary btn-lg" href="{% url 'books:reader' featured.0.pk %}">{% t "reader_library.start_reading" %}{% include "partials/icon.html" with name="arrow" %}</a>
+    </div>
+  </section>
+  {% endif %}
+  {% ad_slot 'home_feed' %}
+  <section class="home-section home-book-section" aria-labelledby="home-finished-heading" data-home-rail>
+    <header class="home-section-head">
+      <div><h2 id="home-finished-heading">{% t "platform.finished_title" %}</h2><p>{% t "platform.finished_note" %}</p></div>
+      <div class="section-actions">
+        <a class="home-more" href="{% url 'books:shelf' %}?state=finished">{% t "platform.more" %}{% include "partials/icon.html" with name="arrow" %}</a>
+        <div class="rail-buttons" data-rail-controls hidden>
+          <button type="button" data-rail-prev aria-controls="home-finished" aria-label="{% t 'platform.previous' %}">{% include "partials/icon.html" with name="chevron-left" %}</button>
+          <button type="button" data-rail-next aria-controls="home-finished" aria-label="{% t 'platform.next' %}">{% include "partials/icon.html" with name="chevron-right" %}</button>
+        </div>
+      </div>
+    </header>
+    <div class="home-book-rail" id="home-finished" data-rail-track>
+      {% for book in completed_books %}{% include "partials/book_card.html" with compact=True %}{% empty %}<div class="empty-state"><p>{% t "platform.no_finished" %}</p><a href="{% url 'books:shelf' %}">{% t "platform.nav_discover" %}</a></div>{% endfor %}
+    </div>
+  </section>
+  <div class="home-panels">
+    <section class="home-panel home-ranking" aria-labelledby="home-long-title">
+      <header><h2 id="home-long-title">{% t "platform.long_title" %}</h2><p>{% t "platform.long_note" %}</p></header>
+      <ol>
+        {% for book in long_books %}
+        <li><a href="{% url 'books:reader' book.pk %}">
+          <span class="rank-number tnum" aria-hidden="true">{{ forloop.counter|stringformat:'02d' }}</span>
+          <span class="rank-cover">{% include "partials/book_cover.html" %}</span>
+          <span class="rank-copy"><strong>{{ book.title }}</strong><small>{{ book.author_name }}</small></span>
+          <span class="rank-words tnum">{% t "catalog.word_count" n=book.total_words|kcomma %}</span>
+        </a></li>
+        {% empty %}<li class="ranking-empty">{% t "shelf.empty" %}</li>{% endfor %}
+      </ol>
+      <a class="home-more" href="{% url 'books:shelf' %}?sort=length">{% t "platform.more" %}{% include "partials/icon.html" with name="arrow" %}</a>
+    </section>
+    <div class="home-panel-column">
+      {% if featured_authors %}
+      <section class="home-panel home-authors" aria-labelledby="home-authors-title">
+        <header><h2 id="home-authors-title">{% t "platform.authors" %}</h2><p>{% t "platform.authors_note" %}</p></header>
+        <ul>
+          {% for author in featured_authors %}<li><a class="home-author" href="{% url 'books:shelf' %}?q={{ author.name|urlencode }}"><span class="author-avatar" aria-hidden="true">{{ author.name|slice:':1' }}</span><span class="home-author-copy"><strong>{{ author.name }}</strong><small>{{ author.book.title }}</small></span>{% include "partials/icon.html" with name="chevron-right" %}</a></li>{% endfor %}
+        </ul>
+      </section>
+      {% endif %}
+      {% ad_slot 'home_sidebar' %}
+    </div>
+  </div>
+  <section class="home-creator" aria-labelledby="home-creator-title">
+    <img class="home-creator-mascot" src="{% static_v 'images/mascot/write.svg' %}" width="276" height="250" alt="" loading="lazy" decoding="async">
+    <div><h2 id="home-creator-title">{% t "home.title" %}</h2><p>{% t "platform.creator_body" %}</p></div>
+    <a class="btn btn-secondary btn-lg" href="{{ creator_entry_url }}">{% t "platform.creator_link" %}{% include "partials/icon.html" with name="arrow" %}</a>
+  </section>
+</main>
+{% endblock %}
+{% block scripts %}<script src="{% static_v 'js/home-platform.js' %}" nonce="{{ csp_nonce }}"></script>{% endblock %}

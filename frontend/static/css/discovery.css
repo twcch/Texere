@@ -1,0 +1,84 @@
+/* 探索篩選與共用分頁；欄位與連結維持 Django 的正式契約。
+   頁首面板的外觀在 platform.css 的 .page-heading；這裡只排探索專屬的內容。 */
+.discovery-heading-copy { flex: 1 1 420px; min-width: 0; }
+.discovery-heading-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; max-width: 100%; }
+.discovery-heading-actions .btn { max-width: 100%; white-space: normal; }
+.discovery-heading-actions .ui-icon { width: 16px; height: 16px; }
+.discovery-total { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px; border-radius: var(--radius-pill); background: var(--color-chip-bg); color: var(--color-chip-text); font-size: 15px; font-weight: 700; overflow-wrap: anywhere; }
+.discovery-total .ui-icon { width: 18px; height: 18px; }
+
+/* 分類：一列可換行的膠囊。 */
+.discovery-category { margin: 0 0 24px; }
+.shelf-page .filter-chips { gap: 10px; margin: 0; }
+.shelf-page .filter-chip { max-width: 100%; overflow-wrap: anywhere; transition: color .15s, background-color .15s, border-color .15s; }
+.shelf-page .filter-chip:focus-visible, .discovery-filter-panel > summary:focus-visible, .discovery-filter-token:focus-visible, .collection-page:focus-visible { outline: 3px solid var(--color-action-bg); outline-offset: 3px; }
+
+/* 搜尋與篩選卡 */
+.shelf-page .discovery-toolbar { display: block; margin-bottom: 32px; padding: 24px; border: 2px solid var(--color-divider); border-radius: var(--radius-xl); background: var(--color-surface); box-shadow: var(--edge); }
+.discovery-form { min-width: 0; }
+.discovery-form .search-form { position: relative; align-items: center; gap: 12px; margin-bottom: 0; padding-bottom: 4px; }
+.discovery-search-icon { position: absolute; top: 0; bottom: 4px; left: 16px; display: grid; place-items: center; color: var(--color-muted); pointer-events: none; }
+.discovery-search-icon .ui-icon { width: 20px; height: 20px; }
+.discovery-form .search-form input { height: 48px; padding-left: 46px; }
+.discovery-form .search-form > .btn { min-height: 48px; padding-inline: 24px; border-radius: var(--radius-btn); font-size: 16px; }
+.discovery-filter-panel { margin-top: 18px; }
+.discovery-filter-panel > summary { display: flex; align-items: center; gap: 9px; min-height: 48px; color: var(--color-text); font-size: 15px; font-weight: 700; list-style: none; cursor: pointer; }
+.discovery-filter-panel > summary::-webkit-details-marker { display: none; }
+.discovery-filter-panel > summary .ui-icon { width: 18px; height: 18px; color: var(--color-primary); }
+.discovery-filter-chevron { display: inline-flex; margin-left: auto; transition: transform .15s; }
+.discovery-filter-panel[open] .discovery-filter-chevron { transform: rotate(90deg); }
+.discovery-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); align-items: end; gap: 16px; padding-bottom: 4px; }
+.discovery-options label { display: grid; gap: 6px; min-width: 0; color: var(--color-text); font-size: 14px; font-weight: 700; }
+.discovery-options .input { width: 100%; font-weight: 400; }
+.discovery-options .btn { min-height: 48px; }
+.discovery-search-help { margin: 14px 0 0; color: var(--color-muted); font-size: 13px; line-height: 1.7; overflow-wrap: anywhere; }
+
+/* 結果標題列與已套用的篩選 */
+.shelf-page .results-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 16px; margin-bottom: 20px; }
+.discovery-results-copy { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; min-width: 0; }
+.shelf-page .results-heading h2 { margin: 0; font: 900 28px/1.35 var(--font-display); letter-spacing: .01em; overflow-wrap: anywhere; }
+.shelf-page .results-heading p { margin: 0; color: var(--color-muted); font-size: 15px; }
+.discovery-current-sort { display: inline-flex; align-items: center; flex: none; max-width: 100%; min-height: 28px; padding: 0 12px; border-radius: var(--radius-pill); background: color-mix(in srgb, var(--color-text) 6%, var(--color-surface)); color: var(--color-text-2); font-size: 13px; font-weight: 700; overflow-wrap: anywhere; }
+.discovery-applied { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: -4px 0 20px; }
+.discovery-applied .discovery-filter-token { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; min-height: var(--tap-min); padding: 0 8px 0 14px; border: 2px solid var(--color-accent-200); border-radius: var(--radius-pill); background: var(--color-primary-soft); color: var(--color-primary); font-size: 14px; font-weight: 700; line-height: 1.4; text-decoration: none; }
+.discovery-filter-token > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.discovery-filter-token > span:last-child { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: 50%; background: var(--color-surface); color: var(--color-text-2); font-size: 16px; line-height: 1; }
+.discovery-applied .discovery-filter-token:hover { border-color: var(--color-action-bg); }
+.discovery-applied .discovery-reset { display: inline-flex; align-items: center; min-height: var(--tap-min); margin-left: auto; color: var(--color-primary); font-size: 14px; font-weight: 700; }
+
+/* 共用分頁（partials/pagination.html）：會員中心與兌換訂單也用這一組。 */
+.collection-pagination { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px; margin: 36px 0 8px; padding-bottom: 3px; }
+.collection-pages { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; }
+.collection-page { display: inline-grid; place-items: center; min-width: var(--tap-min); min-height: var(--tap-min); border: 2px solid var(--color-divider); border-radius: var(--radius-md); background: var(--color-surface); color: var(--color-text-2); font: 800 15px/1 var(--font-display); text-decoration: none; }
+.collection-page:hover { border-color: var(--color-action-bg); color: var(--color-primary); }
+.collection-page.is-current { border-color: var(--color-action-bg); background: var(--color-action-bg); color: var(--color-on-action); }
+.pagination-ellipsis { color: var(--color-muted); font-size: 13px; }
+
+@media (min-width: 761px) {
+  /* 寬螢幕篩選常駐展開，摘要列只在手機出現。 */
+  .discovery-filter-panel > summary { display: none; }
+}
+@media (max-width: 760px) {
+  .shelf-page .discovery-toolbar { padding: 20px; }
+  .discovery-filter-panel { margin-top: 12px; padding: 0 4px; border-top: 2px solid var(--color-divider); }
+  .discovery-filter-panel[open] .discovery-options { padding-top: 4px; }
+  .discovery-options { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+}
+@media (max-width: 560px) {
+  /* 分類改為橫向捲動，不折成好幾列。 */
+  .shelf-page .discovery-category { margin-inline: -16px; padding-inline: 16px; }
+  .shelf-page .filter-chips { flex-wrap: nowrap; overflow-x: auto; padding: 2px 2px 6px; scroll-snap-type: x proximity; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+  .shelf-page .filter-chips::-webkit-scrollbar { display: none; }
+  .shelf-page .filter-chip { flex: none; white-space: nowrap; scroll-snap-align: start; }
+  .shelf-page .discovery-toolbar { padding: 16px; }
+  .discovery-form .search-form { flex-wrap: wrap; }
+  .discovery-search-icon { bottom: auto; height: 48px; }
+  .discovery-form .search-form > .btn { padding-inline: 16px; }
+  .discovery-form .search-form > .btn-ghost { flex-basis: 100%; justify-content: flex-start; padding-left: 0; }
+  .discovery-options { gap: 10px; }
+  .shelf-page .results-heading h2 { font-size: 22px; }
+  .collection-pages { gap: 6px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .shelf-page .filter-chip, .discovery-filter-chevron { transition: none; }
+}

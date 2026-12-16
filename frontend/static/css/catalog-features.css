@@ -1,0 +1,16 @@
+/* 正式標籤編輯與作品標籤；沿用全站字級、色彩和操作尺寸。 */
+.catalog-tags-page { max-width: 820px; }
+.catalog-tags-form { display: grid; gap: 12px; padding: 28px; border: 2px solid var(--color-divider); border-radius: var(--radius-xl); background: var(--color-surface); box-shadow: var(--edge); }
+.catalog-tags-form label { font-weight: 700; }
+.catalog-tags-form textarea { width: 100%; min-height: 130px; resize: vertical; }
+.catalog-help { margin: 0 0 18px; color: var(--color-muted); font-size: 14px; line-height: 1.7; }
+.catalog-form-actions { display: flex; flex-wrap: wrap; align-items: end; gap: 14px; padding-bottom: 4px; }
+.catalog-form-errors { color: var(--color-danger); font-weight: 700; line-height: 1.7; }
+/* 作品標籤：小而清楚的連結，至少 32px 高（手機 44px）。 */
+.catalog-work-tags { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 0; }
+.catalog-work-tags a { display: inline-flex; align-items: center; min-height: 32px; max-width: 100%; color: var(--color-primary); font-size: 14px; font-weight: 700; text-decoration: none; overflow-wrap: anywhere; }
+.catalog-work-tags a:hover { text-decoration: underline; }
+@media (max-width: 560px) {
+  .catalog-tags-form { padding: 20px; }
+  .catalog-work-tags a { min-height: 44px; }
+}

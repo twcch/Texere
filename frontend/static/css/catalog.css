@@ -1,0 +1,96 @@
+/* 共用作品目錄：封面（原創插畫＋白色題簽）與作品卡。
+   compact（首頁書列）是直式卡：封面在上、文字在下；其他列表是橫式卡：左封面、右文字。
+   封面上的書名是一張直書的白色題簽，像貼在書封上的籤條；題簽字級由 --cover-title-size 控制，
+   縮圖（寬度小於約 90px）由各頁隱藏題簽。 */
+
+/* — 封面 — */
+.book-cover {
+  position: relative; isolation: isolate; overflow: hidden;
+  display: block; width: 158px; height: auto; aspect-ratio: 2 / 3;
+  padding: 0; border-radius: 12px;
+  background: var(--cover-bg); color: #212529; box-shadow: none;
+}
+.book-cover::before { display: none; }
+/* 細內框：淺色插畫放在白底上也有邊界。 */
+.book-cover::after { content: ""; position: absolute; inset: 0; z-index: 3; border: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px #0f15201a; opacity: 1; pointer-events: none; }
+.cover-art { position: absolute; inset: 0; z-index: 0; display: block; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+.book-cover .cover-imprint, .book-cover .cover-author, .book-cover .cover-motif { display: none; }
+.book-cover .cover-title {
+  position: absolute; z-index: 2; top: 7%; left: 7%;
+  display: block; max-width: 42%; max-height: 74%; margin: 0; padding: .7em .36em; overflow: hidden;
+  writing-mode: vertical-rl; text-orientation: mixed;
+  border-radius: 6px; background: #fff; color: #212529; text-shadow: none;
+  font: 700 var(--cover-title-size, 13px)/1.3 var(--font-reading); letter-spacing: .14em;
+  -webkit-line-clamp: unset; overflow-wrap: anywhere;
+  box-shadow: 0 2px 0 #0f15202e;
+}
+
+/* — 作品卡 — */
+.book-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(480px, 100%), 1fr)); gap: 20px; }
+.public-book {
+  display: grid; grid-template-columns: 132px minmax(0, 1fr); align-items: start; gap: 18px;
+  min-width: 0; min-height: 0; padding: 16px; overflow: visible;
+  border: 2px solid var(--color-divider); border-radius: var(--radius-xl);
+  background: var(--color-surface); box-shadow: var(--edge); color: var(--color-text);
+  text-decoration: none; transition: border-color .16s;
+}
+.public-book:hover, .public-book:focus-within { border-color: var(--color-accent-200); box-shadow: var(--edge); color: var(--color-text); }
+.public-book-compact { display: flex; flex-direction: column; gap: 12px; padding: 12px 12px 16px; }
+.book-cover-stage {
+  position: relative; display: block; width: 100%; height: auto; min-height: 0; padding: 0; overflow: hidden;
+  aspect-ratio: 2 / 3; border-radius: 12px; background: var(--color-surface-soft); box-shadow: none;
+  /* 封面本身是連結：連結底線不可穿過題簽。 */
+  text-decoration: none;
+}
+.book-cover-stage .book-cover { width: 100%; height: 100%; border-radius: inherit; }
+.book-cover-stage:focus-visible, .book-card-title-link:focus-visible, .book-card-read:focus-visible { outline: 3px solid var(--color-action-bg); outline-offset: 3px; }
+
+/* 文字區撐滿卡片高度，底列以 margin-top: auto 讓同列卡片的按鈕對齊。 */
+.book-card-copy { display: flex; flex: 1; flex-direction: column; gap: 8px; min-width: 0; align-self: stretch; padding: 0; }
+.public-book-compact .book-card-copy { gap: 6px; padding: 0 4px; }
+.public-book .card-title { margin: 0; color: var(--color-text); font: 700 20px/1.45 var(--font-body); letter-spacing: 0; overflow-wrap: anywhere; }
+.public-book-compact .card-title { font-size: 17px; }
+/* 兩行截斷放在連結本身：整個標題區塊都可點。 */
+.book-card-title-link { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; padding-block: 1px; color: inherit; text-decoration: none; }
+.book-card-title-link:hover { color: var(--color-primary); text-decoration: underline; text-underline-offset: 3px; }
+.book-card-author { margin: 0; overflow: hidden; color: var(--color-muted); font-size: 14px; line-height: 1.6; text-overflow: ellipsis; white-space: nowrap; }
+.book-card-author a { color: inherit; text-decoration: none; }
+.book-card-author a:hover { color: var(--color-primary); text-decoration: underline; }
+
+/* 分類與連載狀態：同一列的 chip。 */
+.book-card-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; margin-top: 2px; }
+.public-book .card-kicker { max-width: 100%; margin: 0; overflow: hidden; text-overflow: ellipsis; }
+
+.public-book .card-body { display: -webkit-box; flex: none; margin: 0; overflow: hidden; color: var(--color-text-2); font-size: 15px; line-height: 1.7; overflow-wrap: anywhere; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
+.public-book-compact .card-body { display: none; }
+
+.book-card-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 12px; margin-top: auto; padding-top: 4px; }
+.book-card-stat-row { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; min-width: 0; color: var(--color-muted); font: 400 13px/1.6 var(--font-display); }
+.book-card-stat-row > span { white-space: nowrap; }
+.book-card-update { display: inline-flex; gap: 4px; }
+/* 閱讀入口：與封面、書名（作品介紹）分開的直接閱讀按鈕。 */
+.book-card-read {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: var(--tap-min); padding: 0 16px;
+  border: 2px solid var(--color-line-strong); border-radius: var(--radius-md);
+  background: var(--color-surface); color: var(--color-primary); box-shadow: var(--edge-sm);
+  font: 700 15px/1 var(--font-display); text-decoration: none; white-space: nowrap;
+  transition: background-color .15s;
+}
+.book-card-read:hover { background: var(--color-primary-soft); color: var(--color-primary); text-decoration: none; }
+.book-card-read:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--color-line-strong); }
+.book-card-read .ui-icon { width: 16px; height: 16px; }
+.public-book-compact .book-card-foot { flex-direction: column; align-items: stretch; gap: 10px; }
+.public-book-compact .book-card-stat-row > span:nth-child(2) { display: none; }
+
+@media (max-width: 560px) {
+  .public-book { grid-template-columns: 96px minmax(0, 1fr); gap: 14px; padding: 12px; }
+  .public-book-compact { padding: 10px 10px 14px; }
+  .public-book .card-title { font-size: 17px; }
+  .public-book .card-body { font-size: 14px; -webkit-line-clamp: 2; }
+  .public-book .book-cover { --cover-title-size: 12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .public-book, .book-card-read { transition: none; }
+  .book-card-read:active { transform: none; }
+}

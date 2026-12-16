@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% load sitetext %}
+{% block title %}{% t "catalog.tags_title" %} — {{ book.title }} — {{ site_config.site_name }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static_v 'css/workspace.css' %}"><link rel="stylesheet" href="{% static_v 'css/studio-platform.css' %}"><link rel="stylesheet" href="{% static_v 'css/catalog-features.css' %}">{% endblock %}
+{% block content %}
+{# 與工作台同一個頂列與頁籤列；入口在全局設定的右欄，所以亮起「全局設定」。 #}
+{% include "books/partials/studio_chrome.html" with active_tab="settings" tab_current="true" %}
+<main class="page-width page-pad catalog-tags-page">
+  <header class="page-heading"><div><p class="kicker">{{ book.title }}</p><h1>{% t "catalog.tags_title" %}</h1></div></header>
+  <form method="post" class="catalog-tags-form" data-form-assist data-unsaved-guard>
+    {% csrf_token %}
+    {% if form.errors %}<div class="catalog-form-errors" id="catalog-tags-error" role="alert" tabindex="-1" data-form-errors>{{ form.non_field_errors }}{{ form.tags.errors }}</div>{% endif %}
+    <label for="{{ form.tags.id_for_label }}">{{ form.tags.label }}</label>
+    <p id="catalog-tags-help" class="catalog-help">{{ form.tags.help_text }}</p>
+    <textarea class="input" name="tags" id="{{ form.tags.id_for_label }}" rows="4" aria-describedby="catalog-tags-help{% if form.errors %} catalog-tags-error{% endif %}"{% if form.tags.errors %} aria-invalid="true"{% endif %}>{{ form.tags.value|default_if_none:"" }}</textarea>
+    <div class="catalog-form-actions"><button class="btn btn-primary" type="submit">{% t "catalog.tags_save" %}</button><a class="btn btn-secondary" href="{% url 'books:studio' book.pk %}">{% t "catalog.back_studio" %}</a></div>
+  </form>
+</main>
+{% endblock %}
