@@ -1,0 +1,44 @@
+/* 作者追蹤及作品更新，沿用平台配色、卡片及原生表單。 */
+/* 頁首沿用內頁的藍色標題面板（與 .page-heading 相同的底色、圓角與留白）。 */
+.following-heading { display: flex; justify-content: space-between; align-items: center; gap: 24px 40px; margin-bottom: 28px; padding: 36px 44px; border-radius: var(--radius-panel); background: var(--color-primary-soft); }
+.following-heading h1 { margin: 12px 0 8px; font: 900 clamp(28px, 3.4vw, 36px)/1.3 var(--font-display); overflow-wrap: anywhere; }
+.following-heading h1:first-child { margin-top: 0; }
+.following-heading .page-lede { max-width: 760px; margin: 0; line-height: 1.8; }
+.following-heading .kicker { margin: 0; }
+.following-heading > form, .following-heading > .btn { flex: none; }
+.following-author-heading { display: flex; align-items: center; gap: 18px; min-width: 0; }
+.following-author-heading > div { min-width: 0; }
+.following-avatar { display: grid; place-items: center; width: 58px; height: 58px; flex: none; border-radius: 50%; background: var(--color-action-bg); color: var(--color-on-action); font: 700 25px/1 var(--font-body); }
+.following-tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 24px; }
+.following-tabs a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 18px; border-radius: var(--radius-pill); color: var(--color-text-2); text-decoration: none; font: 700 15px/1.4 var(--font-display); }
+.following-tabs a:hover { background: var(--color-surface-soft); color: var(--color-text); }
+.following-tabs a[aria-current] { background: var(--color-primary-soft); color: var(--color-primary); }
+.following-section-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 15px; margin-bottom: 18px; }
+.following-section-heading h2 { margin: 0; }
+.following-section-heading > span { color: var(--color-muted); font-size: var(--text-sm); }
+/* 作品卡與公開書櫃相同：橫式卡依寬度自動排欄。 */
+.following-book-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(480px, 100%), 1fr)); gap: 20px; }
+.following-author-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
+.following-author-card { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding: 24px; min-width: 0; }
+.following-author-card h2, .following-author-card p { margin: 0; overflow-wrap: anywhere; }
+.following-author-card h2 { font-size: 20px; }
+.following-author-card h2 a { color: inherit; text-decoration: none; }
+.following-author-card > p { color: var(--color-muted); font-size: var(--text-sm); }
+.following-author-card form { margin-top: auto; padding-top: 6px; }
+.following-update-filters { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 20px; }
+.following-update-filters a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 18px; text-decoration: none; border: 2px solid var(--color-divider); border-radius: var(--radius-pill); color: var(--color-text-2); background: var(--color-surface); font-size: 15px; }
+.following-update-filters a:hover { border-color: var(--color-action-bg); color: var(--color-primary); }
+.following-update-filters a[aria-current] { background: var(--color-primary-soft); color: var(--color-primary); border-color: var(--color-action-bg); font-weight: 700; }
+.following-update-list { display: grid; gap: 15px; }
+.following-update-card { display: flex; align-items: center; justify-content: space-between; gap: 22px; padding: 22px 25px; }
+.following-update-copy { min-width: 0; }
+.following-update-title { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.following-update-title h2 { margin: 0; font-size: 20px; overflow-wrap: anywhere; }
+.following-update-title a, .following-update-copy > p a { color: inherit; text-decoration: none; }
+.following-update-copy p { margin: 10px 0; color: var(--color-muted); overflow-wrap: anywhere; }
+.following-update-copy .following-chapter-title { color: var(--color-text); }
+.following-update-copy time { font-size: var(--text-meta); color: var(--color-muted); }
+.following-update-actions { display: flex; flex-wrap: wrap; gap: 10px; flex: none; }
+.following-empty { grid-column: 1 / -1; }
+@media (max-width: 900px) { .following-author-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .following-update-actions { flex-direction: column; } }
+@media (max-width: 600px) { .following-heading, .following-update-card { flex-direction: column; align-items: stretch; padding: 20px; } .following-heading { padding: 24px 20px; border-radius: var(--radius-xl); } .following-author-grid { grid-template-columns: 1fr; } .following-book-grid { gap: 15px; } .following-update-actions { flex-direction: row; } .following-tabs { gap: 18px; } }

@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% load sitetext %}
+{% block title %}{% t "inbox.title" %} — {{ site_config.site_name }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static_v 'css/account.css' %}">{% endblock %}
+{% block content %}
+<main class="account-ui account-page inbox-page">
+  <header class="account-intro"><h1>{% t "inbox.title" %}</h1><p>{% t "inbox.help" %}</p></header>
+  {# 設定、未讀清單與說明由 .inbox-layout 統一間距，卡片的立體底邊才不會貼在一起。 #}
+  <div class="inbox-layout">
+    <details class="account-surface account-section inbox-settings">
+      <summary>{% include "partials/icon.html" with name="settings" %}<span>{% t "inbox.preferences" %}</span><span class="inbox-settings-chevron" aria-hidden="true">{% include "partials/icon.html" with name="chevron-right" %}</span></summary>
+      <form method="post" class="inbox-preferences" action="{% url 'books:inbox_preferences' %}">{% csrf_token %}
+        <p><label><input type="checkbox" name="updates" {% if inbox_preferences.updates %}checked{% endif %}> {% t "inbox.updates" %}</label></p>
+        {% if digest_available %}<p><label><input type="checkbox" name="email_digest" {% if inbox_preferences.email_digest %}checked{% endif %}> {% t "inbox.email_digest" %}</label></p>{% else %}<p class="account-muted">{% t "inbox.email_digest_unavailable" %}</p>{% endif %}
+        <button class="btn btn-secondary" type="submit">{% t "inbox.save" %}</button>
+      </form>
+    </details>
+    <section class="account-stack inbox-entries" aria-label="{% t 'inbox.unread' %}">
+      {% for entry in entries %}<article class="account-surface account-section inbox-entry">
+        <div class="inbox-entry-copy"><p class="kicker">{{ entry.label }}</p><h2>{{ entry.title }}</h2><time datetime="{{ entry.at|date:'c' }}">{{ entry.at|date:"Y/m/d H:i" }}</time></div>
+        <form method="post" action="{% url 'books:inbox_open' entry.kind entry.id %}">{% csrf_token %}<button class="btn btn-primary" type="submit">{% t "inbox.open" %}</button></form>
+      </article>{% empty %}<div class="empty-state"><p>{% t "inbox.empty" %}</p></div>{% endfor %}
+    </section>
+    <footer class="inbox-footnote">
+      <p>{% t "inbox.limit" %}</p>
+      <nav class="account-jump-nav" aria-label="{% t 'inbox.history' %}"><a href="{% url 'books:book_updates' %}?tab=all">{% t "following.updates_title" %}</a></nav>
+    </footer>
+  </div>
+</main>
+{% endblock %}

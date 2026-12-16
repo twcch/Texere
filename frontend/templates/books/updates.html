@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% load sitetext %}
+{% block title %}{% t "following.updates_title" %} — {{ site_config.site_name }}{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="{% static_v 'css/following.css' %}">
+<link rel="stylesheet" href="{% static_v 'css/discovery.css' %}">
+{% endblock %}
+{% block content %}
+<main class="page-width page-pad following-page">
+  <header class="following-heading"><div><h1>{% t "following.updates_title" %}</h1><p class="page-lede">{% t "following.updates_lede" %}</p></div><a class="btn btn-secondary" href="{% url 'books:shelf' %}">{% t "following.discover" %}</a></header>
+  {% include "books/follow_nav.html" %}
+  <nav class="following-update-filters" aria-label="{% t 'following.updates_title' %}">
+    <a class="filter-chip" href="{% url 'books:book_updates' %}"{% if updates_tab == 'new' %} aria-current="page"{% endif %}>{% t "following.new_tab" %}</a>
+    <a class="filter-chip" href="{% url 'books:book_updates' %}?tab=all"{% if updates_tab == 'all' %} aria-current="page"{% endif %}>{% t "following.all_tab" %}</a>
+  </nav>
+  <section class="following-update-list" aria-label="{% t 'following.updates_title' %}">
+    {% for book in update_books %}
+    <article class="following-update-card card">
+      <div class="following-update-copy">
+        <div class="following-update-title"><h2><a href="{{ book.latest_chapter_url }}?return_to={{ request.get_full_path|urlencode }}">{{ book.title }}</a></h2><span class="tag{% if book.has_unseen_update %} tag-accent{% endif %}">{% if book.has_unseen_update %}{% t "following.new" %}{% elif book.checked_at %}{% t "following.seen" %}{% else %}{% t "following.no_new" %}{% endif %}</span></div>
+        <p><a href="{% url 'books:author_detail' book.owner_id %}">{{ book.author_name }}</a></p>
+        <p class="following-chapter-title"><a href="{{ book.latest_chapter_url }}?return_to={{ request.get_full_path|urlencode }}">{% t "following.latest_chapter" title=book.latest_chapter_title %}</a></p>
+        <time datetime="{{ book.latest_done_at|date:'c' }}">{{ book.latest_done_at|date:"Y/m/d H:i" }}</time>
+      </div>
+      <div class="following-update-actions"><a class="btn btn-primary" href="{{ book.latest_chapter_url }}?return_to={{ request.get_full_path|urlencode }}">{% t "library.read" %}</a>
+        {% if book.has_unseen_update %}<form method="post" action="{% url 'books:mark_update_seen' book.pk %}">{% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}"><button type="submit" class="btn btn-secondary">{% t "following.mark_seen" %}</button></form>{% endif %}
+      </div>
+    </article>
+    {% empty %}
+    <div class="empty-state following-empty"><h2>{% if updates_tab == 'all' %}{% t "following.all_empty" %}{% else %}{% t "following.updates_empty" %}{% endif %}</h2><p>{% if updates_tab == 'all' %}{% t "following.all_empty_body" %}{% else %}{% t "following.updates_empty_body" %}{% endif %}</p><a class="btn btn-primary" href="{% url 'books:shelf' %}">{% t "following.discover" %}</a></div>
+    {% endfor %}
+  </section>
+  {% include "partials/pagination.html" %}
+</main>
+{% endblock %}

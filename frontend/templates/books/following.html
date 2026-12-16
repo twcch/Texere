@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% load sitetext %}
+{% block title %}{% t "following.title" %} — {{ site_config.site_name }}{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="{% static_v 'css/following.css' %}">
+<link rel="stylesheet" href="{% static_v 'css/discovery.css' %}">
+{% endblock %}
+{% block content %}
+<main class="page-width page-pad following-page">
+  <header class="following-heading"><div><p class="kicker">{{ user.author_name }}</p><h1>{% t "following.title" %}</h1><p class="page-lede">{% t "following.lede" %}</p></div><a class="btn btn-secondary" href="{% url 'books:shelf' %}">{% t "following.discover" %}</a></header>
+  {% include "books/follow_nav.html" %}
+  <section class="following-author-grid" aria-label="{% t 'following.title' %}">
+    {% for card in author_cards %}
+    <article class="following-author-card card">
+      <span class="following-avatar" aria-hidden="true">{% include "partials/avatar.html" with avatar_user=card.author %}</span>
+      <h2><a href="{% url 'books:author_detail' card.author.pk %}">{{ card.author.author_name }}</a></h2>
+      <p>{% t "following.public_count" n=card.public_count %}</p>
+      <form method="post" action="{% url 'books:author_follow' card.author.pk %}">
+        {% csrf_token %}<input type="hidden" name="following" value="0"><input type="hidden" name="next" value="{{ request.get_full_path }}">
+        <button type="submit" class="btn btn-secondary">{% t "following.unfollow" %}</button>
+      </form>
+    </article>
+    {% empty %}
+    <div class="empty-state following-empty"><h2>{% t "following.empty" %}</h2><p>{% t "following.empty_body" %}</p><a class="btn btn-primary" href="{% url 'books:shelf' %}">{% t "following.discover" %}</a></div>
+    {% endfor %}
+  </section>
+  {% include "partials/pagination.html" %}
+</main>
+{% endblock %}

@@ -1,0 +1,160 @@
+"""首頁接續與站內收件匣的來源權限、防洩漏及固定查詢量。"""
+from datetime import timedelta
+
+from django.contrib.auth import get_user_model
+from django.core.cache import cache
+from django.db import connection
+from django.test import Client, TestCase
+from django.test.utils import CaptureQueriesContext
+from django.urls import reverse
+from django.utils import timezone
+
+from .experience_models import InboxPreference, WorkspaceVisit
+from .inbox import unread_count
+from .journeys import resume_reading
+from .models import Book, BookBookmark, BookUpdateSeen, Chapter, Genre
+from .reader_models import ReadingProgress
+from .testing import publish_chapters
+
+
+class JourneyInboxTests(TestCase):
+    def setUp(self):
+        cache.clear()
+        self.addCleanup(cache.clear)
+        self.author = get_user_model().objects.create_user(username="journey-author", birth_date="1990-01-01")
+        self.reader = get_user_model().objects.create_user(username="journey-reader", birth_date="1990-01-01")
+        self.book = Book.objects.create(owner=self.author, title="可讀作品", is_public=True)
+        self.first = publish_chapters(Chapter.objects.create(book=self.book, order=1, title="第一站", status="done", content="發布正文"))
+        self.second = publish_chapters(Chapter.objects.create(book=self.book, order=3, title="第二站", status="done", content="第二站正文"))
+        self.client.force_login(self.reader)
+
+    def test_resume_reading_uses_current_published_order_and_rechecks_access(self):
+        ReadingProgress.objects.create(user=self.reader, book=self.book, chapter=self.second, ratio=.4)
+        self.assertEqual(resume_reading(self.reader)["url"], reverse("books:reader_chapter", args=[self.book.pk, 2]) + "?resume=1")
+        response = self.client.get(reverse("books:home"))
+        self.assertContains(response, "繼續閱讀")
+        self.assertContains(response, "resume=1")
+        # 作品改列限制級後，未滿 20 歲的會員不再取得續讀入口；解除後原位置仍在。
+        Book.objects.filter(pk=self.book.pk).update(genre=Genre.objects.create(name="續讀改列限制", is_age_restricted=True))
+        get_user_model().objects.filter(pk=self.reader.pk).update(birth_date="2012-01-01")
+        self.reader.refresh_from_db()
+        self.assertIsNone(resume_reading(self.reader))
+        self.assertNotContains(self.client.get(reverse("books:home")), "resume=1")
+        Book.objects.filter(pk=self.book.pk).update(genre=None)
+        self.assertEqual(resume_reading(self.reader)["url"], reverse("books:reader_chapter", args=[self.book.pk, 2]) + "?resume=1")
+        self.book.is_public = False
+        self.book.save(update_fields=["is_public"])
+        self.assertIsNone(resume_reading(self.reader))
+
+    def test_workspace_visit_resumes_stable_chapter_and_tab_without_changing_manuscript(self):
+        self.client.force_login(self.author)
+        before = list(self.book.chapters.values("id", "content", "prompt", "updated_at"))
+        url = reverse("api:workspace_visit", args=[self.book.pk])
+        response = self.client.post(url, {"chapter_id": self.second.pk, "tab": "characters"}, content_type="application/json")
+        self.assertEqual(response.status_code, 200)
+        response = self.client.get(reverse("books:studio", args=[self.book.pk]))
+        self.assertEqual(response["Location"], reverse("books:studio_chapter", args=[self.book.pk, self.second.pk]) + "?tab=characters")
+        self.assertEqual(list(self.book.chapters.values("id", "content", "prompt", "updated_at")), before)
+        self.second.delete()
+        response = self.client.get(reverse("books:studio", args=[self.book.pk]))
+        self.assertIn(str(self.first.pk), response["Location"])
+
+    def test_workspace_visit_rejects_other_owner_cross_book_tab_and_missing_csrf(self):
+        url = reverse("api:workspace_visit", args=[self.book.pk])
+        self.assertEqual(self.client.post(url, {"chapter_id": self.first.pk, "tab": "write"}, content_type="application/json").status_code, 404)
+        self.client.force_login(self.author)
+        other = Book.objects.create(owner=self.author, title="另一本")
+        chapter = Chapter.objects.create(book=other, order=1)
+        for data in [{"chapter_id": chapter.pk, "tab": "write"}, {"chapter_id": self.first.pk, "tab": "https://evil.example/"}, {"chapter_id": self.first.pk, "tab": {"write": True}}]:
+            self.assertIn(self.client.post(url, data, content_type="application/json").status_code, [400, 404])
+        client = Client(enforce_csrf_checks=True)
+        client.force_login(self.author)
+        self.assertEqual(client.post(url, {}, content_type="application/json").status_code, 403)
+        self.assertFalse(WorkspaceVisit.objects.exists())
+
+    def bookmark_before_updates(self, user, book):
+        mark = BookBookmark.objects.create(user=user, book=book)
+        BookBookmark.objects.filter(pk=mark.pk).update(created_at=timezone.now() - timedelta(days=1))
+        return mark
+
+    def test_hub_lists_titles_without_chapter_bodies_and_open_advances_only_own_seen(self):
+        other = get_user_model().objects.create_user(username="journey-other", birth_date="1990-01-01")
+        self.bookmark_before_updates(self.reader, self.book)
+        self.bookmark_before_updates(other, self.book)
+        response = self.client.get(reverse("books:inbox"))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([(entry["kind"], entry["id"]) for entry in response.context["entries"]], [("updates", self.book.pk)])
+        self.assertContains(response, self.book.title)
+        for secret in ["發布正文", "第二站正文"]:
+            self.assertNotContains(response, secret)
+        self.assertEqual((unread_count(self.reader), unread_count(other), unread_count(self.author)), (1, 1, 0))
+        open_url = reverse("books:inbox_open", args=["updates", self.book.pk])
+        self.assertEqual(self.client.get(open_url).status_code, 405)
+        self.assertEqual(self.client.post(open_url).status_code, 302)
+        self.assertEqual((unread_count(self.reader), unread_count(other)), (0, 1))
+        self.assertEqual(self.client.post(open_url).status_code, 302)
+        self.assertEqual(list(BookUpdateSeen.objects.values_list("user_id", flat=True)), [self.reader.pk])
+        self.client.force_login(self.author)
+        self.assertEqual(self.client.post(open_url).status_code, 404)
+
+    def test_private_book_and_age_remove_unread_and_direct_open(self):
+        self.bookmark_before_updates(self.reader, self.book)
+        open_url = reverse("books:inbox_open", args=["updates", self.book.pk])
+        self.book.is_public = False
+        self.book.save(update_fields=["is_public"])
+        self.assertEqual(unread_count(self.reader), 0)
+        self.assertEqual(self.client.post(open_url).status_code, 404)
+        self.book.is_public = True
+        self.book.genre = Genre.objects.create(name="年齡限制測試", is_age_restricted=True)
+        self.book.save(update_fields=["is_public", "genre"])
+        get_user_model().objects.filter(pk=self.reader.pk).update(birth_date="2012-01-01")
+        self.reader.refresh_from_db()
+        self.assertEqual(unread_count(self.reader), 0)
+        self.assertEqual(self.client.post(open_url).status_code, 404)
+        self.assertFalse(BookUpdateSeen.objects.exists())
+
+    def test_preferences_mute_without_deleting_and_visible_counts_remain_fixed_queries(self):
+        self.bookmark_before_updates(self.reader, self.book)
+        unread_count(self.reader)
+        with CaptureQueriesContext(connection) as small:
+            before = unread_count(self.reader)
+        for index in range(25):
+            book = Book.objects.create(owner=self.author, title=f"更多更新{index}", is_public=True)
+            publish_chapters(Chapter.objects.create(book=book, order=1, title="新章", status="done", content="PRIVATE_MORE"))
+            self.bookmark_before_updates(self.reader, book)
+        with CaptureQueriesContext(connection) as large:
+            after = unread_count(self.reader)
+        self.assertEqual(len(small), len(large))
+        self.assertEqual(after, before + 25)
+        # 已移除的「互動」來源欄位即使送來也只會被忽略。
+        self.client.post(reverse("books:inbox_preferences"), {"replies": "on"})
+        self.assertEqual(unread_count(self.reader), 0)
+        self.assertFalse(InboxPreference.objects.get(user=self.reader).updates)
+        self.assertEqual(BookBookmark.objects.filter(user=self.reader).count(), 26)
+        self.client.post(reverse("books:inbox_preferences"), {"updates": "on"})
+        self.assertEqual(unread_count(self.reader), after)
+
+    def test_open_update_advances_only_update_seen_not_reading_progress(self):
+        self.bookmark_before_updates(self.reader, self.book)
+        self.assertTrue(any(item["kind"] == "updates" for item in self.client.get(reverse("books:inbox")).context["entries"]))
+        response = self.client.post(reverse("books:inbox_open", args=["updates", self.book.pk]))
+        self.assertIn(reverse("books:reader_chapter", args=[self.book.pk, 2]), response["Location"])
+        self.assertContains(self.client.get(response["Location"]), "← 返回更新通知")
+        self.assertFalse(ReadingProgress.objects.filter(user=self.reader).exists())
+        self.assertFalse(any(item["kind"] == "updates" for item in self.client.get(reverse("books:inbox")).context["entries"]))
+
+    def test_removed_community_comment_and_review_sources_are_rejected(self):
+        for kind in ("community", "comments", "reviews", "review_replies"):
+            with self.subTest(kind=kind):
+                self.assertEqual(self.client.post(reverse("books:inbox_open", args=[kind, 1])).status_code, 404)
+        self.bookmark_before_updates(self.reader, self.book)
+        kinds = {item["kind"] for item in self.client.get(reverse("books:inbox")).context["entries"]}
+        self.assertEqual(kinds, {"updates"})
+
+    def test_hub_posts_require_csrf_and_summary_is_private(self):
+        response = self.client.get(reverse("api:inbox_summary"))
+        self.assertIn("no-store", response["Cache-Control"])
+        csrf = Client(enforce_csrf_checks=True)
+        csrf.force_login(self.reader)
+        self.assertEqual(csrf.post(reverse("books:inbox_open", args=["updates", self.book.pk])).status_code, 403)
+        self.assertEqual(csrf.post(reverse("books:inbox_preferences"), {}).status_code, 403)

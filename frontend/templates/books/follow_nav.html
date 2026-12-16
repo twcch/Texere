@@ -1,0 +1,7 @@
+{% load sitetext %}
+<nav class="following-tabs" aria-label="{% t 'following.tabs' %}">
+  <a href="{% url 'books:reading_library' %}">{% t "reader_library.title" %}</a>
+  <a href="{% url 'books:following_authors' %}"{% if request.resolver_match.url_name == 'following_authors' %} aria-current="page"{% endif %}>{% t "following.title" %}</a>
+  <a href="{% url 'books:book_updates' %}"{% if request.resolver_match.url_name == 'book_updates' %} aria-current="page"{% endif %}>{% t "following.updates_title" %}</a>
+  <a href="{% url 'books:reading_lists' %}">{% t "lists.title" %}</a>
+</nav>
