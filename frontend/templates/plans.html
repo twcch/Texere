@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+{% load sitetext %}
+{% block title %}{% t "plans.kicker" %} — {{ site_config.site_name }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static_v 'css/account.css' %}">{% endblock %}
+{% block content %}
+<main class="account-ui plans-page">
+  <header class="account-intro">
+    <div class="kicker">{% t "plans.kicker" %}</div>
+    <h1>{% t "plans.title" %}</h1>
+    <p class="account-lede">{% t "plans.lede" %}</p>
+  </header>
+  {% include "payments/task_return.html" with show_task_link=True %}
+  <ol class="account-steps" aria-label="{% t 'ui.plans_steps' %}">
+    <li aria-current="step">{% t "ui.plans_choose_step" %}</li>
+    <li>{% t "ui.plans_pay_step" %}</li>
+    <li>{% t "ui.plans_credit_step" %}</li>
+  </ol>
+  {% if ecpay_is_stage %}<p class="account-hint">{% t "plans.ecpay_stage_notice" %}</p>{% endif %}
+  {% if user.is_authenticated %}
+  <div class="credit-wallet-summary account-surface">
+    <dl class="account-details tnum">
+      <div><dt>{% t "account.balance" %}</dt><dd><strong data-credit-balance>{{ user.credits|kcomma }}</strong> {% t "common.credit_unit" %}</dd></div>
+    </dl>
+  </div>
+  {% endif %}
+  <p class="account-section-note">{% t "plans.purchase_rule" %}</p>
+  <section aria-labelledby="packs">
+    <h2 id="packs">{% t "plans.packs_title" %}</h2>
+    <div class="plans-grid">
+      {% for card in pack_cards %}{% with pack=card.pack %}
+      <article class="account-surface plan-card" id="pack-{{ pack.pk }}" data-popular="{{ pack.is_popular|yesno:'true,false' }}" data-available="{% if card.can_purchase %}true{% else %}false{% endif %}" aria-labelledby="pack-title-{{ pack.pk }}">
+        <span class="tag tag-accent{% if not pack.is_popular %} plan-badge-placeholder{% endif %}"{% if not pack.is_popular %} aria-hidden="true"{% endif %}>{% t "plans.popular" %}</span>
+        <h3 id="pack-title-{{ pack.pk }}">{{ pack.name }}</h3>
+        <p class="plan-price"><strong class="tnum">{{ pack.price_display }}</strong><span>{% t "plans.per_month" %}</span></p>
+        <p class="plan-credits tnum">{% t "plans.monthly_line" n=pack.credits|kcomma %}</p>
+        <p class="plan-validity">{% t "plans.credit_permanent" %}</p>
+        {% if pack.brief %}<p class="plan-brief">{{ pack.brief }}</p>{% endif %}
+        {% if pack.feature_list %}<ul class="plan-features">{% for feat in pack.feature_list %}<li>{{ feat }}</li>{% endfor %}</ul>{% endif %}
+        <div class="plan-availability" id="pack-availability-{{ pack.pk }}">
+          {% if card.period_label %}<span>{{ card.period_label }}</span>{% endif %}
+          {% if card.availability_label %}<span>{{ card.availability_label }}</span>{% endif %}
+          {% if card.next_eligible_label %}<span>{{ card.next_eligible_label }}</span>{% endif %}
+        </div>
+        <div class="plan-action">
+          {% if user.is_authenticated %}
+            {% if card.can_purchase %}
+            <form method="post" action="{% url 'books:buy_support_pack' %}">
+              <input type="hidden" name="pack" value="{{ pack.pk }}">
+              <input type="hidden" name="request_key" value="{{ card.purchase_key }}">
+              {% if return_task %}<input type="hidden" name="return_task" value="{{ return_task }}">{% endif %}
+              {% csrf_token %}
+              <button type="submit" class="btn {% if pack.is_popular %}btn-primary{% else %}btn-secondary{% endif %}" aria-describedby="pack-title-{{ pack.pk }} pack-availability-{{ pack.pk }}">{% if pack.price_twd %}{% t "plans.buy" %}{% else %}{% t "plans.claim_free" %}{% endif %}</button>
+            </form>
+            {% else %}
+            <button type="button" class="btn btn-secondary" disabled aria-describedby="pack-availability-{{ pack.pk }}">
+              {% if card.status == "purchased_once" or card.status == "already_purchased" %}{% t "plans.bought_once" %}{% elif card.status == "cooldown" or card.status == "purchase_cooldown" %}{% t "plans.bought" %}{% elif card.status == "payment_unavailable" %}{% t "plans.payment_unavailable" %}{% else %}{% t "plans.locked" %}{% endif %}
+            </button>
+            {% endif %}
+          {% elif card.can_purchase %}
+            <a class="btn {% if pack.is_popular %}btn-primary{% else %}btn-secondary{% endif %}" href="{% url 'accounts:login' %}?next={% url 'books:support_packs' %}" aria-describedby="pack-title-{{ pack.pk }}">{% if pack.price_twd %}{% t "plans.buy" %}{% else %}{% t "plans.claim_free" %}{% endif %}</a>
+          {% else %}
+            <button type="button" class="btn btn-secondary" disabled>{% if card.status == "payment_unavailable" %}{% t "plans.payment_unavailable" %}{% else %}{% t "plans.locked" %}{% endif %}</button>
+          {% endif %}
+        </div>
+      </article>
+      {% endwith %}{% empty %}<p class="account-empty">{% t "plans.empty" %}</p>{% endfor %}
+    </div>
+  </section>
+  {# 標題只命名下方可捲動的表格區域；外層若也掛同名 landmark，螢幕閱讀器會聽到兩個「模型費率」。 #}
+  <section class="account-surface plans-rates">
+    <h2 id="plans-rates-title">{% t "plans.rates_title" %}</h2>
+    <p class="account-section-note">{% t "ui.plans_rates_note" %}</p>
+    <div class="account-table-wrap" tabindex="0" role="region" aria-labelledby="plans-rates-title">
+      <table class="table account-table">
+        <thead><tr>
+          <th scope="col">{% t "plans.rates_model" %}</th>
+          <th scope="col">{% t "plans.rates_vendor" %}</th>
+          <th scope="col" class="account-number">{% t "plans.rates_per_k" %}</th>
+          <th scope="col" class="account-number">{% t "plans.rates_per_ch" n=config.default_chapter_chars|kcomma %}</th>
+        </tr></thead>
+        <tbody>
+          {% for row in rates %}
+          <tr>
+            <td>{{ row.model.name }}</td><td class="account-muted">{{ row.model.vendor }}</td>
+            <td class="tnum account-number">{% t "plans.rate_cell" n=row.model.rate_per_kchars %}</td>
+            <td class="tnum account-number">{% t "plans.rate_est_cell" n=row.per_chapter %}</td>
+          </tr>
+          {% empty %}<tr><td colspan="4" class="account-empty">{% t "plans.rates_empty" %}</td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</main>
+{% endblock %}
