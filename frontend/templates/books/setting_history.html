@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% load sitetext %}
+{% block title %}{% t "settings.history" %} — {{ book.title }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static_v 'css/workspace.css' %}"><link rel="stylesheet" href="{% static_v 'css/studio-platform.css' %}"><link rel="stylesheet" href="{% static_v 'css/account.css' %}"><link rel="stylesheet" href="{% static_v 'css/setting-history.css' %}">{% endblock %}
+{% block content %}
+{# 與工作台同一個頂列與頁籤列；由頂列按鈕進入，所以標示頂列按鈕、不亮頁籤。 #}
+{% include "books/partials/studio_chrome.html" with topbar_current="history" %}
+<main class="account-ui account-page">
+  <header class="account-intro"><h1>{% t "settings.history" %}</h1><p>{{ book.title }}</p><p>{% t "settings.help" %}</p><a href="{% url 'books:studio' book.pk %}">{% t "settings.back" %}</a></header>
+  {% if preview %}<section class="account-surface account-section" aria-labelledby="setting-preview">
+    <h2 id="setting-preview">{% t "settings.preview" %}</h2>
+    <p>{% t "settings.cost" n=preview.change.charged_credits %}</p>
+    {% for field in preview.diff %}<section><h3>{{ field.label }}</h3><div class="setting-diff"><div><h4>{% t "settings.before" %}</h4><pre tabindex="0">{{ field.before }}</pre></div><div><h4>{% t "settings.after" %}</h4><pre tabindex="0">{{ field.after }}</pre></div></div></section>{% empty %}<p>{% t "settings.no_diff" %}</p>{% endfor %}
+    {% if preview.can_undo and preview.diff %}<form method="post" action="{% url 'books:setting_undo' book.pk preview.change.pk %}">{% csrf_token %}<input type="hidden" name="expected_version" value="{{ preview.token }}"><p>{% t "settings.undo_help" %}</p><button class="btn btn-primary" type="submit">{% t "settings.undo" %}</button></form>{% else %}<p role="status">{% t "settings.unavailable" %}</p>{% endif %}
+  </section>{% endif %}
+  <section class="account-stack" aria-label="{% t 'settings.history' %}">
+    {% for change in changes %}<article class="account-surface account-section"><p>{{ change.label }}{% if change.name %} · {{ change.name }}{% endif %} · {{ change.row.created_at|date:"Y/m/d H:i" }}</p><p>{% t "settings.cost" n=change.row.charged_credits %}{% if change.row.undone_at %} · {% t "settings.undone" %}{% endif %}</p><a class="btn btn-secondary" href="?change={{ change.row.pk }}">{% t "settings.view" %}</a></article>{% empty %}<p class="account-surface account-section">{% t "settings.empty_history" %}</p>{% endfor %}
+  </section>
+<nav class="account-jump-nav" aria-label="{% t 'history.pagination' %}">{% if page_obj.has_previous %}<a href="?page={{ page_obj.previous_page_number }}">{% t "discovery.previous" %}</a>{% endif %}{% if page_obj.has_next %}<a href="?page={{ page_obj.next_page_number }}">{% t "discovery.next" %}</a>{% endif %}</nav>
+</main>
+{% endblock %}

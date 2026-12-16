@@ -1,0 +1,1 @@
+.setting-diff{display:grid;grid-template-columns:1fr 1fr;gap:16px}.setting-diff>div{min-width:0}.setting-diff pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;padding:12px;border:2px solid var(--color-divider);border-radius:var(--radius-md);max-height:420px;overflow:auto}@media(max-width:640px){.setting-diff{grid-template-columns:1fr}}
