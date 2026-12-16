@@ -1,0 +1,33 @@
+{% load sitetext %}
+{% comment %}
+提示詞的細項編輯區。三個位置共用：全局提示、角色設定、本章提示。
+每一列都是會員自己的資料——欄位名可改、可刪、可加；
+rows 一列都沒有時，views 會照後台的「提示詞預設欄位」擺一組空白的當起手式。
+{% endcomment %}
+<div class="detail-block" data-detail-block="{{ scope }}">
+  <div class="detail-head">
+    <h6 class="detail-title">{% t "studio.details_title" %}</h6>
+    <button type="button" class="btn btn-ghost detail-ai" data-detail-ai>
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z"></path></svg>
+      <span>{{ ai_label }}</span>
+    </button>
+  </div>
+  <p class="detail-hint">{% t "studio.details_hint" %}</p>
+  <div class="detail-column-head" aria-hidden="true"><span>{% t "ui.studio_detail_name" %}</span><span>{% t "ui.studio_detail_value" %}</span></div>
+  <div class="detail-rows" data-detail-rows>
+    {% for row in rows %}
+    <div class="detail-row" data-detail-row>
+      <input class="input detail-label-input" data-detail-label-input maxlength="40"
+             aria-label="{% t 'ui.studio_detail_name' %}"
+             value="{{ row.label }}" placeholder="{% t 'studio.detail_label_ph' %}">
+      <textarea class="input detail-value" data-detail-value rows="1"
+                aria-label="{% t 'ui.studio_detail_value' %}"
+                placeholder="{% t 'studio.detail_value_ph' %}">{{ row.value }}</textarea>
+      <button type="button" class="detail-row-x" data-detail-remove
+              title="{% t 'studio.remove_detail' %}" aria-label="{% t 'studio.remove_detail' %}">×</button>
+    </div>
+    {% endfor %}
+  </div>
+  {# 新增列擺在清單最後，接著上一列往下長 #}
+  <button type="button" class="detail-add" data-detail-add>{% t "studio.add_detail" %}</button>
+</div>
