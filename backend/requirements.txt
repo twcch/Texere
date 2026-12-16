@@ -1,0 +1,8 @@
+# 正式執行所需套件；開發工具見 requirements-dev.txt。
+# 版本以 README 指定的 Python 3.13 為準：Django 5.2 LTS 修補版本含安全修正，升級到 6.x 需另行驗證。
+Django>=5.2.18,<6.0
+requests>=2.34.2,<3
+# PostgreSQL 驅動。
+psycopg[binary]>=3.3.8,<4
+# 會員上傳封面與頭像的驗證、裁切與 WebP 重新編碼（core/media.py）。
+Pillow>=11.0,<13

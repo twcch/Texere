@@ -1,0 +1,41 @@
+# 機密與環境變數（範本 deploy/texere.env.example 要進版控）
+.env
+.env.*
+*.env
+!.env.example
+*.pem
+*.key
+
+# 執行期資料：collectstatic、上傳檔、快取（含付款快取）與本機資料庫檔
+/data/
+*.sqlite3
+*.sqlite3-*
+
+# 本機模型權重
+/models/
+
+# Python 快取、虛擬環境、測試產物
+__pycache__/
+*.py[cod]
+.ruff_cache/
+.pytest_cache/
+.mypy_cache/
+.coverage
+.coverage.*
+htmlcov/
+.venv/
+venv/
+node_modules/
+
+# 日誌、備份與資料庫傾印
+*.log
+*.bak
+*.dump
+*.sql.gz
+*.tar.gz
+
+# 編輯器、工具與作業系統產物
+.DS_Store
+.vscode/
+.idea/
+.github/modernize/
