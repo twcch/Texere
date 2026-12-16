@@ -1,0 +1,7 @@
+{% load sitetext %}
+{% if journey_back_url or journey_source_url %}
+<nav class="journey-navigation" aria-label="{% t 'journey.navigation' %}">
+  {% if journey_back_url %}<a href="{{ journey_back_url }}">← {{ journey_back_label }}</a>{% endif %}
+  {% if journey_source_url %}<a href="{{ journey_source_url }}">{% t "journey.back_discovery" %}</a>{% endif %}
+</nav>
+{% endif %}

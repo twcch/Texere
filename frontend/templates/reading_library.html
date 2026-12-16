@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% load sitetext %}
+{% block title %}{% t "reader_library.title" %} — {{ site_config.site_name }}{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="{% static_v 'css/reader-library.css' %}">
+<link rel="stylesheet" href="{% static_v 'css/discovery.css' %}">
+{% endblock %}
+{% block content %}
+<main class="page-width page-pad reader-library-page">
+  <header class="page-heading section-heading reader-library-heading">
+    <div class="reader-library-heading-main">
+      <h1>{% t "reader_library.title" %}</h1>
+      <p class="page-lede">{% t "reader_library.lede" %}</p>
+      <div class="page-hero-actions">
+        <a class="btn btn-primary btn-lg" href="{% url 'books:shelf' %}">{% t "reader_library.discover" %}{% include "partials/icon.html" with name="arrow" %}</a>
+      </div>
+    </div>
+    <img class="page-hero-mascot" src="{% static_v 'images/mascot/read.svg' %}" width="260" height="268" alt="">
+  </header>
+  <nav class="reader-library-tabs" aria-label="{% t 'reader_library.tabs' %}">
+    <a href="{% url 'books:reading_library' %}"{% if reading_tab == 'bookmarks' %} aria-current="page"{% endif %}>{% t "reader_library.bookmarks_tab" %}</a>
+    <a href="{% url 'books:reading_library' %}?tab=recent"{% if reading_tab == 'recent' %} aria-current="page"{% endif %}>{% t "reader_library.recent_tab" %}</a>
+    <a href="{% url 'books:book_updates' %}">{% t "following.updates_title" %}</a>
+    <a href="{% url 'books:following_authors' %}">{% t "following.title" %}</a>
+    <a href="{% url 'books:reading_lists' %}">{% t "lists.title" %}</a>
+  </nav>
+  <div class="reader-library-results">
+    <h2 class="sr-only">{% if reading_tab == 'recent' %}{% t "reader_library.recent_tab" %}{% else %}{% t "reader_library.bookmarks_tab" %}{% endif %}</h2>
+    <span>{% t "ui.work_count" n=page_obj.paginator.count %}</span>
+  </div>
+  <section class="reader-library-grid" aria-label="{% if reading_tab == 'recent' %}{% t 'reader_library.recent_tab' %}{% else %}{% t 'reader_library.bookmarks_tab' %}{% endif %}">
+    {% for card in reading_cards %}{% with book=card.book %}
+    <article class="reader-library-card card">
+      <a class="reader-library-cover" href="{{ card.read_url }}{% if card.has_progress %}&amp;{% else %}?{% endif %}return_to={{ request.get_full_path|urlencode }}" aria-label="{{ book.title }}">
+        {% include "partials/book_cover.html" %}
+        <span class="catalog-cover-badge{% if book.is_finished %} is-finished{% endif %}">{% if book.is_finished %}{% t "book.finished" %}{% else %}{% t "book.serial" %}{% endif %}</span>
+      </a>
+      <div class="reader-library-copy">
+        <h3><a href="{% url 'books:reader' book.pk %}?return_to={{ request.get_full_path|urlencode }}" title="{{ book.title }}">{{ book.title }}</a></h3>
+        <p class="book-card-author">{{ book.author_name }}</p>
+        <p class="card-kicker">{% if book.genre %}{{ book.genre.name }}{% else %}{% t "book.uncategorized" %}{% endif %}</p>
+        {% if book.blurb %}<p class="reader-library-blurb">{{ book.blurb|truncatechars:120 }}</p>{% endif %}
+        <div class="card-meta">
+          <span>{% t "book.chapter_count" n=book.done_count %}</span>
+          <span>{% t "catalog.word_count" n=book.total_words|kcomma %}</span>
+        </div>
+        {% if card.has_progress %}
+        <div class="reader-library-progress">
+          <p title="{{ card.chapter.title }}">{{ card.chapter.title }}</p>
+          <div class="reader-progress-line"><progress value="{{ card.ratio_percent }}" max="100" aria-label="{% t 'reader_library.chapter_progress' n=card.ratio_percent %}"></progress><span class="tnum">{{ card.ratio_percent }}%</span></div>
+          <time datetime="{{ card.read_at|date:'c' }}">{{ card.read_at|date:"Y/m/d H:i" }}</time>
+        </div>
+        {% endif %}
+        <div class="reader-library-actions">
+          <a class="btn btn-primary" href="{{ card.read_url }}{% if card.has_progress %}&amp;{% else %}?{% endif %}return_to={{ request.get_full_path|urlencode }}">{% if card.has_progress %}{% t "reader.resume_continue" %}{% else %}{% t "reader_library.start_reading" %}{% endif %}</a>
+          {% if reading_tab == 'bookmarks' %}
+          <form method="post" action="{% url 'books:bookmark' book.pk %}">
+            {% csrf_token %}
+            <input type="hidden" name="bookmarked" value="0">
+            <input type="hidden" name="next" value="{{ request.get_full_path }}">
+            <button type="submit" class="btn btn-ghost" aria-label="{% t 'reader_library.remove_named' title=book.title %}">{% t "reader_library.remove_bookmark" %}</button>
+          </form>
+          {% endif %}
+        </div>
+      </div>
+    </article>
+    {% endwith %}{% empty %}
+    <div class="empty-state reader-library-empty">
+      <h2>{% if reading_tab == 'recent' %}{% t "reader_library.recent_empty" %}{% else %}{% t "reader_library.bookmarks_empty" %}{% endif %}</h2>
+      <p>{% if reading_tab == 'recent' %}{% t "reader_library.recent_empty_body" %}{% else %}{% t "reader_library.bookmarks_empty_body" %}{% endif %}</p>
+      <a class="btn btn-primary" href="{% url 'books:shelf' %}">{% t "reader_library.discover" %}</a>
+    </div>
+    {% endfor %}
+  </section>
+  {% include "partials/pagination.html" %}
+</main>
+{% endblock %}

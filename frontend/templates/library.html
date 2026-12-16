@@ -1,0 +1,200 @@
+{% extends "base.html" %}
+{% load sitetext %}
+{% block title %}
+  {% t "library.kicker" %}
+  —
+  {{ site_config.site_name }}
+{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static_v 'css/studio-platform.css' %}">{% endblock %}
+{% block content %}
+  <main class="page-width page-pad library-page author-library">
+    <header class="page-heading section-heading library-platform-heading">
+      <div class="library-heading-copy">
+        <div class="kicker">{% t "library.kicker" %}</div>
+        <h1>{% t "library.title" %}</h1>
+        <p class="page-lede">{% t "ui.library_lede" %}</p>
+        <div class="discovery-heading-actions page-hero-actions"><a class="btn btn-primary btn-lg" href="{% url 'books:new_book' %}">{% t "library.new_book" %}</a></div>
+      </div>
+      <img class="page-hero-mascot" src="{% static_v 'images/mascot/write.svg' %}" width="276" height="250" alt="">
+    </header>
+    <form hidden>
+      {% csrf_token %}
+    </form>
+    <div class="library-layout">
+      <section class="library-works" aria-label="{% t 'library.title' %}">
+        <form method="get" class="search-form" role="search">
+          <label class="sr-only" for="library-search">{% t "ui.search_label" %}</label>
+          <input class="input" type="search" id="library-search" name="q" value="{{ search_query }}" maxlength="200" placeholder="{% t 'ui.search_placeholder' %}">
+          <label class="sr-only" for="library-state">{% t "ui.state_filter" %}</label>
+          <select class="input" id="library-state" name="state">
+            <option value="">{% t "ui.all_works" %}</option>
+            <option value="serial" {% if current_state == 'serial' %}selected{% endif %}>{% t "book.serial" %}</option>
+            <option value="finished" {% if current_state == 'finished' %}selected{% endif %}>{% t "book.finished" %}</option>
+          </select>
+          <button class="btn btn-secondary" type="submit">{% t "ui.search_submit" %}</button>
+        </form>
+        {% if search_query or current_state %}
+          <div class="search-summary">
+            <span>{% t "ui.filtered_results" %}</span>
+            <a href="{% url 'books:my_books' %}">{% t "ui.search_reset" %}</a>
+          </div>
+        {% endif %}
+        <div class="library-list-heading"><h2>{% t "studio.my_work" %}</h2><span class="tnum">{% t "ui.library_work_count" n=books|length %}</span></div>
+        <div class="book-list" data-book-list data-ordering-enabled="{{ ordering_enabled|yesno:'true,false' }}" data-saving-text="{% t 'library.order_saving' %}" data-saved-text="{% t 'library.order_saved' %}" data-error-text="{% t 'library.order_error' %}">
+          {% for book in books %}
+            <article class="card book-row author-book-card" data-book-item="{{ book.pk }}">
+              {% if ordering_enabled and books|length > 1 %}
+                <div class="book-reorder">
+                  <span class="book-grip" data-book-grip draggable="true" title="{% t 'library.drag_hint' %}" aria-hidden="true">⠿</span>
+                  <button class="order-button" type="button" data-book-move="up" aria-label="{% t 'ui.order_up' title=book.title %}" title="{% t 'ui.order_up' title=book.title %}" {% if forloop.first %}disabled{% endif %}>↑</button>
+                  <button class="order-button" type="button" data-book-move="down" aria-label="{% t 'ui.order_down' title=book.title %}" title="{% t 'ui.order_down' title=book.title %}" {% if forloop.last %}disabled{% endif %}>↓</button>
+                </div>
+              {% endif %}
+              <div class="library-book-cover">{% include "partials/book_cover.html" with cover_author=user.author_name cover_sizes="104px" %}</div>
+              <div class="book-row-content">
+                <div class="card-kicker">
+                  {% if book.genre %}
+                    {{ book.genre.name }}
+                  {% else %}
+                    {% t "book.uncategorized" %}
+                  {% endif %}
+                </div>
+                <h2 class="card-title"><a href="{% url 'books:studio' book.pk %}">{{ book.title }}</a></h2>
+                {% if book.blurb %}<p class="library-book-blurb">{{ book.blurb|truncatechars:140 }}</p>{% endif %}
+                <div class="card-meta">
+                  {% if book.is_public %}
+                    <span class="tag tag-accent">{% t "book.public" %}</span>
+                  {% else %}
+                    <span class="tag tag-neutral">{% t "book.private" %}</span>
+                  {% endif %}
+                  <span>
+                    {% if book.is_finished %}
+                      {% t "book.finished" %}
+                    {% else %}
+                      {% t "book.serial" %}
+                    {% endif %}
+                  </span>
+                  <span class="tnum">{% t "library.book_meta" done=book.done_count words=book.total_words|kcomma %}</span>
+                </div>
+                <div class="book-row-actions">
+                  <a class="btn btn-primary" href="{% url 'books:studio' book.pk %}">{% t "library.continue" %}</a>
+                  {% if book.done_count %}
+                    <a class="btn btn-secondary" href="{% url 'books:reader' book.pk %}?from=mine">{% t "library.read" %}</a>
+                  {% else %}
+                    <span class="book-read-hint">{% t "ui.read_ready_hint" %}</span>
+                  {% endif %}
+                  <button type="button" class="btn btn-ghost" data-book-duplicate data-duplicate-url="{% url 'api:book_duplicate' book.pk %}" data-book-title="{{ book.title }}">{% t "book.duplicate" %}</button>
+                </div>
+              </div>
+            </article>
+          {% empty %}
+            <div class="empty-state">
+              <h2>
+                {% if search_query or current_state %}
+                  {% t "ui.library_empty_results" %}
+                {% else %}
+                  {% t "library.empty" %}
+                {% endif %}
+              </h2>
+              {% if search_query or current_state %}
+                <a class="btn btn-secondary" href="{% url 'books:my_books' %}">{% t "ui.search_reset" %}</a>
+              {% else %}
+                <p>{% t "ui.library_start_hint" %}</p>
+                <a class="btn btn-primary" href="{% url 'books:new_book' %}">{% t "library.new_book" %}</a>
+              {% endif %}
+            </div>
+          {% endfor %}
+        </div>
+        {% if ordering_enabled and books|length > 1 %}
+          <p class="book-order-hint" data-book-order-hint role="status" aria-live="polite">{% t "ui.order_hint" %}</p>
+        {% endif %}
+      </section>
+      <aside class="card library-balance">
+        <h2>{% t "library.balance_title" %}</h2>
+        <div class="balance-number tnum" data-credit-balance>
+          {{ user.credits|kcomma }}
+        </div>
+        <dl class="balance-details">
+          <div>
+            <dt>{% t "library.used_this_month" %}</dt>
+            <dd>{{ total_used|kcomma }} {% t "common.credit_unit" %}</dd>
+          </div>
+          <div>
+            <dt>{% t "library.credit_validity" %}</dt>
+            <dd>{% t "library.credit_permanent" %}</dd>
+          </div>
+          <div>
+            <dt>{% t "library.current_plan" %}</dt>
+            <dd>{% t "library.plan_monthly" n=purchase_count %}</dd>
+          </div>
+          {% if last_purchase %}
+            <div>
+              <dt>{% t "library.last_purchase" %}</dt>
+              <dd>{{ last_purchase.support_pack_name }}</dd>
+            </div>
+          {% endif %}
+        </dl>
+        <a class="btn btn-secondary btn-block" href="{% url 'books:support_packs' %}">{% t "library.topup" %}</a>
+      </aside>
+    </div>
+    <details class="usage-panel">
+      <summary>
+        {% t "library.usage_title" %}
+      </summary>
+      <div class="table-scroll">
+        <table class="table">
+          <thead>
+            <tr>
+              <th>{% t "library.usage_time" %}</th>
+              <th>{% t "library.usage_action" %}</th>
+              <th>{% t "library.usage_model" %}</th>
+              <th class="number-cell">{% t "library.usage_credits" %}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for tx in transactions %}
+              <tr>
+                <td class="tnum nowrap">{{ tx.created_at|date:"n/j H:i" }}</td>
+                <td>{{ tx.action }}</td>
+                <td>{{ tx.model_name }}</td>
+                <td class="tnum number-cell">
+                  {% if tx.delta > 0 %}
+                    +
+                  {% else %}
+                    −
+                  {% endif %}
+                  {{ tx.delta|abs|kcomma }}
+                </td>
+              </tr>
+            {% empty %}
+              <tr>
+                <td colspan="4" class="text-muted">{% t "library.usage_empty" %}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </details>
+  </main>
+  <div class="dialog-backdrop" id="book-duplicate-dialog" hidden
+     data-body-text="{% t 'book.duplicate_body' %}"
+     data-busy-text="{% t 'book.duplicate_busy' %}"
+     data-error-text="{% t 'book.duplicate_error' %}">
+    <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="book-duplicate-title" aria-describedby="book-duplicate-body" tabindex="-1">
+      <div class="dialog-title" id="book-duplicate-title">
+        {% t "book.duplicate" %}
+      </div>
+      <div class="dialog-body" id="book-duplicate-body">
+      </div>
+      <p data-duplicate-error role="alert" hidden style="color:var(--color-danger);margin:0"></p>
+      <div class="dialog-actions">
+        <button type="button" class="btn btn-ghost" data-duplicate-cancel>{% t "dialog.cancel" %}</button>
+        <button type="button" class="btn btn-primary" data-duplicate-confirm>{% t "book.duplicate_confirm" %}</button>
+      </div>
+    </div>
+  </div>
+{% endblock %}
+{% block scripts %}
+  <script src="{% static_v 'js/sortable.js' %}"></script>
+  <script src="{% static_v 'js/library.js' %}"></script>
+{% endblock %}
