@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% load sitetext %}
+{% block title %}{% t "lists.edit" %} — {{ site_config.site_name }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static_v 'css/reading-lists.css' %}">{% endblock %}
+{% block content %}
+<main class="page-width page-pad list-page">
+  <a href="{% url 'books:reading_list' reading_list.pk %}">{{ reading_list.title }}</a><h1>{% t "lists.edit" %}</h1>
+  <form class="list-editor" method="post" data-form-assist data-unsaved-guard>{% csrf_token %}{% include "books/reading_list_fields.html" %}<button type="submit" class="btn btn-primary">{% t "lists.save" %}</button></form>
+  <form class="list-delete" method="post" action="{% url 'books:reading_list_delete' reading_list.pk %}">{% csrf_token %}<label><input type="checkbox" name="confirm" value="1" required> {% t "lists.delete_confirm" %}</label><button type="submit" class="btn btn-secondary">{% t "lists.delete" %}</button></form>
+</main>
+{% endblock %}

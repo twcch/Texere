@@ -1,0 +1,3 @@
+{% load sitetext %}
+{% if list_form.non_field_errors %}<div class="list-form-errors" role="alert" tabindex="-1" data-form-errors>{{ list_form.non_field_errors }}</div>{% endif %}
+{% for field in list_form %}<div class="list-form-field">{% if field.name == 'is_public' %}<label>{{ field }} {{ field.label }}</label><p class="field-help">{% t "lists.public_note" %}</p>{% else %}<label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}{% endif %}{% if field.errors %}<div class="field-error" id="{{ field.auto_id }}_error" role="alert" tabindex="-1" data-form-errors>{% for error in field.errors %}<p>{{ error }}</p>{% endfor %}</div>{% endif %}</div>{% endfor %}

@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% load sitetext %}
+{% block title %}{{ reading_list.title }} — {{ site_config.site_name }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static_v 'css/reading-lists.css' %}">{% endblock %}
+{% block content %}
+<main class="page-width page-pad list-page">
+  <header class="page-heading section-heading"><div><span class="kicker">{{ reading_list.user.author_name }}</span><h1>{{ reading_list.title }}</h1><div class="list-description">{{ reading_list.description|linebreaks }}</div><p>{% if reading_list.is_public %}{% t "lists.share" %}{% else %}{% t "lists.private" %}{% endif %}</p></div>{% if is_list_owner %}<a class="btn btn-secondary" href="{% url 'books:reading_list_edit' reading_list.pk %}">{% t "lists.edit" %}</a>{% endif %}</header>
+  {% if is_list_owner %}
+  {% if unavailable_count %}<form class="list-add-form" method="post" action="{% url 'books:reading_list_clean' reading_list.pk %}">{% csrf_token %}<p>{% t "lists.unavailable" n=unavailable_count %}</p><button type="submit" class="btn btn-secondary">{% t "lists.clean" %}</button></form>{% endif %}
+  <form class="list-add-form" method="post" action="{% url 'books:reading_list_add' reading_list.pk %}">{% csrf_token %}<label for="list-book">{% t "lists.book" %}</label><select class="input" id="list-book" name="book_id" required><option value="">{% t "lists.book" %}</option>{% for candidate in list_candidates %}<option value="{{ candidate.pk }}">{{ candidate.title }}</option>{% endfor %}</select><button type="submit" class="btn btn-primary" {% if not list_candidates %}disabled{% endif %}>{% t "lists.add" %}</button><a href="{% url 'books:reading_library' %}">{% t "reader_library.title" %}</a></form>
+  {% endif %}
+  <section class="book-grid" aria-label="{{ reading_list.title }}">{% for book in list_books %}<div class="list-book">{% include "partials/book_card.html" %}{% if is_list_owner %}<form method="post" action="{% url 'books:reading_list_remove' reading_list.pk book.pk %}">{% csrf_token %}<button type="submit" class="btn btn-ghost">{% t "lists.remove" %}</button></form>{% endif %}</div>{% empty %}<p class="empty-state">{% t "lists.no_books" %}</p>{% endfor %}</section>
+  {% include "partials/pagination.html" %}
+  {% if is_list_owner %}<p><a href="{% url 'books:reading_lists' %}">{% t "lists.back" %}</a></p>{% endif %}
+</main>
+{% endblock %}
