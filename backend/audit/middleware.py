@@ -1,0 +1,390 @@
+"""每一個到達 Django 的頁面／API 請求都留下一筆安全的操作紀錄。
+
+這支 middleware 是活動紀錄的**通用底層**：不認得任何業務語意，只從路由名稱、
+HTTP 方法、狀態碼與回應標頭推斷「發生了什麼」。ROUTE_EVENTS 那張表把路由對應到
+穩定的事件代碼與中文說明——事件代碼給程式用（統計、篩選），中文說明給人看。
+
+view 想補充只有它才知道的細節（改了哪些欄位、扣了幾點）時，走
+audit.services.set_audit_context() 從白名單塞進 details，這裡再一併寫出去。
+
+刻意做不到的事：讀取 request body。密碼、提示詞與小說內文都在 body 裡，
+只要這裡沒有讀它的能力，就不可能哪天不小心把它寫進資料庫。
+"""
+from __future__ import annotations
+
+import json
+import time
+from urllib.parse import urlparse
+
+from django.conf import settings
+from django.core.signing import salted_hmac
+from django.urls import Resolver404, resolve
+
+from .models import ActivityLog
+from .services import ensure_request_id, log_event, session_fingerprint
+
+# (分類, 穩定事件代碼, 後台中文說明, 主要對象類型)
+ROUTE_EVENTS = {
+    ("accounts:login", "GET"): ("auth", "auth.login_viewed", "查看登入頁", "user"),
+    ("accounts:logout", "POST"): ("auth", "auth.logged_out", "登出", "user"),
+    ("accounts:register", "GET"): ("auth", "auth.register_viewed", "查看註冊頁", "user"),
+    ("accounts:account", "GET"): ("account", "account.viewed", "查看會員中心", "user"),
+    ("books:home", "GET"): ("navigation", "page.home_viewed", "查看首頁", ""),
+    ("books:shelf", "GET"): ("navigation", "page.shelf_viewed", "瀏覽公開書櫃", ""),
+    ("books:reader", "GET"): ("book", "book.read", "閱讀作品", "book"),
+    ("books:reader_chapter", "GET"): ("book", "book.chapter_read", "閱讀作品章節", "book"),
+    ("books:support_packs", "GET"): (
+        "billing", "billing.support_packs_viewed", "查看贊助禮包", "",
+    ),
+    ("books:legacy_plans", "GET"): (
+        "billing", "billing.legacy_plans_viewed", "查看舊版方案頁", "",
+    ),
+    ("books:my_books", "GET"): ("book", "book.library_viewed", "查看我的書櫃", "user"),
+    ("books:my_books", "POST"): ("book", "book.created", "建立作品", "book"),
+    ("books:new_book", "GET"): ("book", "book.create_form_viewed", "查看新增作品表單", ""),
+    ("books:studio", "GET"): ("book", "book.studio_viewed", "進入創作工作台", "book"),
+    ("books:export_book", "GET"): ("book", "book.manuscript_exported", "下載作品稿件", "book"),
+    ("books:studio_chapter", "GET"): ("chapter", "chapter.studio_viewed", "編輯章節", "chapter"),
+    ("books:buy_support_pack", "POST"): (
+        "billing", "billing.support_pack_purchased", "購買贊助禮包", "support_pack",
+    ),
+    ("payments:order", "GET"): (
+        "billing", "billing.payment_order_viewed", "查看付款訂單", "payment_order",
+    ),
+    ("payments:ecpay_notification", "POST"): (
+        "billing", "billing.ecpay_notification_received", "收到綠界付款結果通知", "payment_order",
+    ),
+    ("payments:ecpay_result", "POST"): (
+        "billing", "billing.ecpay_result_received", "付款後由綠界導回", "payment_order",
+    ),
+    ("payments:ecpay_payment_info", "POST"): (
+        "billing", "billing.ecpay_payment_info_received", "收到綠界取號結果", "payment_order",
+    ),
+    ("api:book_order", "PUT"): ("book", "book.reordered", "調整書櫃順序", ""),
+    ("api:book", "PATCH"): ("book", "book.updated", "更新作品設定", "book"),
+    ("api:book", "DELETE"): ("book", "book.deleted", "刪除作品", "book"),
+    ("api:book_duplicate", "POST"): ("book", "book.duplicated", "複製小說本", "book"),
+    ("api:chapter_order", "PUT"): ("chapter", "chapter.reordered", "調整章節順序", "book"),
+    ("api:character_order", "PUT"): ("book", "character.reordered", "調整角色順序", "book"),
+    ("api:book_prompt_suggestions", "POST"): ("ai", "ai.book_prompt_requested", "AI 補全局提示", "book"),
+    ("api:book_content", "GET"): ("book", "book.full_content_read", "讀取作品全文", "book"),
+    ("api:characters", "POST"): ("book", "character.created", "新增角色", "character"),
+    ("api:character", "PATCH"): ("book", "character.updated", "更新角色", "character"),
+    ("api:character", "DELETE"): ("book", "character.deleted", "刪除角色", "character"),
+    ("api:character_profile_suggestions", "POST"): ("ai", "ai.character_profile_requested", "AI 補角色設定", "character"),
+    ("api:chapters", "POST"): ("chapter", "chapter.created", "新增章節", "chapter"),
+    ("api:chapter", "PATCH"): ("chapter", "chapter.updated", "更新章節", "chapter"),
+    ("api:chapter", "DELETE"): ("chapter", "chapter.deleted", "刪除章節", "chapter"),
+    ("api:prompt_suggestions", "POST"): ("ai", "ai.chapter_prompt_requested", "AI 擬章節提示", "chapter"),
+    ("api:generations", "POST"): ("ai", "ai.chapter_generation_started", "啟動章節生成", "chapter"),
+    ("api:chat_session", "GET"): ("navigation", "chat.opened", "開啟 AI 對話視窗", ""),
+    ("api:conversations", "POST"): ("ai", "chat.conversation_created", "開新 AI 對話", "conversation"),
+    ("api:conversation", "GET"): ("ai", "chat.conversation_read", "讀取 AI 對話", "conversation"),
+    ("api:conversation", "DELETE"): ("ai", "chat.conversation_deleted", "刪除 AI 對話", "conversation"),
+    ("api:conversation_messages", "POST"): ("ai", "chat.message_sent", "送出 AI 對話訊息", "conversation"),
+}
+
+TARGET_KWARGS = {
+    "conversation": "conversation_id",
+    "character": "character_id",
+    "chapter": "chapter_id",
+    "book": "book_id",
+    "support_pack": "support_pack_id",
+    "payment_order": "merchant_trade_no",
+}
+
+TARGET_LABELS = {
+    "user": "會員",
+    "book": "作品",
+    "chapter": "章節",
+    "character": "角色",
+    "support_pack": "贊助禮包",
+    "conversation": "AI 對話",
+    "payment_order": "付款訂單",
+}
+
+# 綠界的付款回呼永遠是匿名請求（伺服器對伺服器，或不帶 cookie 的跨站導回），
+# 但它們是金流稽核的核心——關掉匿名紀錄時也要照記，偽造的通知尤其要留下來。
+ALWAYS_LOGGED_ROUTES = {
+    "accounts:login",
+    "accounts:register",
+    "payments:ecpay_notification",
+    "payments:ecpay_result",
+    "payments:ecpay_payment_info",
+}
+
+
+def _actor_snapshot(user):
+    """（id, 帳號名）。帳號日後被刪掉時，名稱快照讓歷史仍看得出是誰。"""
+    if user is not None and getattr(user, "is_authenticated", False):
+        return user.pk, user.get_username()
+    return None, ""
+
+
+def _identifier_fingerprint(value: str) -> str:
+    """把登入時填的帳號／Email 單向雜湊。
+
+    登入失敗也要能追「同一個識別字被試了幾次」，但資料庫不該保存這個原值——
+    它常常就是某個真實存在的帳號或信箱。
+    """
+    value = str(value or "").strip().casefold()
+    if not value:
+        return ""
+    # salt 沿用舊站名，理由同 audit.services.session_fingerprint
+    return salted_hmac("inkloom.activity.identifier", value).hexdigest()[:20]
+
+
+def _response_json(response) -> dict:
+    """API 回應的 JSON，用來取出錯誤代碼這類白名單欄位。
+
+    串流回應直接跳過（讀它等於把整段生成吞掉），過大的回應也跳過——
+    這裡只想看幾個小欄位，不值得為此解析一份幾百 KB 的 JSON。
+    """
+    if getattr(response, "streaming", False):
+        return {}
+    content_type = response.get("Content-Type", "")
+    content = getattr(response, "content", b"")
+    if "application/json" not in content_type or len(content) > 65_536:
+        return {}
+    try:
+        data = json.loads(content.decode(response.charset or "utf-8"))
+    except (json.JSONDecodeError, UnicodeDecodeError, AttributeError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _redirect_kwargs(response) -> dict:
+    """從 302 的目的地反解出路由參數。
+
+    「建立作品」這類操作成功後會轉往新資源的網址，新資源的 id 只有在那個網址裡；
+    不解出來，紀錄上就只知道「建立成功」而不知道建了哪一筆。
+    """
+    location = response.get("Location", "")
+    if not location:
+        return {}
+    try:
+        return resolve(urlparse(location).path).kwargs
+    except Resolver404:
+        return {}
+
+
+def _default_success(request, response, *, after_actor_id=None) -> bool:
+    """這次請求算不算成功。
+
+    狀態碼是第一道判斷，但不夠：HTML 表單驗證失敗時 Django 會以 200 重畫表單，
+    看起來完全成功。所以非讀取的 HTML 請求以「有沒有轉址」為準——成功才 redirect。
+    登入與註冊再加一條：使用者身分真的變了才算數。
+    """
+    status = response.status_code
+    if status >= 400:
+        return False
+    route_name = getattr(getattr(request, "resolver_match", None), "view_name", "")
+    if route_name == "accounts:login" and request.method == "POST":
+        return after_actor_id is not None and 300 <= status < 400
+    if route_name == "accounts:register" and request.method == "POST":
+        return after_actor_id is not None and 300 <= status < 400
+    if request.method not in ("GET", "HEAD", "OPTIONS"):
+        content_type = response.get("Content-Type", "")
+        # HTML 表單驗證失敗通常以 200 重畫表單；成功則 redirect。
+        if "text/html" in content_type and status == 200:
+            return False
+    return True
+
+
+def _admin_event(route_name: str, method: str):
+    """後台路由沒有一張對應表可查，只能從網址結尾推事件。
+
+    GET 打開新增／修改／刪除的表單只是「看了一眼」，要和真的送出區分開來，
+    否則後台紀錄會被一堆沒有實際異動的事件灌滿。
+    """
+    suffixes = {
+        "_changelist": ("admin.list_viewed", "查看後台資料列表"),
+        "_add": ("admin.add", "在後台新增資料"),
+        "_change": ("admin.change", "在後台查看或修改資料"),
+        "_delete": ("admin.delete", "在後台刪除資料"),
+        "_history": ("admin.history_viewed", "查看後台異動歷史"),
+    }
+    for suffix, (action, description) in suffixes.items():
+        if route_name.endswith(suffix):
+            if method == "GET" and suffix in ("_add", "_change", "_delete"):
+                action += "_form_viewed"
+                description = description.replace("新增", "查看新增").replace("修改", "修改")
+            return ActivityLog.Category.ADMIN, action, description, ""
+    return ActivityLog.Category.ADMIN, "admin.page_viewed", "使用 Django 後台", ""
+
+
+def _event_context(request, response, *, before_actor_id, after_actor_id) -> dict:
+    """把一次請求整理成 log_event() 要的那組欄位。
+
+    優先序：view 用 set_audit_context() 明講的最大，其次是 ROUTE_EVENTS 的對應，
+    都沒有就退回「其他請求」這個泛用分類——寧可粗略，也不要漏記。
+    """
+    match = getattr(request, "resolver_match", None)
+    route_name = getattr(match, "view_name", "") or ""
+    kwargs = dict(getattr(match, "kwargs", {}) or {})
+    method = request.method
+    if route_name.startswith("admin:"):
+        category, action, description, target_type = _admin_event(route_name, method)
+    else:
+        category, action, description, target_type = ROUTE_EVENTS.get(
+            (route_name, method),
+            (
+                ActivityLog.Category.HTTP,
+                "http.request",
+                "瀏覽頁面" if method in ("GET", "HEAD") else "送出請求",
+                "",
+            ),
+        )
+
+    succeeded = _default_success(request, response, after_actor_id=after_actor_id)
+    details = {}
+    response_data = _response_json(response)
+    error = response_data.get("error")
+    if isinstance(error, dict) and error.get("code"):
+        details["error_code"] = str(error["code"])[:80]
+    if request.GET:
+        details["query_keys"] = sorted(str(key)[:80] for key in request.GET.keys())[:30]
+    safe_kwargs = {
+        key: value
+        for key, value in kwargs.items()
+        if key in {
+            "book_id",
+            "chapter_id",
+            "character_id",
+            "entry_id",
+            "support_pack_id",
+            "order",
+            "kind",
+            "merchant_trade_no",
+        }
+    }
+    if safe_kwargs:
+        details["route_parameters"] = safe_kwargs
+
+    if route_name == "accounts:login" and method == "POST":
+        succeeded = after_actor_id is not None and 300 <= response.status_code < 400
+        action = "auth.login_succeeded" if succeeded else "auth.login_failed"
+        description = "登入成功" if succeeded else "登入失敗"
+        fingerprint = _identifier_fingerprint(request.POST.get("username", ""))
+        if fingerprint:
+            details["identifier_fingerprint"] = fingerprint
+    elif route_name == "accounts:register" and method == "POST":
+        action = "auth.registered" if succeeded else "auth.registration_failed"
+        description = "註冊會員" if succeeded else "註冊失敗"
+    elif route_name == "accounts:account" and method == "POST":
+        form_type = request.POST.get("form_type", "")
+        if form_type == "password":
+            action, description = "account.password_changed", "修改密碼"
+        else:
+            action, description = "account.profile_updated", "更新會員資料"
+        details["form_type"] = form_type[:30]
+
+    if target_type == "user":
+        target_id = after_actor_id or before_actor_id or ""
+    elif target_type == "support_pack":
+        if method == "POST":
+            target_id = request.POST.get("support_pack", "") or request.POST.get("pack", "")
+        else:
+            target_id = kwargs.get("support_pack_id", "")
+    else:
+        target_id = kwargs.get(TARGET_KWARGS.get(target_type, ""), "")
+
+    if not target_id and action.endswith(".created"):
+        target_id = response_data.get("id", "")
+        if not target_id:
+            redirect_kwargs = _redirect_kwargs(response)
+            target_id = redirect_kwargs.get(TARGET_KWARGS.get(target_type, ""), "")
+
+    context = getattr(request, "activity_context", {}) or {}
+    details.update(context.get("details") or {})
+    category = context.get("category", category)
+    action = context.get("action", action)
+    description = context.get("description", description)
+    target_type = context.get("target_type", target_type)
+    target_id = context.get("target_id", target_id)
+    succeeded = context.get("succeeded", succeeded)
+    target_repr = context.get("target_repr", "")
+    if not target_repr and target_type and target_id:
+        target_repr = f"{TARGET_LABELS.get(target_type, target_type)} #{target_id}"
+
+    return {
+        "category": category,
+        "action": action,
+        "description": description,
+        "succeeded": succeeded,
+        "target_type": target_type,
+        "target_id": target_id,
+        "target_repr": target_repr,
+        "details": details,
+    }
+
+
+class ActivityLogMiddleware:
+    """記錄所有到達應用程式的非靜態請求，不讀取 JSON/raw request body。"""
+
+    def __init__(self, get_response):
+        """啟動時就把不記錄的路徑前綴算好，每個請求少做一次字串組裝。"""
+        self.get_response = get_response
+        static_url = getattr(settings, "STATIC_URL", "/static/")
+        # /healthz 由監測每分鐘打一次，記下來只會淹沒真正的操作紀錄。
+        self.excluded_prefixes = ("/favicon.ico", "/robots.txt", "/healthz", f"/{static_url.lstrip('/')}")
+
+    def _should_log(self, request, actor_id) -> bool:
+        """這個請求要不要留紀錄。
+
+        靜態檔與 favicon 永遠不記。另外兩類高流量的紀錄（讀取、匿名訪客）
+        可用環境變數關掉，但**登入、註冊與綠界付款回呼一律保留**——那是安全稽核的底線，
+        不能因為調流量就連帶關掉。
+        """
+        if any(request.path.startswith(prefix) for prefix in self.excluded_prefixes):
+            return False
+        if request.method in ("GET", "HEAD") and not getattr(
+            settings, "ACTIVITY_LOG_READS", True
+        ):
+            return False
+        if actor_id is None and not getattr(settings, "ACTIVITY_LOG_ANONYMOUS", True):
+            route_name = getattr(getattr(request, "resolver_match", None), "view_name", "")
+            return route_name in ALWAYS_LOGGED_ROUTES
+        return True
+
+    def __call__(self, request):
+        """跑完請求再記錄，並在回應標頭附上 request_id。
+
+        操作者要在前後各取一次：登入是「進來時匿名、出去時已登入」，
+        登出剛好相反；只取一次的話這兩種事件都會記成匿名。
+        request_id 同時是 AI 呼叫記錄鏈的串接鍵，回給前端方便回報問題。
+        """
+        started = time.monotonic()
+        request_id = ensure_request_id(request)
+        before_actor_id, before_actor_label = _actor_snapshot(getattr(request, "user", None))
+        before_session_hash = session_fingerprint(request)
+        response = self.get_response(request)
+        after_actor_id, after_actor_label = _actor_snapshot(getattr(request, "user", None))
+        actor_id = before_actor_id or after_actor_id
+        actor_label = before_actor_label or after_actor_label
+        # 沒有登入身分、但 view 確知是替誰辦事的請求（綠界的付款通知）：
+        # 由 view 以 set_audit_context(actor=...) 指名，紀錄才歸得到那位會員名下。
+        context_actor = (getattr(request, "activity_context", {}) or {}).get("actor")
+        if actor_id is None and context_actor is not None:
+            actor_id, actor_label = _actor_snapshot(context_actor)
+        duration_ms = round((time.monotonic() - started) * 1000)
+
+        if self._should_log(request, actor_id):
+            context = _event_context(
+                request,
+                response,
+                before_actor_id=before_actor_id,
+                after_actor_id=after_actor_id,
+            )
+            log_event(
+                request=request,
+                actor_id=actor_id,
+                actor_label=actor_label,
+                request_id=request_id,
+                status_code=response.status_code,
+                duration_ms=duration_ms,
+                session_hash=before_session_hash,
+                **context,
+            )
+        response["X-Request-ID"] = str(request_id)
+        return response
