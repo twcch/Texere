@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% load sitetext %}
+{% block title %}{% t "recap.title" %} — {{ book.title }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static_v 'css/workspace.css' %}"><link rel="stylesheet" href="{% static_v 'css/studio-platform.css' %}"><link rel="stylesheet" href="{% static_v 'css/account.css' %}"><link rel="stylesheet" href="{% static_v 'css/setting-history.css' %}">{% endblock %}
+{% block content %}
+{# 與工作台同一個頂列與頁籤列；由頂列按鈕進入，所以標示頂列按鈕、不亮頁籤。 #}
+{% include "books/partials/studio_chrome.html" with topbar_current="recaps" %}
+<main class="account-ui account-page">
+  <header class="account-intro"><h1>{% t "recap.title" %}</h1><p>{{ book.title }}</p><p>{% t "recap.lede" %}</p><a href="{% url 'books:studio' book.pk %}">{% t "recap.back" %}</a></header>
+  <section class="account-surface account-section" aria-labelledby="recap-auto-title">
+    <h2 id="recap-auto-title">{% t "recap.auto_title" %}</h2>
+    <form method="post" action="{% url 'books:book_recap_auto' book.pk %}" data-form-assist>
+      {% csrf_token %}
+      <label><input type="checkbox" name="auto_recap"{% if book.auto_recap %} checked{% endif %}> {% t "recap.auto_label" %}</label>
+      <p class="account-section-note">{% t "recap.auto_help" %}</p>
+      <button class="btn btn-secondary" type="submit">{% t "recap.auto_save" %}</button>
+    </form>
+  </section>
+  <p class="account-section-note">{% if estimate %}{% t "recap.estimate" n=estimate model=model.name %}{% else %}{% t "errors.no_model" %}{% endif %} {% t "recap.balance" n=user.credits %}</p>
+  <section class="account-stack" aria-label="{% t 'recap.title' %}">
+    {% for row in rows %}
+    <article class="account-surface account-section" id="chapter-{{ row.chapter.pk }}">
+      <h3>{{ row.chapter.display_no }}〈{{ row.chapter.title }}〉</h3>
+      <p role="status">{% if not row.recap %}{% t "recap.status_none" %}{% elif row.stale %}{% t "recap.status_stale" %}{% else %}{% t "recap.status_current" %}{% endif %}{% if row.recap %} · {{ row.recap.updated_at|date:"Y/m/d H:i" }} · {% t "recap.charged" n=row.recap.charged_credits %}{% endif %}</p>
+      {% if row.recap %}
+      <h4>{% t "recap.summary" %}</h4><pre tabindex="0">{{ row.recap.summary }}</pre>
+      {% if row.recap.state %}<h4>{% t "recap.state" %}</h4><pre tabindex="0">{{ row.recap.state }}</pre>{% endif %}
+      {% endif %}
+      <form method="post" action="{% url 'books:book_recap_generate' book.pk row.chapter.pk %}" data-form-assist>
+        {% csrf_token %}
+        {% if row.recap and not row.stale %}<input type="hidden" name="force" value="1">{% endif %}
+        <button class="btn btn-primary" type="submit"{% if not estimate %} disabled{% endif %}>{% if row.recap %}{% t "recap.regenerate" %}{% else %}{% t "recap.generate" %}{% endif %}</button>
+      </form>
+    </article>
+    {% empty %}<p class="account-surface account-section">{% t "recap.empty" %}</p>{% endfor %}
+  </section>
+</main>
+{% endblock %}
