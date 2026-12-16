@@ -1,0 +1,181 @@
+"""讀取成本回歸：書櫃查詢不隨作品增加，目錄與 AI 設定不載入全書正文。"""
+import re
+
+from django.contrib.auth import get_user_model
+from django.core.cache import cache
+from django.db import connection
+from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
+from django.urls import reverse
+
+from accounts.models import CreditTransaction
+from books.testing import publish_chapters
+
+from .llm.context import book_chat_context, book_context, chapters_context
+from .models import Book, Chapter, Character, LlmModel, PromptPresetField, Prop
+from .utils import prompt_rows
+
+
+class BookReadEfficiencyTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.author = get_user_model().objects.create_user(birth_date="1990-01-01", username="query-author")
+        cls.book = Book.objects.create(owner=cls.author, title="查詢測試作品", is_public=True)
+        cls.empty = Book.objects.create(owner=cls.author, title="尚未開始", is_public=True)
+        cls.model = LlmModel.objects.create(name="測試模型", openrouter_id="test/model")
+        cls.chapters = [
+            Chapter.objects.create(
+                book=cls.book, order=order, title=f"章名 {order}", status=status,
+                word_count=100, content=f"正文 {order}\n\n" + "甲" * 4000 + " \n",
+                prompt=f"設定 {order}", model_used=cls.model,
+            )
+            for order, status in enumerate(
+                (Chapter.Status.DONE, Chapter.Status.DRAFT, Chapter.Status.DONE,
+                 Chapter.Status.GENERATING), start=1,
+            )
+        ]
+        publish_chapters(cls.chapters)
+        cls.book.prompt_details.create(label="世界觀", value="作者的設定")
+        for index in range(5):
+            character = Character.objects.create(book=cls.book, name=f"角色 {index}")
+            character.chapters.add(cls.chapters[0])
+            prop = Prop.objects.create(book=cls.book, name=f"物件 {index}")
+            prop.chapters.add(cls.chapters[0])
+
+    def setUp(self):
+        cache.clear()
+        self.addCleanup(cache.clear)
+
+    def test_book_stats_are_one_query_and_exclude_unfinished_chapters(self):
+        with self.assertNumQueries(1):
+            books = list(Book.objects.with_chapter_stats().order_by("pk"))
+            self.assertEqual(
+                [(book.done_count, book.total_words, book.done_count) for book in books],
+                [(2, 200, 2), (0, 0, 0)],
+            )
+
+        # 兩章字數相同、另有五個角色，不能因 DISTINCT 或多表 JOIN 算成 100 或 1000。
+        with self.assertNumQueries(1):
+            joined = Book.objects.with_chapter_stats().filter(characters__isnull=False).distinct()
+            self.assertEqual([(b.done_count, b.total_words) for b in joined], [(2, 200)])
+
+    def test_unannotated_book_stats_keep_working_without_loading_content(self):
+        with CaptureQueriesContext(connection) as queries:
+            self.assertEqual((self.book.done_count, self.book.total_words), (2, 200))
+            self.assertEqual((self.empty.done_count, self.empty.total_words), (0, 0))
+        self.assertEqual(len(queries), 4)
+        self.assertTrue(all('"content"' not in query["sql"] for query in queries))
+
+    def test_all_shelves_render_stats_in_the_book_query(self):
+        self.client.force_login(self.author)
+        CreditTransaction.objects.bulk_create([
+            CreditTransaction(user=self.author, delta=delta, action="測試")
+            for delta in (-2, -7, 4)
+        ])
+        for name in ("books:home", "books:shelf", "books:my_books"):
+            with self.subTest(name=name), CaptureQueriesContext(connection) as queries:
+                response = self.client.get(reverse(name))
+            self.assertEqual(response.status_code, 200)
+            chapter_queries = [q["sql"] for q in queries if 'FROM "books_chapter"' in q["sql"]]
+            # 分類統計及探索分頁 count 也須檢查發布門檻，仍與作品／章節數無關。
+            self.assertEqual(len(chapter_queries), {"books:home": 4, "books:shelf": 2, "books:my_books": 1}[name])
+            self.assertTrue(all('"books_chapter"."content"' not in sql for sql in chapter_queries))
+            if name == "books:my_books":
+                self.assertEqual(response.context["total_used"], 9)
+
+    def test_reader_loads_only_selected_content_and_keeps_completed_chapter_numbering(self):
+        with CaptureQueriesContext(connection) as queries:
+            response = self.client.get(reverse("books:reader_chapter", args=[self.book.pk, 2]))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["chapter"].pk, self.chapters[2].pk)
+        self.assertEqual([c.pk for c in response.context["chapters"]],
+                         [self.chapters[0].pk, self.chapters[2].pk])
+        self.assertContains(response, "正文 3")
+        self.assertNotContains(response, "正文 1")
+        body_queries = [q["sql"] for q in queries if '"books_chapter"."published_content"' in q["sql"]]
+        self.assertEqual(len(body_queries), 1)
+        self.assertIn(f'"books_chapter"."id" = {self.chapters[2].pk}', body_queries[0])
+        for query in queries:
+            self.assertNotIn('"books_chapter"."content"', query["sql"])
+            self.assertNotIn('"books_chapter"."prompt"', query["sql"])
+        self.assertEqual(
+            self.client.get(reverse("books:reader_chapter", args=[self.book.pk, 3])).status_code,
+            404,
+        )
+
+    def test_studio_reuses_presets_and_only_reads_current_body(self):
+        self.client.force_login(self.author)
+        with CaptureQueriesContext(connection) as queries:
+            response = self.client.get(
+                reverse("books:studio_chapter", args=[self.book.pk, self.chapters[0].pk]),
+            )
+        self.assertEqual(response.status_code, 200)
+        preset_queries = [q["sql"] for q in queries if 'FROM "books_promptpresetfield"' in q["sql"]]
+        # 角色、物件各一份，加上沒有細項的本章；全局已有作者填寫的細項。
+        self.assertEqual(len(preset_queries), 3)
+        # 章節清單的「待發布」比對在資料庫完成（出現在 CASE 條件），只有目前章節真的讀取正文欄位。
+        body_queries = [q["sql"] for q in queries if re.search(r'"books_chapter"\."content"(?:,| FROM)', q["sql"])]
+        self.assertEqual(len(body_queries), 1)
+        self.assertIn(f'"books_chapter"."id" = {self.chapters[0].pk}', body_queries[0])
+
+    def test_explicit_empty_presets_do_not_query_or_reintroduce_defaults(self):
+        with self.assertNumQueries(0):
+            self.assertEqual(prompt_rows([], PromptPresetField.Scope.CHARACTER, presets=[]), [])
+
+    def test_shelf_and_studio_queries_stay_constant_as_books_and_empty_settings_grow(self):
+        self.client.force_login(self.author)
+        urls = [
+            reverse("books:shelf"), reverse("books:my_books"),
+            reverse("books:studio_chapter", args=[self.book.pk, self.chapters[0].pk]),
+        ]
+
+        def query_count(url):
+            with CaptureQueriesContext(connection) as queries:
+                response = self.client.get(url)
+            self.assertEqual(response.status_code, 200)
+            return len(queries)
+
+        # 先暖好文案／站台設定快取，量測作品數 2 → 12、空白角色／物件各 5 → 15。
+        for url in urls:
+            self.client.get(url)
+        before = [query_count(url) for url in urls]
+        for index in range(10):
+            book = Book.objects.create(owner=self.author, title=f"新增作品 {index}", is_public=True)
+            Chapter.objects.create(book=book, status=Chapter.Status.DONE, word_count=50)
+            Character.objects.create(book=self.book, name=f"新增角色 {index}")
+            Prop.objects.create(book=self.book, name=f"新增物件 {index}")
+        self.assertEqual([query_count(url) for url in urls], before)
+
+    def test_chat_and_prompt_reference_context_never_query_chapter_content(self):
+        with self.assertNumQueries(7), CaptureQueriesContext(connection) as queries:
+            chat = book_chat_context(self.book)
+        self.assertIn("角色設定（共 5 位）", chat)
+        self.assertIn("物件設定（共 5 個）", chat)
+        self.assertIn("共 4 章，已生成 2 章", chat)
+        self.assertIn("作者的設定", chat)
+        self.assertIn("設定 4", chat)
+        self.assertNotIn("正文 1", chat)
+        self.assertTrue(all('"books_chapter"."content"' not in q["sql"] for q in queries))
+        with self.assertNumQueries(2), CaptureQueriesContext(connection) as queries:
+            outline = chapters_context(self.book, exclude=self.chapters[1])
+        self.assertIn("（目前這一章）", outline)
+        self.assertNotIn("設定 2", outline)
+        self.assertIn("〔前面〕第一章", outline)
+        self.assertIn("〔後面〕第三章", outline)
+        self.assertTrue(all('"books_chapter"."content"' not in q["sql"] for q in queries))
+
+    def test_generation_keeps_exact_previous_tail_and_only_loads_its_body(self):
+        self.book.characters.get(name="角色 0").chapters.add(self.chapters[3])
+        self.book.props.get(name="物件 0").chapters.add(self.chapters[3])
+        with CaptureQueriesContext(connection) as queries:
+            context = book_context(self.book, self.chapters[3])
+        self.assertIn("已完成章節：第一章〈章名 1〉、第三章〈章名 3〉", context)
+        self.assertTrue(context.endswith(self.chapters[2].content.strip()[-1500:]))
+        self.assertIn("角色 0", context)
+        self.assertIn("物件 0", context)
+        self.assertNotIn("角色 1", context)
+        self.assertNotIn("物件 1", context)
+        body_queries = [q["sql"] for q in queries
+                        if '"books_chapter"."content"' in q["sql"].split(" FROM ", 1)[0]]
+        self.assertEqual(len(body_queries), 1)
+        self.assertIn(f'"books_chapter"."id" = {self.chapters[2].pk}', body_queries[0])
