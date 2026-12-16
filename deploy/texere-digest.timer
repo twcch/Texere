@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily Texere inbox digest emails
+
+[Timer]
+OnCalendar=*-*-* 09:00:00 Asia/Taipei
+RandomizedDelaySec=15min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

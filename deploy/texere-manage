@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# 以服務帳號與正式環境變數執行目前上線版本的 manage.py。
+# 安裝位置：/usr/local/bin/texere-manage（由 setup-server.sh 安裝）。
+# 例：texere-manage createsuperuser、texere-manage purge_ai_logs --dry-run
+set -euo pipefail
+[[ $EUID -eq 0 ]] || exec sudo -- "$0" "$@"
+ROOT=${TEXERE_ROOT:-/srv/texere}
+APP_USER=${TEXERE_APP_USER:-texere}
+ENV_FILE=${TEXERE_ENV_FILE:-/etc/texere/texere.env}
+[[ -d $ROOT/current/backend ]] || { echo "尚未部署任何版本，請先執行 texere-deploy。" >&2; exit 1; }
+cd /
+exec runuser -u "$APP_USER" -- env -i PATH=/usr/bin:/bin LANG=C.UTF-8 TERM="${TERM:-dumb}" \
+  PYTHONDONTWRITEBYTECODE=1 \
+  bash -c 'set -a; . "$1"; set +a; cd "$2/current/backend"; umask 027; shift 2; exec "$@"' \
+  texere-manage "$ENV_FILE" "$ROOT" "$ROOT/current/.venv/bin/python" manage.py "$@"

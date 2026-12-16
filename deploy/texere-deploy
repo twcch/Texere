@@ -1,0 +1,173 @@
+#!/usr/bin/env bash
+# 把 bare repo 的指定提交部署成新版本：建立版本目錄與虛擬環境、備份並遷移資料庫、
+# 收集靜態檔，健康檢查通過才保留新版；任何一步失敗時舊版繼續服務。
+# 安裝位置：/usr/local/sbin/texere-deploy（由 setup-server.sh 安裝）。
+# 用法：sudo texere-deploy [提交或分支，預設 main]
+set -Eeuo pipefail
+
+CONF=/etc/texere/deploy.conf
+# shellcheck source=/dev/null
+[[ -r $CONF ]] && . "$CONF"
+: "${TEXERE_REPO:?請在 /etc/texere/deploy.conf 設定 TEXERE_REPO}"
+ROOT=${TEXERE_ROOT:-/srv/texere}
+APP_USER=${TEXERE_APP_USER:-texere}
+SERVICE=${TEXERE_SERVICE:-texere}
+ENV_FILE=${TEXERE_ENV_FILE:-/etc/texere/texere.env}
+PYTHON=${TEXERE_PYTHON:-/usr/bin/python3}
+APP_ADDR=${TEXERE_APP_ADDR:-127.0.0.1:8000}
+KEEP_RELEASES=${TEXERE_KEEP_RELEASES:-5}
+KEEP_BACKUPS=${TEXERE_KEEP_BACKUPS:-10}
+
+step() { printf '==> %s\n' "$*"; }
+die() { printf '!!! %s\n' "$*" >&2; exit 1; }
+
+[[ $EUID -eq 0 ]] || die "請用 sudo 執行。"
+[[ -r $ENV_FILE ]] || die "找不到 $ENV_FILE；請先執行 setup-server.sh。"
+grep -q '^TEXERE_DATABASE_URL=.' "$ENV_FILE" ||
+  die "$ENV_FILE 沒有設定 TEXERE_DATABASE_URL；請重新執行 setup-server.sh。"
+# 從 hook 呼叫時工作目錄是 bare repo，服務帳號進不去；改在根目錄執行。
+cd /
+
+exec 9>/run/lock/texere-deploy.lock
+flock -n 9 || die "另一個部署正在進行，請稍後再試。"
+
+GIT=(git -c "safe.directory=$TEXERE_REPO" --git-dir="$TEXERE_REPO")
+TARGET=${1:-refs/heads/main}
+SHA=$("${GIT[@]}" rev-parse --verify --quiet "$TARGET^{commit}") || die "找不到提交：$TARGET"
+SUBJECT=$("${GIT[@]}" log -1 --format=%s "$SHA")
+RELEASE="$ROOT/releases/$(date -u +%Y%m%dT%H%M%SZ)-${SHA:0:7}"
+DATA="$ROOT/shared/data"
+
+SWITCHED=0
+cleanup() {
+  local status=$?
+  if ((status != 0 && SWITCHED == 0)) && [[ -d $RELEASE ]]; then
+    rm -rf "$RELEASE"
+    printf '!!! 部署中止，已移除未完成的版本目錄；正在服務的版本沒有變動。\n' >&2
+  fi
+}
+trap cleanup EXIT
+
+step "部署 ${SHA:0:7}：$SUBJECT"
+
+# 1. 取出程式碼。data/ 是伺服器自己的資料，永遠不從 git 取出。
+mkdir -p "$RELEASE"
+"${GIT[@]}" archive --format=tar "$SHA" -- . ':(exclude)data' | tar -x -C "$RELEASE"
+ln -s "$DATA" "$RELEASE/data"
+REQS="$RELEASE/backend/requirements-deploy.txt"
+[[ -f $REQS ]] || die "這個提交沒有 backend/requirements-deploy.txt，無法部署。"
+
+# 2. 虛擬環境依套件清單與 Python 版本共用；清單沒變的部署不必重新安裝。
+KEY=$(cat "$RELEASE/backend/requirements.txt" "$REQS" <("$PYTHON" -VV) | sha256sum | cut -c1-16)
+VENV="$ROOT/venvs/$KEY"
+if [[ ! -f $VENV/.texere-complete ]]; then
+  step "建立虛擬環境 ${KEY}（套件清單或 Python 版本有變）"
+  rm -rf "$VENV"
+  "$PYTHON" -m venv "$VENV"
+  "$VENV/bin/pip" install --quiet --disable-pip-version-check --no-cache-dir -r "$REQS"
+  touch "$VENV/.texere-complete"
+fi
+ln -s "$VENV" "$RELEASE/.venv"
+"$VENV/bin/python" -m compileall -q "$RELEASE/backend" >/dev/null
+chown -R root:root "$RELEASE"
+chmod -R u=rwX,go=rX "$RELEASE"
+
+# 以服務帳號、正式環境變數執行新版本的 manage.py。
+manage() {
+  local mask=$1; shift
+  runuser -u "$APP_USER" -- env -i PATH=/usr/bin:/bin LANG=C.UTF-8 PYTHONDONTWRITEBYTECODE=1 \
+    bash -c 'set -a; . "$1"; set +a; cd "$2"; umask "$3"; shift 3; exec "$@"' \
+    texere-manage "$ENV_FILE" "$RELEASE/backend" "$mask" "$VENV/bin/python" manage.py "$@"
+}
+
+step "Django 系統檢查"
+manage 027 check
+
+# 3. 遷移前備份資料庫，遷移失敗或需要退版時可以還原。
+# 一個 migration 都沒套用過就是全新資料庫，沒有東西要備份，改為在遷移後初始化內容。
+MIGRATIONS=$(manage 027 showmigrations --plan)
+FIRST_RUN=1
+if grep -q '^\[X\]' <<<"$MIGRATIONS"; then
+  FIRST_RUN=0
+  BACKUP="$ROOT/shared/backups/db-$(date -u +%Y%m%dT%H%M%SZ)-${SHA:0:7}.dump"
+  step "備份資料庫到 $BACKUP"
+  /usr/local/sbin/texere-backup --to "$BACKUP"
+fi
+
+step "套用 migration"
+manage 027 migrate --noinput
+if ((FIRST_RUN)); then
+  step "全新資料庫：初始化網站文案、系統提示詞、分類與模型（不建立示範資料與預設管理員）"
+  manage 027 bootstrap --no-demo --no-admin
+fi
+step "補齊網站文案"
+manage 027 sync_site_texts
+step "收集靜態檔"
+manage 022 collectstatic --noinput >/dev/null
+
+# 4. 原子切換 current，重啟後確認新版本能回應；失敗就切回上一版。
+PREVIOUS=$(readlink -f "$ROOT/current" 2>/dev/null || true)
+ln -sfn "$RELEASE" "$ROOT/current.new"
+mv -T "$ROOT/current.new" "$ROOT/current"
+SWITCHED=1
+
+rollback_release() {
+  local reason=$1
+  journalctl -u "$SERVICE" -n 30 --no-pager >&2 || true
+  if [[ -n $PREVIOUS && -d $PREVIOUS && $PREVIOUS != "$RELEASE" ]]; then
+    ln -sfn "$PREVIOUS" "$ROOT/current.new"
+    mv -T "$ROOT/current.new" "$ROOT/current"
+    if ! systemctl restart "$SERVICE"; then
+      die "$reason，已切回 $(basename "$PREVIOUS")，但服務重啟仍失敗，請檢查 systemd 紀錄。"
+    fi
+    die "$reason，已切回 $(basename "$PREVIOUS")。資料庫已遷移；必要時從 $ROOT/shared/backups/ 還原。"
+  fi
+  die "$reason，而且沒有上一版可以切回。"
+}
+
+step "重啟 $SERVICE"
+if ! systemctl restart "$SERVICE"; then
+  rollback_release "新版本啟動失敗"
+fi
+
+HOST=$(sed -n 's/^DJANGO_ALLOWED_HOSTS=//p' "$ENV_FILE" | cut -d, -f1)
+# /healthz 確認資料庫與快取可用；首頁確認模板、文案與公開查詢真的渲染得出來——
+# 只打登入頁時，首頁壞掉的版本也會通過檢查而上線。
+healthy() {
+  local path code
+  for path in /healthz /; do
+    code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 \
+      -H "Host: ${HOST:-localhost}" -H "X-Forwarded-Proto: https" "http://$APP_ADDR$path") || true
+    [[ $code == 200 ]] || return 1
+  done
+}
+for _ in $(seq 1 30); do
+  healthy && break
+  sleep 1
+done
+if ! healthy; then
+  rollback_release "新版本沒有通過健康檢查"
+fi
+
+# 5. 保留最近幾個版本與備份，清掉沒有版本在用的虛擬環境。
+# 版本與備份的名稱都以 UTC 時間開頭，glob 排序後由舊到新。
+shopt -s nullglob
+RELEASES=("$ROOT"/releases/*/)
+for ((i = 0; i < ${#RELEASES[@]} - KEEP_RELEASES; i++)); do
+  dir=${RELEASES[i]%/}
+  [[ $dir == "$RELEASE" || $dir == "$PREVIOUS" ]] || rm -rf "$dir"
+done
+BACKUPS=("$ROOT"/shared/backups/db-*.dump)
+for ((i = 0; i < ${#BACKUPS[@]} - KEEP_BACKUPS; i++)); do
+  rm -f "${BACKUPS[i]}"
+done
+declare -A USED=()
+for link in "$ROOT"/releases/*/.venv; do
+  [[ -L $link ]] && USED[$(readlink -f "$link")]=1
+done
+for venv in "$ROOT"/venvs/*/; do
+  venv=${venv%/}
+  [[ -n ${USED[$venv]:-} ]] || rm -rf "$venv"
+done
+
+step "完成：$(basename "$RELEASE") 已上線"

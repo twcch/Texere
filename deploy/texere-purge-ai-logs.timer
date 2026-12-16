@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily purge of expired Texere AI call logs
+
+[Timer]
+OnCalendar=*-*-* 04:30:00 Asia/Taipei
+RandomizedDelaySec=30min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

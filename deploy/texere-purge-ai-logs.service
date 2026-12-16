@@ -1,0 +1,31 @@
+# 依後台「AI 記錄鏈保留天數」與「活動紀錄保留天數」清除過期記錄；保留天數為 0 時不刪任何資料。
+# oneshot 可以有多個 ExecStart，依序執行；任一步失敗會讓單元標記失敗，journalctl 看得到原因。
+[Unit]
+Description=Texere: purge expired AI call logs and activity logs
+After=postgresql.service
+
+[Service]
+Type=oneshot
+User=texere
+Group=texere
+EnvironmentFile=/etc/texere/texere.env
+Environment=LANG=C.UTF-8 PYTHONDONTWRITEBYTECODE=1
+WorkingDirectory=/srv/texere/current/backend
+ExecStart=/srv/texere/current/.venv/bin/python manage.py purge_ai_logs
+ExecStart=/srv/texere/current/.venv/bin/python manage.py purge_activity_logs
+UMask=0027
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/srv/texere/shared/data
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+RestrictNamespaces=true
+LockPersonality=true
+SystemCallArchitectures=native
+CapabilityBoundingSet=

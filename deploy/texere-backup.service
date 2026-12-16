@@ -1,0 +1,15 @@
+# 每日資料庫備份（本機保留最近幾份，設定 bucket 時另上傳 GCS）；排程見 texere-backup.timer。
+# 以 root 執行：要讀 texere.env 的資料庫連線，並寫入 root 擁有的備份目錄。
+[Unit]
+Description=Texere: daily PostgreSQL backup
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/texere-backup
+Nice=10
+IOSchedulingClass=idle
+PrivateTmp=true
+ProtectHome=true
+NoNewPrivileges=true

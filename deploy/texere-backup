@@ -1,0 +1,122 @@
+#!/usr/bin/env bash
+# 資料庫備份：以 pg_dump 匯出 PostgreSQL（自訂格式，本身已壓縮），整份讀得回來才算成功。
+# 每日備份只保留最近幾份；設定 TEXERE_BACKUP_BUCKET 時再上傳一份到 GCS，
+# 讓單台 VM 的磁碟損壞不會帶走所有資料。上傳用 VM 服務帳號的 metadata token 與 curl，不需安裝 gcloud。
+# 安裝位置：/usr/local/sbin/texere-backup（由 setup-server.sh 安裝），排程見 texere-backup.timer。
+# 用法：sudo texere-backup [--no-upload]
+#       sudo texere-backup --to 檔案    只匯出到指定檔案，不清理也不上傳；texere-deploy 在遷移前使用
+# 還原方式見 README〈部署〉。
+# 設定（/etc/texere/deploy.conf）：TEXERE_BACKUP_BUCKET、TEXERE_BACKUP_PREFIX（預設 texere）、
+# TEXERE_KEEP_DAILY_BACKUPS（預設 14）。
+set -Eeuo pipefail
+
+CONF=${TEXERE_DEPLOY_CONF:-/etc/texere/deploy.conf}
+# shellcheck source=/dev/null
+[[ -r $CONF ]] && . "$CONF"
+ROOT=${TEXERE_ROOT:-/srv/texere}
+ENV_FILE=${TEXERE_ENV_FILE:-/etc/texere/texere.env}
+DEST=${TEXERE_BACKUP_DIR:-$ROOT/shared/backups/daily}
+KEEP=${TEXERE_KEEP_DAILY_BACKUPS:-14}
+BUCKET=${TEXERE_BACKUP_BUCKET:-}
+PREFIX=${TEXERE_BACKUP_PREFIX:-texere}
+PYTHON=${TEXERE_BACKUP_PYTHON:-$ROOT/current/.venv/bin/python}
+[[ -x $PYTHON ]] || PYTHON=$(command -v python3)
+
+step() { printf '==> %s\n' "$*"; }
+die() { printf '!!! %s\n' "$*" >&2; exit 1; }
+
+UPLOAD=1 OUTPUT=""
+while (($#)); do
+  case $1 in
+    --no-upload) UPLOAD=0; shift ;;
+    --to) OUTPUT=${2:-}; [[ -n $OUTPUT ]] || die "--to 後面要接檔案路徑。"; shift 2 ;;
+    *) die "看不懂的參數：$1" ;;
+  esac
+done
+
+command -v pg_dump >/dev/null || die "找不到 pg_dump；請重新執行 setup-server.sh。"
+[[ -r $ENV_FILE ]] || die "讀不到 $ENV_FILE。"
+DATABASE_URL=$(sed -n 's/^TEXERE_DATABASE_URL=//p' "$ENV_FILE" | tail -n 1)
+[[ -n $DATABASE_URL ]] || die "$ENV_FILE 沒有設定 TEXERE_DATABASE_URL。"
+
+# 把連線網址拆成 libpq 的環境變數；直接把網址交給 pg_dump，密碼會出現在 ps 的指令列。
+CONNECTION=$("$PYTHON" -c '
+import shlex
+import sys
+from urllib.parse import unquote, urlsplit
+
+url = urlsplit(sys.stdin.read().strip())
+values = {
+    "PGHOST": url.hostname, "PGPORT": url.port, "PGUSER": url.username,
+    "PGPASSWORD": url.password, "PGDATABASE": url.path.removeprefix("/"),
+}
+for name, value in values.items():
+    if value:
+        print(f"export {name}={shlex.quote(unquote(str(value)))}")
+' <<<"$DATABASE_URL")
+eval "$CONNECTION"
+
+umask 077
+PARTIAL="" LOCK=""
+cleanup() {
+  [[ -z $PARTIAL ]] || rm -f "$PARTIAL"
+  [[ -z $LOCK ]] || rmdir "$LOCK" 2>/dev/null || true
+}
+trap cleanup EXIT
+
+# 先寫到暫存檔名，整份讀過一遍確認沒有截斷或損壞，才換成正式檔名。
+dump_database() {
+  local target=$1
+  PARTIAL="$target.partial"
+  pg_dump --format=custom --no-owner --no-privileges --file="$PARTIAL"
+  pg_restore --file=/dev/null "$PARTIAL" || die "備份檔讀不回來，已捨棄。"
+  mv "$PARTIAL" "$target"
+  PARTIAL=""
+}
+
+if [[ -n $OUTPUT ]]; then
+  dump_database "$OUTPUT"
+  exit 0
+fi
+
+[[ $KEEP =~ ^[0-9]+$ && $KEEP -ge 1 ]] || die "TEXERE_KEEP_DAILY_BACKUPS 必須是正整數。"
+install -d -m 700 "$DEST"
+
+# 同時只跑一份；mkdir 是原子操作，不依賴 flock。拿到鎖才記下路徑，結束時只清自己的鎖。
+mkdir "$DEST/.lock" 2>/dev/null || die "另一個備份正在進行（$DEST/.lock 存在）。"
+LOCK="$DEST/.lock"
+
+NAME="db-$(date -u +%Y%m%dT%H%M%SZ).dump"
+ARCHIVE="$DEST/$NAME"
+step "匯出資料庫 ${PGDATABASE:-} → $ARCHIVE"
+dump_database "$ARCHIVE"
+step "已完成匯出與讀回檢查（$(du -h "$ARCHIVE" | cut -f1)）"
+
+# 只保留最近 KEEP 份；檔名以 UTC 時間開頭，排序即時間順序。
+shopt -s nullglob
+ARCHIVES=("$DEST"/db-*.dump)
+for ((i = 0; i < ${#ARCHIVES[@]} - KEEP; i++)); do
+  rm -f "${ARCHIVES[i]}"
+  step "移除過期備份 $(basename "${ARCHIVES[i]}")"
+done
+
+if [[ -n $BUCKET && $UPLOAD -eq 1 ]]; then
+  step "上傳到 gs://$BUCKET/$PREFIX/$NAME"
+  TOKEN=$(curl -sf -H 'Metadata-Flavor: Google' \
+    'http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token' |
+    "$PYTHON" -c 'import json, sys; print(json.load(sys.stdin)["access_token"])') ||
+    die "拿不到 VM 服務帳號的 token；請確認 VM 有服務帳號且存取範圍包含 Storage。本機備份已完成。"
+  OBJECT="$PREFIX/$NAME"
+  ENCODED=$("$PYTHON" -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$OBJECT")
+  curl -sf -o /dev/null -X POST \
+    -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/octet-stream' \
+    --data-binary @"$ARCHIVE" \
+    "https://storage.googleapis.com/upload/storage/v1/b/$BUCKET/o?uploadType=media&name=$ENCODED" ||
+    die "上傳失敗；本機備份 $ARCHIVE 已保留。請確認 bucket 名稱與服務帳號的 storage.objectCreator 權限。"
+  step "異地備份完成。"
+elif [[ -n $BUCKET ]]; then
+  step "略過上傳（--no-upload）。"
+else
+  step "未設定 TEXERE_BACKUP_BUCKET，只保留本機備份；異地備份設定見本腳本開頭。"
+fi
+step "完成：$DEST 內共 $(ls -1 "$DEST"/db-*.dump 2>/dev/null | wc -l | tr -d ' ') 份每日備份。"

@@ -1,0 +1,44 @@
+# Texere 的 gunicorn 服務。部署流程與檔案位置見 README〈部署〉。
+# 全站設定快取與登入節流都存在程序記憶體，所以固定單一程序，以執行緒處理並行與 SSE 串流。
+# 部署會切換 /srv/texere/current 再 restart；不要改用 reload，舊程序的工作目錄不會跟著切換。
+# 服務由 systemd 管理，不使用 gunicornc，所以關閉 gunicorn 26 預設在家目錄建立的控制 socket。
+[Unit]
+Description=Texere Django application (gunicorn)
+After=network.target postgresql.service
+Wants=postgresql.service
+
+[Service]
+User=texere
+Group=texere
+EnvironmentFile=/etc/texere/texere.env
+Environment=LANG=C.UTF-8 PYTHONDONTWRITEBYTECODE=1
+WorkingDirectory=/srv/texere/current/backend
+ExecStart=/srv/texere/current/.venv/bin/gunicorn config.wsgi:application \
+    --bind 127.0.0.1:8000 \
+    --workers 1 --worker-class gthread --threads 16 \
+    --timeout 120 --graceful-timeout 30 \
+    --no-control-socket \
+    --error-logfile -
+Restart=on-failure
+RestartSec=3
+KillMode=mixed
+TimeoutStopSec=40
+UMask=0027
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/srv/texere/shared/data
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+RestrictNamespaces=true
+LockPersonality=true
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

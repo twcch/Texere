@@ -1,0 +1,29 @@
+# 發布到期的排程章節；沒有到期章節時幾乎不花資源。
+[Unit]
+Description=Texere: publish scheduled chapters
+After=postgresql.service
+
+[Service]
+Type=oneshot
+User=texere
+Group=texere
+EnvironmentFile=/etc/texere/texere.env
+Environment=LANG=C.UTF-8 PYTHONDONTWRITEBYTECODE=1
+WorkingDirectory=/srv/texere/current/backend
+ExecStart=/srv/texere/current/.venv/bin/python manage.py publish_scheduled_chapters
+UMask=0027
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/srv/texere/shared/data
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+RestrictNamespaces=true
+LockPersonality=true
+SystemCallArchitectures=native
+CapabilityBoundingSet=

@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# 推送 main 之後自動部署。部署失敗不會讓推送失敗，正在服務的舊版本也不受影響。
+# 安裝位置：<bare repo>/hooks/post-receive（由 setup-server.sh 安裝）。
+set -uo pipefail
+while read -r _old new ref; do
+  [[ $ref == refs/heads/main ]] || continue
+  if [[ $new =~ ^0+$ ]]; then
+    echo "main 已被刪除，略過部署。"
+    continue
+  fi
+  if ! sudo -n /usr/local/sbin/texere-deploy "$new"; then
+    echo "!!! 部署失敗，正在服務的版本沒有變動。修正後重新推送，或在伺服器執行 sudo texere-deploy。"
+  fi
+done

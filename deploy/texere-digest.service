@@ -1,0 +1,30 @@
+# 每日 email 摘要：只寄給已驗證信箱且開啟選項的會員；未設定郵件主機時指令會直接結束。
+[Unit]
+Description=Texere: daily inbox digest emails
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=texere
+Group=texere
+EnvironmentFile=/etc/texere/texere.env
+Environment=LANG=C.UTF-8 PYTHONDONTWRITEBYTECODE=1
+WorkingDirectory=/srv/texere/current/backend
+ExecStart=/srv/texere/current/.venv/bin/python manage.py send_update_digests
+UMask=0027
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/srv/texere/shared/data
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+RestrictNamespaces=true
+LockPersonality=true
+SystemCallArchitectures=native
+CapabilityBoundingSet=
