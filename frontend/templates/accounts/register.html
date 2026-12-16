@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% load sitetext %}
+{% block title %}{% t "auth.register_title" %} — {{ site_config.site_name }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static_v 'css/account.css' %}">{% endblock %}
+{% block content %}
+<main class="account-ui auth-page auth-register-page{% if not form %} auth-compact{% endif %}">
+  {% if not form %}
+  <header class="account-intro">
+    <div class="kicker">{% t "auth.register_kicker" %}</div>
+    <h1>{% t "auth.closed_title" %}</h1>
+    <p class="account-lede">{% t "auth.closed_body" %}</p>
+  </header>
+  <p class="auth-switch"><a href="{{ auth_login_url }}">{% t "auth.to_login" %}</a></p>
+  {% else %}
+  <div class="auth-layout">
+    <div class="auth-panel">
+      <header class="account-intro">
+        <div class="kicker">{% t "auth.register_kicker" %}</div>
+        <h1>{% t "auth.register_title" %}</h1>
+        <p class="account-lede">{% t "auth.register_lede" n=site_config.registration_credits|kcomma %}</p>
+      </header>
+      <p class="account-hint">{% t "auth.credit_note" %}</p>
+      <div class="account-surface">
+        <form method="post">
+          {% csrf_token %}
+          <input type="hidden" name="intent" value="{{ auth_intent }}">
+          <input type="hidden" name="next" value="{{ next_url }}">
+          {% include "accounts/form_errors.html" with form=form %}
+          <fieldset class="account-fieldset">
+            <legend>{% t "account.profile_title" %}</legend>
+            <div class="account-form-fields">
+              {% if form.invite_code %}{% include "accounts/field.html" with field=form.invite_code %}{% endif %}
+              {% include "accounts/field.html" with field=form.username %}
+              {% include "accounts/field.html" with field=form.email %}
+              {% include "accounts/field.html" with field=form.pen_name %}
+              {% include "accounts/field.html" with field=form.birth_date %}
+            </div>
+          </fieldset>
+          <fieldset class="account-fieldset">
+            <legend>{% t "ui.account_password_setup" %}</legend>
+            <div class="account-form-fields">
+              {% include "accounts/field.html" with field=form.password1 %}
+              {% include "accounts/field.html" with field=form.password2 %}
+            </div>
+          </fieldset>
+          <div class="account-form-actions"><button type="submit" class="btn btn-primary">{% t "auth.register_btn" %}</button></div>
+        </form>
+      </div>
+      <p class="auth-switch"><a href="{{ auth_login_url }}">{% t "auth.to_login" %}</a></p>
+    </div>
+    {% include "accounts/story.html" %}
+  </div>
+  {% endif %}
+</main>
+{% endblock %}
+{% block scripts %}<script src="{% static_v 'js/account.js' %}" defer></script>{% endblock %}

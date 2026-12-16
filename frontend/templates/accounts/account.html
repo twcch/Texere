@@ -1,0 +1,146 @@
+{% extends "base.html" %}
+{% load sitetext %}
+{% block title %}{% t "account.kicker" %} — {{ site_config.site_name }}{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="{% static_v 'css/account.css' %}">
+<link rel="stylesheet" href="{% static_v 'css/discovery.css' %}">
+{% endblock %}
+{% block content %}
+<main class="account-ui account-page">
+  <header class="account-intro">
+    <div class="kicker">{% t "account.kicker" %}</div>
+    <h1>{% t "account.title" %}</h1>
+    <p class="account-lede">{% t "account.lede" %}</p>
+  </header>
+  <nav class="account-jump-nav" aria-label="{% t 'ui.account_navigation' %}">
+    <a href="#account-profile">{% t "account.profile_title" %}</a>
+    <a href="{% url 'accounts:recovery_setup' %}">{% t "recovery.title" %}</a>
+    <a href="#account-password">{% t "account.password_title" %}</a>
+    <a href="#payment-orders">{% t "account.orders_title" %}</a>
+    <a href="#account-lifecycle">{% t "account.lifecycle_title" %}</a>
+  </nav>
+  <div class="account-layout">
+    <aside class="account-surface account-sidebar" aria-labelledby="account-summary-title">
+      <div class="account-member-header">
+        <div class="account-member-heading">
+          <span class="account-member-avatar" aria-hidden="true">{% include "partials/avatar.html" with avatar_user=user avatar_size="64" %}</span>
+          <div class="account-member-name">
+            <p class="kicker">{% t "account.summary_title" %}</p>
+            <h2 id="account-summary-title" class="account-summary-title">{{ user.author_name }}</h2>
+          </div>
+        </div>
+      </div>
+      <div class="account-wallets">
+        <div class="account-balance">
+          <div class="account-balance-heading"><span class="account-wallet-icon">{% include "partials/icon.html" with name="spark" %}</span><span class="account-balance-label">{% t "account.balance" %}</span></div>
+          <div class="account-balance-amount">
+            <strong class="account-balance-value tnum" data-credit-balance>{{ user.credits|kcomma }}</strong>
+            <span class="account-balance-unit">{% t "common.credit_unit" %}</span>
+          </div>
+        </div>
+      </div>
+      <dl class="account-details">
+        <div><dt>{% t "account.joined" %}</dt><dd class="tnum">{{ user.date_joined|date:"Y/m/d" }}</dd></div>
+        <div><dt>{% t "account.credit_validity" %}</dt><dd>{% t "account.plan_no_expiry" %}</dd></div>
+        <div><dt>{% t "account.plan" %}</dt><dd>{% t "account.purchase_unit" n=purchase_count %}</dd></div>
+        {% if last_purchase %}<div><dt>{% t "account.last_purchase" %}</dt><dd>{{ last_purchase.support_pack_name }}</dd></div>{% endif %}
+        <div><dt>{% t "account.works" %}</dt><dd>{% t "account.works_unit" n=book_count %}</dd></div>
+        <div><dt>{% t "account.total_words" %}</dt><dd>{% t "account.total_words_unit" n=total_words|kcomma %}</dd></div>
+      </dl>
+      <div class="account-summary-actions">
+        <a class="btn btn-primary account-summary-primary" href="{% url 'books:my_books' %}">{% include "partials/icon.html" with name="book" %}{% t "nav.library" %}</a>
+        <a class="btn btn-secondary" href="{% url 'books:support_packs' %}">{% t "nav.plans" %}</a>
+      </div>
+    </aside>
+    <div class="account-stack">
+      <section id="account-profile" class="account-surface account-section" aria-labelledby="account-profile-title">
+        <h2 id="account-profile-title">{% t "account.profile_title" %}</h2>
+        <p class="account-section-note">{% t "ui.account_profile_note" %}</p>
+        <form method="post" novalidate>
+          {% csrf_token %}
+          <input type="hidden" name="form_type" value="profile">
+          {% include "accounts/form_errors.html" with form=profile_form %}
+          <div class="account-form-fields account-profile-fields">
+            <div class="field account-field">
+              <label for="id_username_display">{% t "account.username" %}</label>
+              <input class="input" id="id_username_display" value="{{ user.username }}" readonly aria-describedby="account-username-note">
+              <p class="field-help account-muted" id="account-username-note">{% t "account.username_note" %}</p>
+            </div>
+            {% include "accounts/field.html" with field=profile_form.email %}
+            {% if email_enabled %}
+            <p class="field-help account-muted">{% if user.email_verified_at %}{% t "account.email_verified" %} · {{ user.email_verified_at|date:"Y/m/d" }}{% else %}{% t "account.email_unverified" %}{% endif %} {% t "account.email_help" %}</p>
+            {% endif %}
+            {% include "accounts/field.html" with field=profile_form.pen_name %}
+            {% include "accounts/field.html" with field=profile_form.birth_date %}
+          </div>
+          <div class="account-form-actions"><button type="submit" class="btn btn-primary">{% t "account.save_profile" %}</button></div>
+        </form>
+        {% if email_enabled and not user.email_verified_at %}
+        <form method="post" action="{% url 'accounts:send_verification' %}" class="account-form-actions">{% csrf_token %}<button type="submit" class="btn btn-secondary">{% t "account.email_send" %}</button></form>
+        {% endif %}
+      </section>
+      <section id="account-avatar" class="account-surface account-section" aria-labelledby="account-avatar-title">
+        <h2 id="account-avatar-title">{% t "account.avatar_title" %}</h2>
+        <p class="account-section-note">{% t "account.avatar_help" %}</p>
+        <form method="post" action="{% url 'accounts:avatar' %}" enctype="multipart/form-data" data-form-assist>
+          {% csrf_token %}
+          <div class="account-form-fields"><div class="field account-field"><label for="id_avatar">{% t "account.avatar_title" %}</label><input class="input" type="file" id="id_avatar" name="avatar" accept="image/jpeg,image/png,image/webp" required></div></div>
+          <div class="account-form-actions"><button type="submit" class="btn btn-secondary" name="action" value="upload">{% t "account.avatar_upload" %}</button></div>
+        </form>
+        {% if user.avatar %}<form method="post" action="{% url 'accounts:avatar' %}" class="account-form-actions">{% csrf_token %}<button type="submit" class="btn btn-ghost" name="action" value="remove">{% t "account.avatar_remove" %}</button></form>{% endif %}
+      </section>
+      <section id="account-password" class="account-surface account-section" aria-labelledby="account-password-title">
+        <h2 id="account-password-title">{% t "account.password_title" %}</h2>
+        <p class="account-section-note">{% t "ui.account_password_note" %}</p>
+        <form method="post" novalidate>
+          {% csrf_token %}
+          <input type="hidden" name="form_type" value="password">
+          {% include "accounts/form_errors.html" with form=password_form %}
+          <div class="account-form-fields">
+            {% include "accounts/field.html" with field=password_form.old_password %}
+            {% include "accounts/field.html" with field=password_form.new_password1 %}
+            {% include "accounts/field.html" with field=password_form.new_password2 %}
+          </div>
+          <div class="account-form-actions"><button type="submit" class="btn btn-primary">{% t "account.save_password" %}</button></div>
+        </form>
+      </section>
+      <section id="payment-orders" class="account-surface account-section" aria-labelledby="account-orders-title">
+        <h2 id="account-orders-title">{% t "account.orders_title" %}</h2>
+        <p class="account-section-note">{% t "account.orders_note" %}</p>
+        {% if payment_page_obj.paginator.count %}<p class="account-section-note tnum">{% t "history.records_range" start=payment_page_obj.start_index|kcomma end=payment_page_obj.end_index|kcomma total=payment_page_obj.paginator.count|kcomma %}</p>{% endif %}
+        <div class="account-table-wrap">
+          <table class="table account-table account-order-table">
+            <thead><tr>
+              <th scope="col">{% t "payment.label_created" %}</th>
+              <th scope="col">{% t "payment.label_item" %}</th>
+              <th scope="col" class="account-number">{% t "payment.label_amount" %}</th>
+              <th scope="col">{% t "payment.label_status" %}</th>
+            </tr></thead>
+            <tbody>
+              {% for order in payment_orders %}
+              <tr>
+                <td class="tnum" data-label="{% t 'payment.label_created' %}">{{ order.created_at|date:"Y/m/d H:i" }}</td>
+                <td data-label="{% t 'payment.label_item' %}"><a href="{% url 'payments:order' merchant_trade_no=order.merchant_trade_no %}">{% if order.kind == 'coin_topup' %}{{ order.get_kind_display }}{% else %}{{ order.support_pack_name }}{% endif %}</a></td>
+                <td class="tnum account-number" data-label="{% t 'payment.label_amount' %}">{{ order.amount_display }}</td>
+                <td data-label="{% t 'payment.label_status' %}"><span class="account-status-tag" data-status="{{ order.status }}">{{ order.get_status_display }}</span></td>
+              </tr>
+              {% empty %}<tr><td colspan="4" class="account-empty">{% t "account.orders_empty" %}</td></tr>{% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% include "partials/pagination.html" with page_obj=payment_page_obj page_range=payment_page_range pagination_query="" pagination_page_param="payment_page" pagination_anchor="payment-orders" pagination_label_key="history.pagination" %}
+      </section>
+      <section id="account-lifecycle" class="account-surface account-section" aria-labelledby="account-lifecycle-title">
+        <h2 id="account-lifecycle-title">{% t "account.lifecycle_title" %}</h2>
+        <p class="account-section-note">{% t "account.lifecycle_note" %}</p>
+        <p class="account-section-note">{% t "account.export_help" %}</p>
+        <div class="account-form-actions">
+          <a class="btn btn-secondary" href="{% url 'accounts:export_data' %}">{% t "account.export_button" %}</a>
+          <a class="btn btn-ghost" href="{% url 'accounts:deactivate' %}">{% t "account.deactivate_link" %}</a>
+        </div>
+      </section>
+    </div>
+  </div>
+</main>
+{% endblock %}
+{% block scripts %}<script src="{% static_v 'js/account.js' %}" defer></script>{% endblock %}

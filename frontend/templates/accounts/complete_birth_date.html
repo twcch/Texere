@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% load sitetext %}
+{% block title %}{% t "account.complete_birth_date_title" %} — {{ site_config.site_name }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static_v 'css/account.css' %}">{% endblock %}
+{% block content %}
+<main class="account-ui auth-page auth-compact">
+  <header class="account-intro">
+    <div class="kicker">{% t "account.kicker" %}</div>
+    <h1>{% t "account.complete_birth_date_title" %}</h1>
+    <p class="account-lede">{% t "account.birth_date_required" %}</p>
+  </header>
+  <div class="account-surface">
+    <form method="post">
+      {% csrf_token %}
+      <input type="hidden" name="next" value="{{ next_url }}">
+      {% include "accounts/form_errors.html" with form=form %}
+      {% include "accounts/field.html" with field=form.birth_date %}
+      <div class="account-form-actions"><button type="submit" class="btn btn-primary">{% t "account.birth_date_continue" %}</button></div>
+    </form>
+  </div>
+</main>
+{% endblock %}
+{% block scripts %}<script src="{% static_v 'js/account.js' %}" nonce="{{ csp_nonce }}" defer></script>{% endblock %}

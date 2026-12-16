@@ -1,0 +1,9 @@
+{% load sitetext %}
+{# 登入／註冊頁把它放在表單之後（H1 先出現、手機先見表單）；寬螢幕由 account.css 的格線排回左欄。 #}
+<aside class="auth-story" aria-labelledby="auth-story-title">
+  <p class="auth-story-brand"><img src="{% static_v 'images/mascot/face.svg' %}" width="40" height="40" alt="">{{ site_config.site_name }} <span>{{ site_config.site_name_latin }}</span></p>
+  <h2 id="auth-story-title">{% t "ui.auth_story_title" %}</h2>
+  <p>{% t "ui.auth_story_body" %}</p>
+  <span class="auth-story-rule" aria-hidden="true"></span>
+  <img class="auth-story-art" src="{% static_v 'images/mascot/wave.svg' %}" width="260" height="250" alt="" loading="lazy" decoding="async">
+</aside>
