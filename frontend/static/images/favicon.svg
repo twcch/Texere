@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="31 32 192 192">
+  <!-- 與 mascot/face.svg 同一張吉祥物臉，只把留白裁緊，分頁上 16px 時看起來大一點。 -->
+  <path d="M176.6 60.6C196 38 224 44 217 68C212 86 190 84 196 66" fill="none" stroke="#F0564A" stroke-width="8" stroke-linecap="round"/>
+  <circle cx="120" cy="128" r="88" fill="#F0564A"/>
+  <path d="M206.7 143.3A88 88 0 0 1 89.9 210.7A160 160 0 0 0 206.7 143.3Z" fill="#D9443B"/>
+  <g fill="none" stroke="#FF8F80" stroke-width="8" stroke-linecap="round">
+    <path d="M52.6 81Q120 108 187.4 81"/>
+    <path d="M73.4 60.5Q120 82 166.6 60.5"/>
+  </g>
+  <ellipse cx="94" cy="128" rx="15" ry="17" fill="#FFFFFF"/>
+  <ellipse cx="146" cy="128" rx="15" ry="17" fill="#FFFFFF"/>
+  <circle cx="96" cy="131" r="9" fill="#212529"/>
+  <circle cx="144" cy="131" r="9" fill="#212529"/>
+  <circle cx="99.500" cy="127" r="3.500" fill="#FFFFFF"/>
+  <circle cx="147.500" cy="127" r="3.500" fill="#FFFFFF"/>
+  <ellipse cx="68" cy="154" rx="13" ry="9" fill="#FFB5C0"/>
+  <ellipse cx="172" cy="154" rx="13" ry="9" fill="#FFB5C0"/>
+  <path d="M105 154Q120 176 135 154Z" fill="#5C1512" stroke="#5C1512" stroke-width="4" stroke-linejoin="round"/>
+</svg>

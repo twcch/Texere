@@ -1,0 +1,191 @@
+{% load sitetext advertising seo %}
+{% adsense_setup as adsense %}
+{% seo_setup as seo %}
+<!DOCTYPE html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#ffffff" data-light="#ffffff" data-dark="#0f1520">
+    <link rel="icon" type="image/svg+xml" href="{% static_v 'images/favicon.svg' %}">
+    <script src="{% static_v 'js/theme.js' %}" nonce="{{ csp_nonce }}"></script>
+    {% if adsense.verify %}<meta name="google-adsense-account" content="{{ adsense.publisher_id }}">{% endif %}
+    {% if adsense.load_ads %}<script src="{% static_v 'js/advertising.js' %}" nonce="{{ csp_nonce }}" data-ad-publisher="{{ adsense.publisher_id }}" defer></script>{% endif %}
+    <title>
+      {% if seo.title %}{{ seo.title }}{% else %}{% block title %}
+        {{ site_config.site_name }}
+        {{ site_config.site_name_latin }}
+      {% endblock %}{% endif %}
+    </title>
+    {% include "partials/seo.html" %}
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@700;800;900&family=Noto+Sans+TC:wght@400;500;700;900&family=Noto+Serif+TC:wght@400;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{% static_v 'css/texere.css' %}">
+    <link rel="stylesheet" href="{% static_v 'css/platform.css' %}">
+    <link rel="stylesheet" href="{% static_v 'css/catalog.css' %}">
+    <link rel="stylesheet" href="{% static_v 'css/advertising.css' %}">
+    {% block head %}
+    {% endblock %}
+  </head>
+  <body>
+    <div class="site-shell">
+      <a class="skip-link" href="#main-content">{% t "ui.skip_content" %}</a>
+      {% with url_name=request.resolver_match.url_name namespace=request.resolver_match.namespace %}
+        <header class="site-header">
+          <nav class="nav" aria-label="{% t 'ui.nav_label' %}">
+            <a class="nav-brand" href="{% url 'books:home' %}">
+              <img class="brand-mark" src="{% static_v 'images/mascot/face.svg' %}" width="36" height="36" alt="">
+              <span class="brand-wordmark"><span>{{ site_config.site_name }}</span><small>{{ site_config.site_name_latin }}</small></span>
+            </a>
+            {# 主要導覽只放閱讀與創作的目的地；購買 credit 在右側錢包、帳號選單與頁尾。 #}
+            <div class="nav-links" id="site-navigation" data-nav-links>
+              <div class="nav-group nav-primary">
+                <a href="{% url 'books:home' %}" {% if url_name == 'home' %}aria-current="page"{% endif %}>{% t "platform.nav_home" %}</a>
+                <a href="{% url 'books:shelf' %}" {% if url_name == 'shelf' or url_name == 'book_detail' or url_name == 'reader' or url_name == 'reader_chapter' %}aria-current="page"{% endif %}>{% t "nav.shelf" %}</a>
+                {% if user.is_authenticated %}
+                  <a href="{% url 'books:my_books' %}" {% if url_name == 'my_books' or url_name == 'new_book' or url_name == 'studio' or url_name == 'studio_chapter' or url_name == 'book_cover' or url_name == 'book_tags' or url_name == 'book_samples' or url_name == 'setting_history' or url_name == 'book_recaps' %}aria-current="page"{% endif %}>{% t "nav.library" %}</a>
+                  <a href="{% url 'books:reading_library' %}" {% if url_name == 'reading_library' %}aria-current="page"{% endif %}>{% t "reader_library.title" %}</a>
+                {% endif %}
+              </div>
+            </div>
+            <div class="nav-tools">
+              <details class="nav-search-menu" data-nav-search-disclosure>
+                <summary class="nav-icon-button" aria-controls="nav-search-panel" aria-label="{% t 'platform.search' %}" title="{% t 'platform.search' %}">{% include "partials/icon.html" with name="search" %}</summary>
+                <form id="nav-search-panel" class="nav-search" method="get" action="{% url 'books:shelf' %}" role="search" aria-label="{% t 'platform.search' %}">
+                  <label class="sr-only" for="nav-search">{% t "platform.search" %}</label>
+                  <input id="nav-search" name="q" type="search" placeholder="{% t 'platform.search' %}" maxlength="200" value="{% if url_name == 'shelf' %}{{ search_query }}{% endif %}">
+                  {% if url_name == 'shelf' %}
+                    {% if current_genre %}<input type="hidden" name="genre" value="{{ current_genre }}">{% endif %}
+                    {% if current_state %}<input type="hidden" name="state" value="{{ current_state }}">{% endif %}
+                    {% if current_tag %}<input type="hidden" name="tag" value="{{ current_tag }}">{% endif %}
+                    {% if current_exclude_tag %}<input type="hidden" name="exclude_tag" value="{{ current_exclude_tag }}">{% endif %}
+                    <input type="hidden" name="sort" value="{{ current_sort }}">
+                  {% endif %}
+                  <button type="submit" aria-label="{% t 'ui.search_submit' %}">{% include "partials/icon.html" with name="search" %}</button>
+                </form>
+              </details>
+              {% include "partials/theme_picker.html" %}
+              <div class="nav-group nav-account">
+                {% if user.is_authenticated %}
+                  <a class="nav-icon-button inbox-shortcut" href="{% url 'books:inbox' %}" aria-label="{% t 'inbox.title' %}" title="{% t 'inbox.title' %}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg><span data-inbox-count data-url="{% url 'api:inbox_summary' %}" aria-live="polite" hidden></span></a>
+                  <a class="credit-chip" href="{% url 'books:support_packs' %}" {% if url_name == 'support_packs' %}aria-current="page"{% endif %}><span class="sr-only">{% t "nav.plans" %}：</span>{% include "partials/wallet_icon.html" with kind="credit" %}<span class="tnum" data-credit-balance>{{ user.credits|kcomma }}</span><span class="credit-chip-unit">{% t "common.credit_unit" %}</span></a>
+                {% else %}
+                  <a class="nav-login" href="{{ auth_login_url }}">{% t "nav.login" %}</a>
+                  {% if site_config.registration_allowed %}<a class="nav-register" href="{{ auth_register_url }}">{% t "nav.register" %}</a>{% endif %}
+                {% endif %}
+                <details class="nav-menu{% if not user.is_authenticated %} nav-guest-menu{% endif %}" data-nav-menu>
+                  <summary class="nav-icon-button nav-menu-trigger{% if user.is_authenticated %} nav-avatar-trigger{% endif %}" aria-controls="nav-user-menu" aria-label="{% t 'nav.account' %}" title="{% t 'nav.account' %}" data-nav-menu-trigger>{% if user.is_authenticated %}<span class="nav-avatar" aria-hidden="true">{% include "partials/avatar.html" with avatar_user=user avatar_size="40" %}</span>{% else %}{% include "partials/icon.html" with name="settings" %}{% endif %}</summary>
+                  <span class="nav-menu-panel" id="nav-user-menu" data-nav-menu-panel>
+                    {% if user.is_authenticated %}
+                      <span class="nav-menu-name">{{ user.author_name }}</span>
+                      <span class="nav-menu-balances">
+                        <a class="nav-menu-item" href="{% url 'books:support_packs' %}"><span class="tnum" data-credit-balance>{{ user.credits|kcomma }}</span><span>{% t "common.credit_unit" %}</span></a>
+                      </span>
+                      <a class="nav-menu-item" href="{% url 'accounts:account' %}" {% if url_name == 'account' %}aria-current="page"{% endif %}>{% t "nav.account" %}</a>
+                      <a class="nav-menu-item" href="{% url 'books:inbox' %}">{% t "inbox.title" %}</a>
+                      <a class="nav-menu-item" href="{% url 'books:book_updates' %}">{% t "following.updates_title" %}</a>
+                      <a class="nav-menu-item" href="{% url 'books:following_authors' %}">{% t "following.title" %}</a>
+                      <a class="nav-menu-item" href="{% url 'books:reading_lists' %}">{% t "lists.title" %}</a>
+                      {% if user.is_staff %}
+                        <a class="nav-menu-item" href="{% url 'admin:index' %}">{% t "nav.admin" %}</a>
+                      {% endif %}
+                      <form method="post" action="{% url 'accounts:logout' %}">
+                        {% csrf_token %}
+                        <button type="submit" class="nav-menu-item">{% t "nav.logout" %}</button>
+                      </form>
+                    {% else %}
+                      <a class="nav-menu-item" href="{{ auth_login_url }}" {% if url_name == 'login' %}aria-current="page"{% endif %}>{% t "nav.login" %}</a>
+                      {% if site_config.registration_allowed %}
+                        <a class="nav-menu-item" href="{{ auth_register_url }}" {% if url_name == 'register' %}aria-current="page"{% endif %}>{% t "nav.register" %}</a>
+                      {% endif %}
+                    {% endif %}
+                  </span>
+                </details>
+              </div>
+              <button class="nav-icon-button nav-toggle" type="button" data-nav-toggle aria-expanded="false" aria-controls="site-navigation" aria-label="{% t 'ui.nav_menu' %}" title="{% t 'ui.nav_menu' %}" hidden>
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+              </button>
+            </div>
+          </nav>
+        </header>
+      {% endwith %}
+      {% if messages %}
+        <div class="messages" aria-live="polite">
+          {% for message in messages %}
+            <div class="msg {{ message.tags }}" {% if message.level >= 40 %}role="alert"{% else %}role="status"{% endif %}>
+              {{ message }}
+            </div>
+          {% endfor %}
+        </div>
+      {% endif %}
+      <div id="main-content" class="content-shell" tabindex="-1">
+        {% block content %}
+        {% endblock %}
+      </div>
+      {% with url_name=request.resolver_match.url_name namespace=request.resolver_match.namespace %}
+      <footer class="site-footer">
+        <div class="footer-inner">
+          <div class="footer-main">
+            <div class="footer-brand">
+              <span class="footer-wordmark"><img src="{% static_v 'images/mascot/face.svg' %}" width="30" height="30" alt="">{{ site_config.site_name }} <small>{{ site_config.site_name_latin }}</small></span>
+            </div>
+            <nav class="footer-links" aria-label="{% t 'footer.nav_label' %}">
+              <div class="footer-col">
+                <span class="footer-col-title">{% t "footer.col_works" %}</span>
+                <a href="{% url 'books:shelf' %}">{% t "platform.nav_discover" %}</a>
+                <a href="{{ creator_entry_url }}">{% t "platform.creator" %}</a>
+              </div>
+              <div class="footer-col">
+                <span class="footer-col-title">{% t "footer.col_wallet" %}</span>
+                <a href="{% url 'books:support_packs' %}" {% if url_name == 'support_packs' %}aria-current="page"{% endif %}>{% t "nav.plans" %}</a>
+              </div>
+              <div class="footer-col">
+                <span class="footer-col-title">{% t "footer.col_help" %}</span>
+                <a href="{% url 'accounts:recovery_request' %}">{% t "support.title" %}</a>
+                {% if site_config.terms_url %}
+                  <a href="{{ site_config.terms_url }}">{% t "footer.terms" %}</a>
+                {% endif %}
+                {% if site_config.privacy_url %}
+                  <a href="{{ site_config.privacy_url }}">{% t "footer.privacy" %}</a>
+                {% endif %}
+                {% if site_config.support_url %}
+                  <a href="{{ site_config.support_url }}">{% t "footer.support" %}</a>
+                {% endif %}
+              </div>
+            </nav>
+          </div>
+          <p class="footer-copyright">{% t "footer.copyright" %}</p>
+        </div>
+      </footer>
+      {% endwith %}
+      <button type="button" class="back-to-top" data-back-to-top hidden title="{% t 'common.back_to_top' %}" aria-label="{% t 'common.back_to_top' %}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18 15-6-6-6 6"/></svg></button>
+      <script src="{% static_v 'js/http.js' %}" nonce="{{ csp_nonce }}"></script>
+      <script src="{% static_v 'js/stream.js' %}" nonce="{{ csp_nonce }}"></script>
+      {# 編輯輔助共用的計數文案與 polite 播報區；form-assist.js 只處理明確標記的表單。 #}
+      <div id="form-assist-texts" hidden data-count="{% t 'editing.char_count' %}" data-near="{% t 'editing.char_near' %}" data-over="{% t 'editing.char_over' %}" data-within="{% t 'editing.char_within' %}"></div>
+      <p class="sr-only" aria-live="polite" data-form-assist-live></p>
+      <script src="{% static_v 'js/form-assist.js' %}" nonce="{{ csp_nonce }}"></script>
+      {% if user.is_authenticated and site_config.chat_enabled %}
+        {% include "partials/chat_widget.html" %}
+      {% endif %}
+      <div class="dialog-backdrop" id="insufficient-dialog" hidden>
+        <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="insufficient-dialog-title" aria-describedby="insufficient-dialog-body" tabindex="-1">
+          <div class="dialog-title" id="insufficient-dialog-title">
+            {% t "dialog.insufficient_title" %}
+          </div>
+          <div class="dialog-body" id="insufficient-dialog-body" data-template="{% t 'dialog.insufficient_body' %}">
+          </div>
+          <div class="dialog-actions">
+            <button type="button" class="btn btn-secondary" data-dialog-close>{% t "dialog.cancel" %}</button>
+            <a class="btn btn-primary" href="{% url 'books:support_packs' %}">{% t "nav.plans" %}</a>
+          </div>
+        </div>
+      </div>
+      {% if user.is_authenticated %}<script src="{% static_v 'js/inbox.js' %}" nonce="{{ csp_nonce }}" defer></script>{% endif %}
+      <script src="{% static_v 'js/site.js' %}" nonce="{{ csp_nonce }}"></script>
+      {% block scripts %}
+      {% endblock %}
+    </div>
+  </body>
+</html>

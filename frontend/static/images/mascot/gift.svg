@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 272 250" width="272" height="250">
+  <ellipse cx="132" cy="236" rx="78" ry="9" fill="#0A58CA" opacity=".12"/>
+  <ellipse cx="94" cy="214" rx="17" ry="10" fill="#B8322C"/>
+  <ellipse cx="146" cy="214" rx="17" ry="10" fill="#B8322C"/>
+  <path d="M176.6 60.6C196 38 224 44 217 68C212 86 190 84 196 66" fill="none" stroke="#F0564A" stroke-width="5" stroke-linecap="round"/>
+  <circle cx="120" cy="128" r="88" fill="#F0564A"/>
+  <path d="M206.7 143.3A88 88 0 0 1 89.9 210.7A160 160 0 0 0 206.7 143.3Z" fill="#D9443B"/>
+  <g fill="none" stroke="#FF8F80" stroke-width="5" stroke-linecap="round">
+    <path d="M51.2 79.8Q120 106 188.8 79.8"/>
+    <path d="M71.8 59.2Q120 80 168.2 59.2"/>
+    <path d="M98.3 46.9Q120 55 141.7 46.9"/>
+    <path d="M38.9 149.7Q104 168 162 200.7"/>
+    <path d="M47.3 170Q96 182 134.6 210.7"/>
+  </g>
+  <ellipse cx="94" cy="126" rx="14" ry="16" fill="#FFFFFF"/>
+  <ellipse cx="146" cy="126" rx="14" ry="16" fill="#FFFFFF"/>
+  <circle cx="98" cy="130" r="8" fill="#212529"/>
+  <circle cx="150" cy="130" r="8" fill="#212529"/>
+  <circle cx="101" cy="126.500" r="3" fill="#FFFFFF"/>
+  <circle cx="153" cy="126.500" r="3" fill="#FFFFFF"/>
+  <ellipse cx="68" cy="150" rx="12" ry="8" fill="#FFB5C0"/>
+  <ellipse cx="172" cy="150" rx="12" ry="8" fill="#FFB5C0"/>
+  <path d="M107 150Q120 170 133 150Z" fill="#5C1512" stroke="#5C1512" stroke-width="3" stroke-linejoin="round"/>
+  <circle cx="36" cy="162" r="13" fill="#D9443B"/>
+  <rect x="176" y="178" width="74" height="50" rx="6" fill="#0D6EFD"/>
+  <path d="M176 218H250V222A6 6 0 0 1 244 228H182A6 6 0 0 1 176 222Z" fill="#0A58CA"/>
+  <rect x="207" y="178" width="12" height="50" fill="#FFC107"/>
+  <rect x="170" y="164" width="86" height="20" rx="6" fill="#3D8BFD"/>
+  <rect x="207" y="164" width="12" height="20" fill="#FFCD39"/>
+  <ellipse cx="201" cy="157" rx="13" ry="8" transform="rotate(-24 201 157)" fill="#FFC107"/>
+  <ellipse cx="225" cy="157" rx="13" ry="8" transform="rotate(24 225 157)" fill="#FFC107"/>
+  <circle cx="213" cy="161" r="6" fill="#E5AC00"/>
+  <circle cx="174" cy="202" r="13" fill="#D9443B"/>
+  <circle cx="252" cy="202" r="13" fill="#D9443B"/>
+</svg>

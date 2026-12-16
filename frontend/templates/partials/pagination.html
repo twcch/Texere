@@ -1,0 +1,18 @@
+{% load sitetext %}
+{% if page_obj.has_other_pages %}
+<nav class="collection-pagination" aria-label="{% t pagination_label_key|default:'discovery.pagination' %}">
+  {% if page_obj.has_previous %}
+  <a class="btn btn-secondary" href="?{% if pagination_query %}{{ pagination_query }}&amp;{% endif %}{{ pagination_page_param|default:'page' }}={{ page_obj.previous_page_number }}{% if pagination_anchor %}#{{ pagination_anchor }}{% endif %}">{% t "discovery.previous" %}</a>
+  {% endif %}
+  <div class="collection-pages">
+    {% for number in page_range %}
+      {% if number == page_obj.paginator.ELLIPSIS %}<span class="pagination-ellipsis">{{ number }}</span>
+      {% elif number == page_obj.number %}<span class="collection-page is-current" aria-current="page">{{ number }}</span>
+      {% else %}<a class="collection-page" href="?{% if pagination_query %}{{ pagination_query }}&amp;{% endif %}{{ pagination_page_param|default:'page' }}={{ number }}{% if pagination_anchor %}#{{ pagination_anchor }}{% endif %}" aria-label="{% t 'discovery.page_label' n=number %}">{{ number }}</a>{% endif %}
+    {% endfor %}
+  </div>
+  {% if page_obj.has_next %}
+  <a class="btn btn-secondary" href="?{% if pagination_query %}{{ pagination_query }}&amp;{% endif %}{{ pagination_page_param|default:'page' }}={{ page_obj.next_page_number }}{% if pagination_anchor %}#{{ pagination_anchor }}{% endif %}">{% t "discovery.next" %}</a>
+  {% endif %}
+</nav>
+{% endif %}

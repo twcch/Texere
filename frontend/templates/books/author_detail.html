@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% load sitetext %}
+{% block title %}{{ profile_author.author_name }} — {% t "following.author_title" %} — {{ site_config.site_name }}{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="{% static_v 'css/following.css' %}">
+<link rel="stylesheet" href="{% static_v 'css/discovery.css' %}">
+{% endblock %}
+{% block content %}
+<main class="page-width page-pad following-page">
+  {% include "partials/journey_nav.html" %}
+  <header class="following-heading">
+    <div class="following-author-heading">
+      <span class="following-avatar" aria-hidden="true">{% include "partials/avatar.html" with avatar_user=profile_author avatar_size="96" %}</span>
+      <div><p class="kicker">{% t "following.author_title" %}</p><h1>{{ profile_author.author_name }}</h1><p class="page-lede">{% t "following.author_lede" %}</p></div>
+    </div>
+    {% if can_follow %}
+      {% if user.is_authenticated %}
+      <form method="post" action="{% url 'books:author_follow' profile_author.pk %}">
+        {% csrf_token %}<input type="hidden" name="following" value="{% if is_following %}0{% else %}1{% endif %}"><input type="hidden" name="next" value="{{ request.get_full_path }}">
+        <button type="submit" class="btn {% if is_following %}btn-secondary{% else %}btn-primary{% endif %}">{% if is_following %}{% t "following.unfollow" %}{% else %}{% t "following.follow" %}{% endif %}</button>
+      </form>
+      {% else %}<a class="btn btn-primary" href="{% url 'accounts:login' %}?next={{ request.get_full_path|urlencode }}">{% t "following.login_follow" %}</a>{% endif %}
+    {% endif %}
+  </header>
+  {% if user.is_authenticated %}{% include "books/follow_nav.html" %}{% endif %}
+  <section aria-label="{% t 'following.author_title' %}">
+    <div class="following-section-heading"><h2>{% t "following.author_title" %}</h2><span>{% t "following.public_count" n=page_obj.paginator.count %}</span></div>
+    <div class="following-book-grid">{% for book in author_books %}{% include "partials/book_card.html" %}{% endfor %}</div>
+  </section>
+  {% include "partials/pagination.html" %}
+</main>
+{% endblock %}

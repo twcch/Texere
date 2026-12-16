@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% load journeys sitetext %}
+
+{% block title %}{{ book.title }} — {{ book.author_name }} — {{ site_config.site_name }}{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="{% static_v 'css/book-detail.css' %}">
+<link rel="stylesheet" href="{% static_v 'css/catalog-features.css' %}">
+{% endblock %}
+
+{% block content %}
+<main class="book-detail page-width page-pad">
+  <nav class="book-detail-breadcrumb" aria-label="{% t 'publication.breadcrumb' %}">
+    <a href="{% url 'books:home' %}">{% t "platform.nav_home" %}</a>
+    <span aria-hidden="true">/</span>
+    <a href="{% if reader_return_url %}{{ reader_return_url }}{% else %}{% url 'books:shelf' %}{% endif %}">{% t "nav.shelf" %}</a>
+    <span aria-hidden="true">/</span>
+    <span aria-current="page">{{ book.title }}</span>
+  </nav>
+  <header class="book-detail-hero">
+    <div class="book-detail-cover book-cover-stage">
+      {% include "partials/book_cover.html" with cover_eager=True cover_sizes="232px" %}
+    </div>
+    <div class="book-detail-summary">
+      <div class="book-detail-chips">
+        <span class="tag book-detail-genre">{% if book.genre %}{{ book.genre.name }}{% else %}{% t "book.uncategorized" %}{% endif %}</span>
+        <span class="tag {% if book.is_finished %}tag-success{% else %}tag-accent{% endif %}">{% if book.is_finished %}{% t "book.finished" %}{% else %}{% t "book.serial" %}{% endif %}</span>
+      </div>
+      <h1>{{ book.title }}</h1>
+      <p class="book-detail-author"><a href="{% journey_link 'books:author_detail' book.owner_id %}">{{ book.author_name }}</a> {% t "reader.by" %}</p>
+      {% if publication_tags %}<div class="catalog-work-tags">{% for link in publication_tags %}<a href="{% url 'books:shelf' %}?tag={{ link.tag.name|urlencode }}">#{{ link.tag.name }}</a>{% endfor %}</div>{% endif %}
+      <dl class="book-detail-facts">
+        <div><dt>{% t "reader.toc_title" %}</dt><dd class="tnum">{% t "book.chapter_count" n=book.done_count %}</dd></div>
+        <div><dt>{% t "publication.length" %}</dt><dd class="tnum">{% t "catalog.word_count" n=book.total_words|kcomma %}</dd></div>
+        <div><dt>{% t "discovery.state" %}</dt><dd>{% if book.is_finished %}{% t "book.finished" %}{% else %}{% t "book.serial" %}{% endif %}</dd></div>
+        <div><dt>{% t "publication.updated" %}</dt><dd class="tnum"><time datetime="{{ publication_updated_at|date:'c' }}">{{ publication_updated_at|date:"Y/m/d" }}</time></dd></div>
+      </dl>
+      <div class="book-detail-actions">
+        <a class="btn btn-primary btn-lg book-detail-start" href="{{ first_chapter_url }}">{% t "publication.start" %}{% include "partials/icon.html" with name="arrow" %}</a>
+        {% if user.is_authenticated %}<form method="post" action="{% url 'books:bookmark' book.pk %}">{% csrf_token %}<input type="hidden" name="bookmarked" value="{% if is_bookmarked %}0{% else %}1{% endif %}"><input type="hidden" name="next" value="{{ request.get_full_path }}"><button class="btn btn-secondary btn-lg" type="submit" aria-pressed="{{ is_bookmarked|yesno:'true,false' }}"><svg class="ui-icon" width="18" height="18" viewBox="0 0 24 24" fill="{% if is_bookmarked %}currentColor{% else %}none{% endif %}" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M6 4h12v17l-6-4-6 4z"/></svg>{% if is_bookmarked %}{% t "reader_library.remove_bookmark" %}{% else %}{% t "reader_library.add_bookmark" %}{% endif %}</button></form>{% else %}<a class="btn btn-secondary btn-lg" href="{% url 'accounts:login' %}?next={{ request.get_full_path|urlencode }}">{% t "reader_library.save_login" %}</a>{% endif %}
+      </div>
+    </div>
+  </header>
+  <div class="book-detail-sections">
+    <div class="book-detail-main">
+      {% if book.blurb %}
+      <section class="book-detail-synopsis" aria-labelledby="book-synopsis-title">
+        <h2 id="book-synopsis-title">{% t "publication.synopsis" %}</h2>
+        <div class="book-detail-blurb">{{ book.blurb|linebreaks }}</div>
+      </section>
+      {% endif %}
+      <section class="book-detail-contents" aria-labelledby="book-contents-title">
+        <div class="book-detail-section-heading">
+          <h2 id="book-contents-title">{% t "publication.contents" %}</h2>
+          <span class="tnum">{% t "book.chapter_count" n=book.done_count %}</span>
+        </div>
+        <ol class="book-detail-chapters">
+          {% for entry in chapter_entries %}
+          <li>
+            <a href="{{ entry.url }}">
+              <span class="book-detail-chapter-number tnum">{{ entry.index }}</span>
+              <span class="book-detail-chapter-title">{{ entry.chapter.title }}</span>
+              <span class="book-detail-chapter-arrow" aria-hidden="true">{% include "partials/icon.html" with name="chevron-right" %}</span>
+            </a>
+          </li>
+          {% endfor %}
+        </ol>
+      </section>
+    </div>
+    <aside class="book-detail-aside" aria-label="{% t 'following.author_title' %}">
+      <a class="book-detail-card book-detail-author-card" href="{% journey_link 'books:author_detail' book.owner_id %}">
+        <span class="book-detail-avatar" aria-hidden="true">{{ book.author_name|slice:":1" }}</span>
+        <span class="book-detail-author-copy"><strong>{{ book.author_name }}</strong><small>{% t "following.author_title" %}</small></span>
+        {% include "partials/icon.html" with name="chevron-right" %}
+      </a>
+    </aside>
+  </div>
+</main>
+{% endblock %}

@@ -1,0 +1,24 @@
+{% load sitetext %}
+{% comment %}
+「出現的章節」勾選區。角色與物件共用——只有勾選的章節會把這一筆的設定帶進提示。
+label_key／hint_key 是各自的文案 key；selected 是已勾選的章節 id 集合，
+新增時由 JS 複製範本，一律未勾選。主角不用這一區（每一章都會帶）。
+{% endcomment %}
+<details class="field workspace-chapter-picks" data-chapter-picks {% if chapters|length < 7 %}open{% endif %}>
+  <summary class="field-label">{% t label_key %}<span class="tnum" data-picks-count>{% if selected %}{% t "studio.scope_selected" n=selected|length %}{% else %}{% t "studio.scope_all" %}{% endif %}</span></summary>
+  <p class="detail-hint">{% t hint_key %}</p>
+  {% if chapters %}
+  <div class="chapter-picks">
+    {% for ch in chapters %}
+    <label class="check">
+      <input type="checkbox" data-chapter-pick value="{{ ch.pk }}"
+             {% if ch.pk in selected %}checked{% endif %}>
+      <span class="box"></span>
+      <span class="chapter-pick-label">{{ ch.display_no }}〈{{ ch.title }}〉</span>
+    </label>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p class="detail-hint" style="margin:0">{% t "studio.character_chapters_empty" %}</p>
+  {% endif %}
+</details>

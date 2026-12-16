@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 260 268" width="260" height="268">
+  <ellipse cx="120" cy="252" rx="66" ry="9" fill="#0A58CA" opacity=".12"/>
+  <path d="M176.6 60.6C196 38 224 44 217 68C212 86 190 84 196 66" fill="none" stroke="#F0564A" stroke-width="5" stroke-linecap="round"/>
+  <circle cx="120" cy="128" r="88" fill="#F0564A"/>
+  <path d="M206.7 143.3A88 88 0 0 1 89.9 210.7A160 160 0 0 0 206.7 143.3Z" fill="#D9443B"/>
+  <g fill="none" stroke="#FF8F80" stroke-width="5" stroke-linecap="round">
+    <path d="M51.2 79.8Q120 106 188.8 79.8"/>
+    <path d="M71.8 59.2Q120 80 168.2 59.2"/>
+    <path d="M98.3 46.9Q120 55 141.7 46.9"/>
+  </g>
+  <ellipse cx="94" cy="126" rx="14" ry="16" fill="#FFFFFF"/>
+  <ellipse cx="146" cy="126" rx="14" ry="16" fill="#FFFFFF"/>
+  <circle cx="95" cy="131" r="8" fill="#212529"/>
+  <circle cx="145" cy="131" r="8" fill="#212529"/>
+  <circle cx="98" cy="127.500" r="3" fill="#FFFFFF"/>
+  <circle cx="148" cy="127.500" r="3" fill="#FFFFFF"/>
+  <ellipse cx="68" cy="150" rx="12" ry="8" fill="#FFB5C0"/>
+  <ellipse cx="172" cy="150" rx="12" ry="8" fill="#FFB5C0"/>
+  <path d="M108 150Q120 168 132 150Z" fill="#5C1512" stroke="#5C1512" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M50 180L120 193L190 180V230L120 243L50 230Z" fill="#0A58CA"/>
+  <path d="M56 173L120 186V234L56 221Z" fill="#FFFFFF"/>
+  <path d="M184 173L120 186V234L184 221Z" fill="#EAF1FF"/>
+  <path d="M120 186V234" stroke="#C9D8F2" stroke-width="2"/>
+  <g fill="none" stroke="#C5D4EE" stroke-width="3" stroke-linecap="round">
+    <path d="M66 187L110 196M66 198L110 207M66 209L96 215"/>
+    <path d="M174 187L130 196M174 198L130 207M174 209L144 215"/>
+  </g>
+  <path d="M150 179.900L162 177.500V202L156 197L150 203Z" fill="#FFC107"/>
+  <circle cx="50" cy="203" r="13" fill="#D9443B"/>
+  <circle cx="190" cy="203" r="13" fill="#D9443B"/>
+  <path d="M232 92Q232 104 244 104Q232 104 232 116Q232 104 220 104Q232 104 232 92Z" fill="#FFC107"/>
+  <path d="M22 100Q22 108 30 108Q22 108 22 116Q22 108 14 108Q22 108 22 100Z" fill="#3D8BFD"/>
+  <circle cx="240" cy="150" r="5" fill="#F4A6C8"/>
+  <circle cx="18" cy="158" r="4" fill="#FFC107"/>
+</svg>

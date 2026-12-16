@@ -1,0 +1,30 @@
+{% load journeys sitetext publication %}
+{% catalog_book_url book overview=True as overview_url %}
+{% catalog_book_url book as read_url %}
+{# 作品卡：compact（首頁書列）是直式封面卡，其他列表是左封面右文字的橫式卡；兩種共用同一份標記。 #}
+<article class="card public-book{% if compact %} public-book-compact{% endif %}">
+  <a class="book-cover-stage" href="{{ overview_url }}" aria-label="{{ book.title }}" tabindex="-1">
+    {% include "partials/book_cover.html" %}
+  </a>
+  <div class="book-card-copy">
+    <h3 class="card-title"><a class="book-card-title-link" href="{{ overview_url }}">{{ book.title }}</a></h3>
+    <p class="book-card-author">{% if book.is_public and book.done_count %}<a href="{% journey_link 'books:author_detail' book.owner_id %}">{{ book.author_name }}</a>{% else %}{{ book.author_name }}{% endif %}</p>
+    <div class="book-card-tags">
+      <span class="card-kicker">{% if book.genre %}{{ book.genre.name }}{% else %}{% t "book.uncategorized" %}{% endif %}</span>
+      <span class="tag book-card-state {% if book.is_finished %}tag-success{% else %}tag-accent{% endif %}">{% if book.is_finished %}{% t "book.finished" %}{% else %}{% t "book.serial" %}{% endif %}</span>
+    </div>
+    {% if book.blurb %}<p class="card-body">{{ book.blurb|truncatechars:150 }}</p>{% endif %}
+    {% if book.public_tag_links %}<div class="catalog-work-tags">{% for link in book.public_tag_links %}<a href="{% url 'books:shelf' %}?{% if tag_base_query %}{{ tag_base_query }}&amp;{% endif %}tag={{ link.tag.name|urlencode }}">#{{ link.tag.name }}</a>{% endfor %}</div>{% endif %}
+    <div class="book-card-foot">
+      <div class="book-card-stat-row tnum">
+        <span>{% t "book.chapter_count" n=book.done_count %}</span>
+        <span>{% t "catalog.word_count" n=book.total_words|kcomma %}</span>
+        <span class="book-card-update">
+          <span>{% t "discovery.updated" %}</span>
+          <time datetime="{{ book.discovery_updated_at|default:book.updated_at|date:'c' }}">{{ book.discovery_updated_at|default:book.updated_at|date:"m/d" }}</time>
+        </span>
+      </div>
+      <a class="book-card-read" href="{{ read_url }}" title="{{ book.title }}">{% t "library.read" %}<span aria-hidden="true">{% include "partials/icon.html" with name="arrow" %}</span></a>
+    </div>
+  </div>
+</article>

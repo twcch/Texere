@@ -1,0 +1,13 @@
+<svg class="ui-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+  {% if name == 'book' %}<path d="M12 5v15M12 5C9 3 5 3 2 4v15c3-1 7-1 10 1 3-2 7-2 10-1V4c-3-1-7-1-10 1Z"/>
+  {% elif name == 'pen' %}<path d="m16 3 5 5-12 12-6 1 1-6L16 3Zm-3 3 5 5M4 16l4 4"/>
+  {% elif name == 'search' %}<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/>
+  {% elif name == 'arrow' %}<path d="M4 12h16m-6-6 6 6-6 6"/>
+  {% elif name == 'chevron-left' %}<path d="m15 6-6 6 6 6"/>
+  {% elif name == 'chevron-right' %}<path d="m9 6 6 6-6 6"/>
+  {% elif name == 'compass' %}<circle cx="12" cy="12" r="9"/><path d="m16 8-2.5 5.5L8 16l2.5-5.5L16 8Z"/>
+  {% elif name == 'spark' %}<path d="m12 3 2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5L12 3Z"/>
+  {% elif name == 'settings' %}<path d="m9.5 3-.6 2.4-2 .9-2.1-1.2-2.5 4.3L4.1 11v2l-1.8 1.6 2.5 4.3 2.1-1.2 2 .9.6 2.4h5l.6-2.4 2-.9 2.1 1.2 2.5-4.3-1.8-1.6v-2l1.8-1.6-2.5-4.3-2.1 1.2-2-.9-.6-2.4h-5Z"/><circle cx="12" cy="12" r="3"/>
+  {% elif name == 'grid' %}<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>
+  {% endif %}
+</svg>

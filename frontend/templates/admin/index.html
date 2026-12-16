@@ -1,0 +1,21 @@
+{% extends "admin/index.html" %}
+{% load humanize %}
+{# 沿用 Django 原生首頁，只在模型清單前多放一張營運摘要表；外觀全用 Django 自己的 module 樣式。 #}
+
+{% block content %}
+<div id="content-main">
+  {% if admin_dashboard.metrics or admin_dashboard.attention %}
+    <div class="module" id="operations-summary">
+      <table>
+        <caption>營運摘要</caption>
+        <thead class="visually-hidden">
+          <tr><th scope="col">項目</th><th scope="col">筆數</th></tr>
+        </thead>
+        {% for metric in admin_dashboard.metrics %}{% include "admin/summary_row.html" %}{% endfor %}
+        {% for metric in admin_dashboard.attention %}{% include "admin/summary_row.html" %}{% endfor %}
+      </table>
+    </div>
+  {% endif %}
+  {% include "admin/app_list.html" with app_list=app_list show_changelinks=True %}
+</div>
+{% endblock %}

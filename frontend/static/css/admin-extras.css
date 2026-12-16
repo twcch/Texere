@@ -1,0 +1,7 @@
+/* 後台少數自訂欄位的樣式：長原文區塊與狀態標記；由用到的 ModelAdmin 以 Media 載入。
+   顏色全取自 Django 後台自己的變數，跟著原生的亮色／深色切換，不另訂主題。 */
+.admin-code-block { margin: 0; max-height: 28em; overflow: auto; padding: 12px; border: 1px solid var(--border-color); border-radius: 4px; background: var(--darkened-bg); color: var(--body-fg); line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
+.tx-status { display: inline-block; padding: 2px 8px; border-radius: 4px; background: var(--darkened-bg); white-space: nowrap; }
+.tx-status--succeeded { background: var(--message-success-bg); }
+.tx-status--failed { background: var(--message-error-bg); }
+.tx-status--disconnected { background: var(--message-warning-bg); }

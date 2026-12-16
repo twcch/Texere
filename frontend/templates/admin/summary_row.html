@@ -1,0 +1,5 @@
+{% load humanize %}
+<tr>
+  <th scope="row"><a href="{{ metric.url }}">{{ metric.label }}</a><br><span class="mini quiet">{{ metric.description }}</span></th>
+  <td>{{ metric.value|intcomma }}</td>
+</tr>
