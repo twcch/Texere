@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% load sitetext %}
+{% block title %}{% t "cover.title" %} — {{ book.title }} — {{ site_config.site_name }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static_v 'css/workspace.css' %}"><link rel="stylesheet" href="{% static_v 'css/studio-platform.css' %}"><link rel="stylesheet" href="{% static_v 'css/book-covers.css' %}">{% endblock %}
+{% block content %}
+{# 與工作台同一個頂列與頁籤列；入口在全局設定的右欄，所以亮起「全局設定」。返回書櫃由頂列提供。 #}
+{% include "books/partials/studio_chrome.html" with active_tab="settings" tab_current="true" %}
+<main class="page-width page-pad cover-page">
+  <header class="page-heading cover-heading">
+    <div><p class="kicker">{{ book.title }}</p><h1>{% t "cover.title" %}</h1><p class="page-lede">{% t "cover.lede" %}</p></div>
+  </header>
+  <div class="cover-form">
+    {% if form.errors or upload_error %}<div class="cover-errors" role="alert">{% if upload_error %}<p>{{ upload_error }}</p>{% endif %}{{ form.non_field_errors }}{{ form.cover_key.errors }}{{ form.action.errors }}</div>{% endif %}
+    <aside class="cover-preview" aria-labelledby="cover-current-title">
+      <h2 id="cover-current-title">{% t "cover.current" %}</h2>
+      <div class="cover-preview-art">{% include "partials/book_cover.html" with cover_author=user.author_name cover_eager=True cover_sizes="(max-width: 760px) 110px, 200px" %}</div>
+      <p class="cover-mode">{% if book.cover_image %}{% t "cover.uploaded_status" %}{% elif book.cover_key %}{% t "cover.manual_status" %}{% else %}{% t "cover.automatic_status" %}{% endif %}</p>
+      <form method="post" enctype="multipart/form-data" class="cover-upload-form" data-form-assist>
+        {% csrf_token %}
+        <h3>{% t "cover.upload_title" %}</h3>
+        <p class="cover-help" id="cover-upload-help">{% t "cover.upload_help" %}</p>
+        <input type="file" name="cover_image" accept="image/jpeg,image/png,image/webp" aria-describedby="cover-upload-help" required>
+        <div class="cover-actions">
+          <button class="btn btn-secondary" type="submit" name="action" value="upload">{% t "cover.upload_button" %}</button>
+        </div>
+      </form>
+      {% if book.cover_image %}
+      <form method="post" class="cover-upload-remove">
+        {% csrf_token %}
+        <button class="btn btn-ghost" type="submit" name="action" value="remove">{% t "cover.upload_remove" %}</button>
+      </form>
+      {% endif %}
+      <form method="post" class="cover-shuffle-form">
+        {% csrf_token %}
+        <button class="btn btn-secondary" type="submit" name="action" value="shuffle" aria-describedby="cover-shuffle-help">{% t "cover.shuffle" %}</button>
+      </form>
+      <p id="cover-shuffle-help" class="cover-help">{% t "cover.shuffle_help" %}</p>
+    </aside>
+    <form method="post" class="cover-picker">
+      {% csrf_token %}
+      <label class="cover-auto-option" for="cover-auto">
+        <input type="radio" name="cover_key" value="" id="cover-auto"{% if form.cover_key.value == "" %} checked{% endif %} aria-describedby="cover-auto-help">
+        <span><strong>{% t "cover.automatic" %}</strong><span id="cover-auto-help" class="cover-help">{% t "cover.automatic_help" %}</span></span>
+      </label>
+      <fieldset class="cover-gallery" aria-describedby="cover-gallery-help">
+        <legend>{% t "cover.gallery" n=cover_options|length %}</legend>
+        <p id="cover-gallery-help" class="cover-help">{% t "cover.gallery_help" %}</p>
+        <div class="cover-options">
+          {% for art in cover_options %}
+          <label class="cover-option" for="cover-{{ art.key }}">
+            <input type="radio" name="cover_key" value="{{ art.key }}" id="cover-{{ art.key }}"{% if form.cover_key.value == art.key %} checked{% endif %}>
+            <span class="cover-option-art">{% include "partials/book_cover.html" with cover_art=art cover_author=user.author_name cover_sizes="(max-width: 480px) 28vw, (max-width: 760px) 22vw, (max-width: 1100px) 16vw, 132px" %}</span>
+            <span class="cover-option-name">{% t art.text_key %}</span>
+          </label>
+          {% endfor %}
+        </div>
+      </fieldset>
+      <div class="cover-actions"><button class="btn btn-primary" type="submit" name="action" value="save">{% t "cover.save" %}</button><a class="btn btn-secondary" href="{% url 'books:studio' book.pk %}">{% t "catalog.back_studio" %}</a></div>
+    </form>
+  </div>
+</main>
+{% endblock %}

@@ -1,0 +1,14 @@
+{% load sitetext %}
+{% with cover=cover_art|default:book.cover_art %}
+<div class="book-cover cover-{{ cover.tone }}" aria-hidden="true" data-cover-key="{% if not cover_art and book.cover_image %}upload{% else %}{{ cover.key }}{% endif %}">
+  {% if not cover_art and book.cover_image %}
+  <img class="cover-art cover-art-upload" src="{{ book.cover_image.url }}" width="600" height="900" alt="" loading="{% if cover_eager %}eager{% else %}lazy{% endif %}" decoding="async" draggable="false">
+  {% else %}
+  <img class="cover-art" src="{% static_v cover.static_path %}" srcset="{% static_v cover.thumbnail_path %} 240w, {% static_v cover.static_path %} 600w" sizes="{{ cover_sizes|default:'(max-width: 560px) 44vw, (max-width: 760px) 30vw, (max-width: 1100px) 22vw, 240px' }}" width="600" height="900" alt="" loading="{% if cover_eager %}eager{% else %}lazy{% endif %}" decoding="async" draggable="false">
+  {% endif %}
+  <span class="cover-imprint">{{ site_config.site_name_latin }}</span>
+  <span class="cover-motif"></span>
+  <span class="cover-title" data-book-title>{{ book.title }}</span>
+  <span class="cover-author">{% if cover_author %}{{ cover_author }}{% else %}{{ book.author_name }}{% endif %}</span>
+</div>
+{% endwith %}

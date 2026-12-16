@@ -1,0 +1,90 @@
+/* 作品封面：原生單選表單；鍵盤、觸控與停用 JavaScript 時均可選擇、儲存。
+   封面插畫與白色題簽沿用 catalog.css，這裡只依縮圖寬度調整 --cover-title-size；
+   題簽貼在封面左上，所以圖庫的單選圓點放在右上角。 */
+.cover-heading { margin: 12px 0 32px; }
+.cover-heading .page-lede { margin-bottom: 0; }
+.cover-form { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 40px; align-items: start; }
+.cover-errors { grid-column: 1 / -1; padding: 16px 20px; border: 2px solid var(--color-danger-border); border-radius: var(--radius-md); background: var(--color-danger-bg); color: var(--color-danger); font-weight: 700; }
+.cover-errors p { margin: 0; }
+.cover-errors ul { margin: 0; padding-left: 20px; }
+
+/* — 目前封面卡：預覽、上傳與重新抽選 —
+   卡片含兩份表單，比一般筆電視窗還高；視窗夠高才釘住，否則下半部的按鈕要捲到圖庫底才看得到。 */
+.cover-preview {
+  padding: 20px 20px 22px; border: 2px solid var(--color-divider); border-radius: var(--radius-xl);
+  background: var(--color-surface); box-shadow: var(--edge);
+}
+@media (min-width: 761px) and (min-height: 940px) {
+  .cover-preview { position: sticky; top: calc(var(--nav-height) + 24px); }
+}
+.cover-preview h2 { margin: 0 0 12px; color: var(--color-muted); font: 800 14px/1.4 var(--font-display); }
+.cover-preview-art { width: 100%; aspect-ratio: 2 / 3; overflow: hidden; border-radius: var(--radius-md); }
+.cover-preview-art .book-cover, .cover-option-art .book-cover { width: 100%; height: 100%; border-radius: inherit; --cover-title-size: 12px; }
+.cover-preview-art .book-cover { --cover-title-size: 16px; }
+.cover-mode { display: inline-flex; align-items: center; min-height: 28px; margin: 14px 0 0; padding: 0 12px; border-radius: var(--radius-pill); background: var(--color-chip-bg); color: var(--color-chip-text); font: 700 13px/1.4 var(--font-display); }
+.cover-upload-form, .cover-shuffle-form { margin-top: 16px; padding-top: 16px; border-top: 2px dashed var(--color-divider); }
+.cover-upload-form h3 { margin: 0; font-size: 16px; }
+.cover-upload-form input[type="file"] { display: block; width: 100%; max-width: 100%; margin-top: 12px; color: var(--color-text-2); font-size: 13px; }
+.cover-upload-form input[type="file"]::file-selector-button {
+  margin-right: 10px; padding: 6px 12px; border: 2px solid var(--color-line-strong); border-radius: var(--radius-sm);
+  background: var(--color-surface); color: var(--color-text); font: 700 13px/1.4 var(--font-display); cursor: pointer;
+}
+.cover-upload-remove { margin-top: 10px; }
+.cover-preview .btn { width: 100%; }
+.cover-help { display: block; margin: 6px 0 0; color: var(--color-muted); font-size: 13px; line-height: 1.7; }
+
+/* — 圖庫 — */
+.cover-auto-option {
+  display: flex; align-items: flex-start; gap: 12px; margin-bottom: 32px; padding: 18px 20px;
+  border: 2px solid var(--color-divider); border-radius: var(--radius-lg); background: var(--color-surface); box-shadow: var(--edge); cursor: pointer;
+}
+.cover-auto-option:has(input:checked) { border-color: var(--color-action-bg); background: var(--color-primary-soft); box-shadow: var(--edge-action); }
+.cover-auto-option input { flex: none; width: 20px; height: 20px; margin: 2px 0 0; accent-color: var(--color-action-bg); }
+.cover-auto-option strong { font-size: 16px; font-weight: 700; }
+.cover-auto-option .cover-help { margin-top: 2px; }
+.cover-gallery { min-width: 0; padding: 0; margin: 0; border: 0; }
+.cover-gallery legend { padding: 0; color: var(--color-text); font: 900 20px/1.4 var(--font-display); }
+.cover-gallery > .cover-help { margin: 4px 0 20px; }
+.cover-options { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 24px 16px; }
+.cover-option { position: relative; min-width: 0; cursor: pointer; }
+.cover-option input { position: absolute; z-index: 4; top: 8px; right: 8px; width: 20px; height: 20px; margin: 0; accent-color: var(--color-action-bg); cursor: pointer; }
+.cover-option-art { display: block; aspect-ratio: 2 / 3; overflow: hidden; border-radius: var(--radius-md); outline: 3px solid transparent; outline-offset: 3px; transition: transform .15s, outline-color .15s; }
+.cover-option:hover .cover-option-art { transform: translateY(-2px); }
+.cover-option input:checked + .cover-option-art { outline-color: var(--color-action-bg); }
+.cover-option input:focus-visible + .cover-option-art { outline: 3px solid var(--color-action-bg); outline-offset: 6px; }
+.cover-option-name { display: block; margin-top: 10px; color: var(--color-muted); font-size: 13px; line-height: 1.6; text-align: center; }
+.cover-option:has(input:checked) .cover-option-name { color: var(--color-primary); font-weight: 700; }
+
+/* 圖庫的「儲存封面」釘在視窗底部；預覽卡裡的上傳按鈕不需要。 */
+.cover-actions { position: sticky; bottom: 0; z-index: 5; display: flex; flex-wrap: wrap; gap: 12px; margin-top: 24px; padding: 16px 0 20px; border-top: 2px solid var(--color-divider); background: var(--color-bg); }
+.cover-preview .cover-actions { position: static; z-index: auto; margin-top: 12px; padding: 0 0 4px; border-top: 0; background: none; }
+
+@media (max-width: 1100px) {
+  .cover-form { grid-template-columns: 220px minmax(0, 1fr); gap: 28px; }
+  .cover-preview-art .book-cover { --cover-title-size: 14px; }
+  .cover-options { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+/* 窄螢幕：小封面與狀態並排，上傳與抽選表單接在下方。 */
+@media (max-width: 760px) {
+  .cover-heading { margin-bottom: 24px; }
+  .cover-form { grid-template-columns: minmax(0, 1fr); gap: 28px; }
+  .cover-preview { position: static; display: grid; grid-template-columns: 96px minmax(0, 1fr); align-items: center; gap: 0 16px; padding: 16px 16px 18px; }
+  .cover-preview-art { grid-column: 1; grid-row: 1 / span 2; }
+  .cover-preview-art .book-cover { --cover-title-size: 10px; }
+  .cover-preview h2 { grid-column: 2; grid-row: 1; align-self: end; margin: 0; }
+  .cover-mode { grid-column: 2; grid-row: 2; align-self: start; justify-self: start; margin-top: 8px; }
+  .cover-preview > form, .cover-preview > .cover-help { grid-column: 1 / -1; }
+  .cover-options { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@media (max-width: 480px) {
+  .cover-options { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 22px 14px; }
+  .cover-option-art .book-cover { --cover-title-size: 11px; }
+  .cover-auto-option { padding: 16px; }
+  .cover-actions { padding-right: 80px; }
+  .cover-actions .btn { flex: 1; }
+  .cover-preview .cover-actions { padding-right: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cover-option-art { transition: none; }
+  .cover-option:hover .cover-option-art { transform: none; }
+}
