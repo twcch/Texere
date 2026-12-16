@@ -1,0 +1,43 @@
+{# 關站維護頁。不繼承 base.html —— 維護中連導覽列都不該出現。 #}
+{# 只留站名、說明與登入入口：具後台權限的人登入後就能照常使用全站。 #}
+{% load sitetext %}<!DOCTYPE html>
+<html lang="zh-Hant" data-theme="auto">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <script src="{% static_v 'js/theme.js' %}"></script>
+  <title>{% t "maintenance.title" %} — {{ site_config.site_name }}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@700;800;900&family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{% static_v 'css/texere.css' %}">
+  <link rel="stylesheet" href="{% static_v 'css/platform.css' %}">
+</head>
+<body>
+<div style="min-height:100vh;display:flex;flex-direction:column">
+  <header class="site-header">
+    <nav class="nav">
+      <span class="nav-brand"><img class="brand-mark" src="{% static_v 'images/mascot/face.svg' %}" width="36" height="36" alt=""><span class="brand-wordmark"><span>{{ site_config.site_name }}</span><small>{{ site_config.site_name_latin }}</small></span></span>
+      <div class="nav-tools">{% include "partials/theme_picker.html" %}</div>
+    </nav>
+  </header>
+  <main style="flex:1;max-width:460px;width:100%;margin:0 auto;padding:var(--space-8) 24px;text-align:center">
+    <img src="{% static_v 'images/mascot/write.svg' %}" width="160" height="145" alt="" style="margin:0 auto var(--space-4)">
+    <div class="kicker" style="margin-inline:auto">{% t "maintenance.kicker" %}</div>
+    <h1 style="margin-bottom:var(--space-2)">{% t "maintenance.title" %}</h1>
+    <p style="font-size:16px;color:var(--color-text-2);margin-bottom:var(--space-6)">{% t "maintenance.body" %}</p>
+    {% if user.is_authenticated %}
+      <p style="font-size:13px;margin-bottom:var(--space-4)">{% t "maintenance.no_permission" %}</p>
+      <form method="post" action="{% url 'accounts:logout' %}">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-primary btn-block">{% t "maintenance.logout" %}</button>
+      </form>
+    {% else %}
+      <a class="btn btn-primary btn-block" href="{% url 'accounts:login' %}">{% t "maintenance.login" %}</a>
+    {% endif %}
+  </main>
+  <footer style="border-top:2px solid var(--color-divider);background:var(--color-surface-soft);padding:var(--space-4) 24px;font-size:13px;color:var(--color-muted);text-align:center">{% t "footer.copyright" %}</footer>
+</div>
+</body>
+</html>
