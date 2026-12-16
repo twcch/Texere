@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% load sitetext %}
+{% block title %}{% t "account.export_button" %} — {{ site_config.site_name }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static_v 'css/account.css' %}">{% endblock %}
+{% block content %}
+<main class="account-ui account-page">
+  <header class="account-intro"><h1>{% t "account.export_button" %}</h1><p class="account-lede" role="status">{% t "account.export_throttled" %}</p></header>
+  <p><a class="btn btn-secondary" href="{% url 'accounts:account' %}">{% t "recovery.back_account" %}</a></p>
+</main>
+{% endblock %}

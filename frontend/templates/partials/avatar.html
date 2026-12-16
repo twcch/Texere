@@ -1,0 +1,2 @@
+{% comment %}會員頭像：有上傳就顯示圖片，否則顯示署名首字。呼叫端傳 avatar_user、avatar_class（外層 class）、可選 avatar_size。{% endcomment %}
+{% if avatar_user.avatar %}<img class="avatar-image" src="{{ avatar_user.avatar.url }}" width="{{ avatar_size|default:'48' }}" height="{{ avatar_size|default:'48' }}" alt="" loading="lazy" decoding="async">{% else %}{{ avatar_user.author_name|slice:":1" }}{% endif %}
