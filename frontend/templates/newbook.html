@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% load sitetext %}
+{% block title %}
+  {% t "newbook.title" %}
+  —
+  {{ site_config.site_name }}
+{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static_v 'css/studio-platform.css' %}">{% endblock %}
+{% block content %}
+  <main class="page-width page-pad newbook-page">
+    <a class="back-link" href="{% url 'books:my_books' %}">{% t "newbook.back" %}</a>
+    <header class="page-heading">
+      <div class="kicker">
+        {% t "newbook.kicker" %}
+      </div>
+      <h1>{% t "newbook.title" %}</h1>
+      <p class="page-lede">{% t "newbook.lede" %}</p>
+    </header>
+    <div class="creation-layout">
+    <aside class="creation-guide">
+      <span class="creation-guide-icon" aria-hidden="true">{% include "partials/icon.html" with name="pen" %}</span>
+      <h2>{% t "ui.newbook_guide_title" %}</h2>
+      <p>{% t "ui.newbook_guide_body" %}</p>
+      <ol><li>{% t "newbook.field_title" %}</li><li>{% t "newbook.field_genre" %}</li><li>{% t "newbook.field_blurb" %}</li></ol>
+      <section class="creation-preview" aria-label="{% t 'ui.newbook_preview_title' %}">
+        <span class="kicker">{% t "ui.newbook_preview_title" %}</span>
+        <h3 data-newbook-preview-title data-empty-text="{% t 'ui.newbook_preview_empty' %}">{% if data.title %}{{ data.title }}{% else %}{% t "ui.newbook_preview_empty" %}{% endif %}</h3>
+        <span class="tag tag-neutral" data-newbook-preview-genre></span>
+        <p data-newbook-preview-blurb hidden></p>
+      </section>
+    </aside>
+    <form class="card creation-form" method="post" action="{% url 'books:my_books' %}" data-newbook-form
+          data-account-id="{{ user.pk }}" data-server-returned="{{ errors|yesno:'true,false' }}"
+          data-saved-text="{% t 'ui.newbook_draft_saved' %}" data-unavailable-text="{% t 'ui.newbook_draft_unavailable' %}"
+          data-restored-text="{% t 'ui.newbook_draft_restored' %}" data-creating-text="{% t 'ui.newbook_creating' %}"
+          data-title-required-text="{% t 'newbook.error_title' %}">
+      {% csrf_token %}
+      <input type="hidden" name="newbook_draft_token" value="{{ request.POST.newbook_draft_token }}">
+      <div class="creation-draft-notice" data-newbook-draft-notice hidden>
+        <p>{% t "ui.newbook_draft_available" %}</p>
+        <div class="creation-draft-actions">
+          <button type="button" class="btn btn-secondary" data-newbook-restore>{% t "ui.newbook_draft_restore" %}</button>
+          <button type="button" class="btn btn-ghost" data-newbook-discard>{% t "ui.newbook_draft_discard" %}</button>
+        </div>
+      </div>
+      <p class="form-note">{% t "ui.newbook_private" %}</p>
+      <div class="field">
+        <label for="id_title">{% t "newbook.field_title" %} <span class="field-requirement">{% t "ui.required" %}</span></label>
+        <input class="input" id="id_title" name="title" value="{{ data.title }}" placeholder="{% t 'newbook.field_title_ph' %}" maxlength="100" required {% if errors.title %}aria-invalid="true" aria-describedby="title-error"{% endif %}>
+        {% if errors.title %}
+          <p class="field-error" id="title-error" role="alert">{{ errors.title }}</p>
+        {% endif %}
+      </div>
+      <fieldset class="field">
+        <legend class="field-label">{% t "newbook.field_genre" %}</legend>
+        <div class="opt-group">
+          {% for genre in genres %}
+            <label class="opt"><input type="radio" name="genre" value="{{ genre.pk }}" {% if data.genre == genre.pk|stringformat:"s" or not data.genre and forloop.first %}checked{% endif %}><span>{{ genre.name }}</span></label>
+          {% endfor %}
+        </div>
+      </fieldset>
+      <div class="field">
+        <label for="id_blurb">{% t "newbook.field_blurb" %} <span class="field-requirement">{% t "ui.optional" %}</span></label>
+        <textarea class="input" id="id_blurb" name="blurb" rows="6" maxlength="{{ max_blurb_chars }}" aria-describedby="blurb-hint blurb-count">{{ data.blurb }}</textarea>
+        <div class="creation-field-footer">
+          <p id="blurb-hint" class="field-hint">{% t "ui.newbook_blurb_hint" %}</p>
+          <span id="blurb-count" class="field-hint tnum" data-newbook-blurb-count data-count-template="{% t 'ui.newbook_blurb_count' %}">{{ data.blurb|length }} / {{ max_blurb_chars }}</span>
+        </div>
+      </div>
+      <p class="creation-draft-status field-hint" data-newbook-draft-status role="status" aria-live="polite" hidden></p>
+      <div class="action-row">
+        <button type="submit" class="btn btn-primary">{% t "newbook.submit" %}</button>
+        <a class="btn btn-ghost" href="{% url 'books:my_books' %}">{% t "newbook.cancel" %}</a>
+      </div>
+    </form>
+    </div>
+  </main>
+{% endblock %}
+{% block scripts %}<script src="{% static_v 'js/newbook.js' %}"></script>{% endblock %}

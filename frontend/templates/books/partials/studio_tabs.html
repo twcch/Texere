@@ -1,0 +1,27 @@
+{% load sitetext %}
+{# 工作台頁籤列，工作台與參考範文頁共用。 #}
+{# 參數：book、active_tab、tab_base（工作台的基底網址）、tab_in_page（在工作台內時為真，用 data-tab-link 同頁切換）、 #}
+{# tab_current（預設 page；作品標籤、作品封面這類分頁底下的子頁面傳 true，表示所在分頁而非本頁）。 #}
+{# 參考範文是獨立頁面，一律用一般連結進出；工作台的 studio.js 會先等自動儲存完成再離開。 #}
+<div class="subnav workspace-tabs">
+  <nav class="subnav-inner" aria-label="{% t 'ui.studio_workspace' %}">
+    <a href="{{ tab_base }}{% if not tab_in_page %}?tab=write{% endif %}"{% if tab_in_page %} data-tab-link="write"{% endif %}
+       class="{% if active_tab == 'write' %}is-current{% endif %}"
+       {% if active_tab == 'write' %}aria-current="{{ tab_current|default:'page' }}"{% endif %}><svg class="workspace-tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 3 5 5-12 12H4v-5zM13 6l5 5"/></svg>{% t "studio.tab_write" %}</a>
+    <a href="{{ tab_base }}?tab=characters"{% if tab_in_page %} data-tab-link="characters"{% endif %}
+       class="{% if active_tab == 'characters' %}is-current{% endif %}"
+       {% if active_tab == 'characters' %}aria-current="{{ tab_current|default:'page' }}"{% endif %}><svg class="workspace-tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 20v-2a6 6 0 0 1 12 0v2M17 5a3 3 0 0 1 0 6M18 14a5 5 0 0 1 3 4v2"/></svg>{% t "studio.tab_characters" %}</a>
+    <a href="{{ tab_base }}?tab=props"{% if tab_in_page %} data-tab-link="props"{% endif %}
+       class="{% if active_tab == 'props' %}is-current{% endif %}"
+       {% if active_tab == 'props' %}aria-current="{{ tab_current|default:'page' }}"{% endif %}><svg class="workspace-tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 9 5-9 5-9-5zM3 8v9l9 5 9-5V8M12 13v9"/></svg>{% t "studio.tab_props" %}</a>
+    <a href="{% url 'books:book_samples' book.pk %}"
+       class="{% if active_tab == 'samples' %}is-current{% endif %}"
+       {% if active_tab == 'samples' %}aria-current="{{ tab_current|default:'page' }}"{% endif %}><svg class="workspace-tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4M9 12h7M9 16h7"/></svg>{% t "sample.title" %}</a>
+    <a href="{{ tab_base }}?tab=settings"{% if tab_in_page %} data-tab-link="settings"{% endif %}
+       class="{% if active_tab == 'settings' %}is-current{% endif %}"
+       {% if active_tab == 'settings' %}aria-current="{{ tab_current|default:'page' }}"{% endif %}><svg class="workspace-tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="8" cy="18" r="2"/></svg>{% t "studio.tab_settings" %}</a>
+    <a href="{{ tab_base }}?tab=book"{% if tab_in_page %} data-tab-link="book"{% endif %}
+       class="{% if active_tab == 'book' %}is-current{% endif %}"
+       {% if active_tab == 'book' %}aria-current="{{ tab_current|default:'page' }}"{% endif %}><svg class="workspace-tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6c-3-2-6-2-10-1v14c4-1 7-1 10 1 3-2 6-2 10-1V5c-4-1-7-1-10 1zM12 6v14"/></svg>{% t "studio.view_book" %}</a>
+  </nav>
+</div>

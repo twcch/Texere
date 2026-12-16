@@ -1,0 +1,274 @@
+/* 創作工具與作者書櫃的樣式：工作台的欄位是 2px 邊框加底邊的卡片，標題用 Nunito；互動仍由既有 workspace／library 模組處理。 */
+.workspace-platform { background: var(--color-bg); }
+.workspace-platform .workspace-topbar { max-width: 1440px; padding: 20px 32px; gap: 16px 20px; }
+.workspace-brand-mark { display: none; }
+.workspace-brand-mark .ui-icon { width: 23px; height: 23px; }
+.workspace-platform .workspace-identity { gap: 16px; }
+.workspace-platform .workspace-title-block { padding-left: 0; border: 0; }
+.workspace-platform .workspace-eyebrow { color: var(--color-muted); font-size: 13px; font-weight: 700; letter-spacing: 0; }
+.workspace-platform .workspace-identity strong { font: 900 22px/1.4 var(--font-display); letter-spacing: .01em; }
+.workspace-platform .workspace-actions { gap: 12px; }
+.workspace-platform .workspace-actions > .btn[aria-current="page"] { border-color: var(--color-primary); background: var(--color-primary-soft); color: var(--color-primary); }
+.workspace-platform .workspace-savebar { padding: 8px 14px; border-radius: var(--radius-pill); font-size: 13px; }
+.workspace-platform .workspace-export-trigger { min-height: 44px; border-radius: var(--radius-md); font-size: 15px; }
+.workspace-platform .workspace-export-panel { border: 2px solid var(--color-divider); border-radius: var(--radius-lg); box-shadow: var(--shadow-lg); }
+.workspace-platform .workspace-navigation { border-block: 2px solid var(--color-divider); box-shadow: none; }
+.workspace-platform .workspace-tabs { border-bottom: 0; background: var(--color-bg); }
+.workspace-platform .workspace-tabs .subnav-inner { max-width: 1440px; gap: 4px; padding: 10px 32px; }
+.workspace-platform .workspace-tabs a { min-height: 44px; padding: 0 14px; border-bottom-width: 0; border-radius: var(--radius-md); color: var(--color-text-2); font-family: var(--font-body); font-size: 15px; font-weight: 500; transition: background-color .15s, color .15s; }
+.workspace-platform .workspace-tabs a:hover { background: var(--color-primary-soft); color: var(--color-primary); }
+.workspace-platform .workspace-tabs a.is-current { background: var(--color-primary-soft); color: var(--color-primary); font-weight: 700; box-shadow: none; }
+.workspace-platform .workspace-tabs a:focus-visible { outline: 3px solid var(--color-action-bg); outline-offset: 2px; border-radius: var(--radius-md); }
+.workspace-platform .workspace-tab-icon { width: 18px; height: 18px; opacity: 1; }
+.workspace-platform .studio-grid { max-width: 1440px; gap: 24px; padding: 24px 32px 72px; grid-template-columns: 280px minmax(0, 1fr) 300px; }
+.workspace-platform .workspace-editor, .workspace-platform .studio-settings, .workspace-platform .studio-book { border: 2px solid var(--color-divider); border-radius: var(--radius-xl); box-shadow: var(--edge); }
+.workspace-platform .workspace-editor, .workspace-platform .studio-book { background: var(--color-paper); }
+.workspace-platform .studio-grid > .workspace-list, .workspace-platform .workspace-models, .workspace-platform .workspace-book-extras, .workspace-platform .studio-settings-aside { border: 2px solid var(--color-divider) !important; border-radius: var(--radius-xl); background: var(--color-surface); box-shadow: var(--edge); }
+.workspace-platform .workspace-generation { border: 2px solid var(--color-divider) !important; border-radius: var(--radius-xl); background: var(--color-surface); box-shadow: var(--edge); }
+.workspace-platform .workspace-book-card { display: grid; grid-template-columns: 60px minmax(0, 1fr); align-content: start; gap: 4px 12px; margin-bottom: 12px; padding: 4px 4px 16px; border-bottom: 2px dashed var(--color-divider); }
+.workspace-platform .workspace-book-back { display: none; }
+.workspace-cover-stage { display: grid; place-items: start; grid-column: 1; grid-row: 1 / span 3; padding: 0; margin: 0; }
+.workspace-cover-stage .book-cover { width: 60px; border-radius: 8px; }
+.workspace-cover-stage .cover-title { display: none; }
+.workspace-cover-stage .cover-imprint, .workspace-cover-stage .cover-author { display: none; }
+.workspace-platform .workspace-list-title { grid-column: 2; margin-bottom: 0; color: var(--color-muted); font: 700 13px/1.4 var(--font-body); letter-spacing: 0; }
+.workspace-platform .workspace-book-title { grid-column: 2; font: 700 17px/1.45 var(--font-body); }
+.workspace-platform .workspace-book-tags { grid-column: 2; gap: 5px; margin-top: 4px; }
+.workspace-platform [data-chapter-list] { gap: 6px; }
+.workspace-platform [data-chapter-item] { gap: 4px; padding: 10px 12px !important; border: 0 !important; border-radius: var(--radius-md); transition: background-color .15s; }
+.workspace-platform [data-chapter-item]:hover { background: var(--color-surface-soft); }
+.workspace-platform .workspace-chapter-name { font: 700 15px/1.5 var(--font-body); }
+.workspace-platform [data-chapter-item][aria-current="page"] { background: var(--color-primary-soft) !important; box-shadow: none; }
+.workspace-platform .workspace-chapter-no { color: var(--color-muted); font: 800 13px/1.4 var(--font-display); letter-spacing: 0; }
+.workspace-platform .workspace-chapter-meta { color: var(--color-muted); font: 400 13px/1.4 var(--font-display); }
+.workspace-platform .workspace-view-switch { margin-bottom: 24px !important; padding: 4px; border: 0; border-radius: var(--radius-btn); background: var(--color-neutral-200); }
+.workspace-platform .workspace-view-switch .seg-opt { min-height: 40px; border-radius: var(--radius-sm); font-size: 15px; }
+.workspace-platform .workspace-view-switch .seg-opt:has(input:focus-visible) { outline: 3px solid var(--color-action-bg); outline-offset: 2px; }
+.workspace-platform .workspace-chapter-header { padding-bottom: 22px; margin-bottom: 26px; }
+.workspace-platform #chapter-title { font: 900 30px/1.4 var(--font-display); letter-spacing: .01em; }
+.workspace-platform .workspace-chapter-title-row { gap: 12px; }
+.workspace-platform .workspace-chapter-actions { margin-top: 12px; }
+.workspace-platform .workspace-chapter-status { color: var(--color-muted); font-size: 14px; }
+.workspace-platform .workspace-manuscript-toolbar { gap: 8px 10px; padding: 0 0 4px; border: 0; border-radius: 0; background: none; }
+.workspace-platform .workspace-manuscript-toolbar .btn { min-height: 44px; }
+.workspace-platform .workspace-manuscript-toolbar [aria-pressed="true"] { color: var(--color-primary); background: var(--color-primary-soft); }
+.workspace-platform #chapter-revisions-btn { margin-right: auto; }
+.workspace-platform #chapter-content { max-width: 42rem; margin-inline: auto; }
+.workspace-platform #chapter-content .prose-para { font-size: 18px; line-height: 2.1; margin-bottom: 1.25em; }
+.workspace-platform #content-editor { min-height: 55vh; padding: 24px !important; border: 2px solid var(--color-line-strong); border-radius: var(--radius-lg); background: var(--color-paper); font: 400 18px/2 var(--font-reading); }
+.workspace-platform .workspace-generation { padding: 22px 18px !important; }
+.workspace-generation-heading { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+.workspace-generation-icon { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: var(--radius-md); background: var(--color-credit-bg); color: var(--color-credit-text); }
+.workspace-generation-icon .ui-icon { width: 18px; height: 18px; }
+.workspace-platform .workspace-action-title { margin: 0; font: 900 20px/1.35 var(--font-display); }
+.workspace-platform .workspace-generation > .workspace-help { margin-bottom: 12px; color: var(--color-muted); font-size: 14px; line-height: 1.7; }
+.workspace-platform .workspace-model-link { display: flex; align-items: center; min-height: 44px; padding: 0 14px; border: 2px solid var(--color-divider); border-radius: var(--radius-md); color: var(--color-primary); font-size: 15px; font-weight: 700; text-decoration: none; }
+.workspace-platform .workspace-cost-details summary strong { font: 900 20px/1.3 var(--font-display); }
+.workspace-platform #generate-btn { min-height: 48px; border-radius: var(--radius-btn); font-size: 16px; box-shadow: var(--edge-action); }
+.workspace-platform .workspace-generation-status { border-radius: var(--radius-lg); }
+.workspace-platform .workspace-models > h6, .workspace-platform .workspace-book-extras > h6, .workspace-platform .studio-settings-aside h6 { color: var(--color-text); }
+.workspace-platform .workspace-settings-side { gap: 24px; }
+.workspace-platform [data-model-card] { border-radius: var(--radius-md); }
+.workspace-platform [data-model-card]:has(input:focus-visible) { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+.workspace-platform .studio-book-heading > .kicker { min-height: 0; padding: 0; background: none; color: var(--color-text); font: 900 18px/1.4 var(--font-display); }
+.workspace-platform .toc-title { font-family: var(--font-body); font-weight: 500; }
+.workspace-platform .toc-item.is-current { color: var(--color-primary); background: var(--color-primary-soft); }
+.workspace-platform .studio-book .reader-para, .workspace-platform #chapter-content .prose-para { font-family: var(--font-reading, var(--font-heading)); }
+.workspace-platform .workspace-dialog { border: 2px solid var(--color-divider); border-radius: var(--radius-xl); }
+
+/* 作者作品清單沿用排序和複製的 data hooks，每列使用真實簡介與完成章數。
+   頁首面板的外觀在 platform.css 的 .page-heading；這裡只排作者書櫃自己的內容。 */
+.library-heading-copy { flex: 1 1 420px; min-width: 0; }
+.author-library .library-platform-heading .discovery-heading-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.author-library .library-layout { grid-template-columns: minmax(0, 1fr) 320px; gap: 28px; }
+.author-library .search-form { gap: 12px; margin-bottom: 24px; padding-bottom: 3px; }
+.author-library .search-form select { width: 170px; }
+.library-list-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 14px; }
+.library-list-heading h2 { margin: 0; font: 900 22px/1.35 var(--font-display); }
+.library-list-heading > span { color: var(--color-muted); font-size: 14px; }
+.author-library .book-list { gap: 20px; padding-bottom: 4px; }
+.author-library .author-book-card { align-items: flex-start; gap: 16px; padding: 18px; transition: border-color .18s; }
+.author-library .author-book-card:hover, .author-library .author-book-card:focus-within { border-color: var(--color-accent-200); }
+.author-library .library-book-cover { display: block; flex: none; width: 104px; padding: 0; }
+.author-library .library-book-cover .book-cover { width: 104px; border-radius: 12px; }
+.author-library .library-book-cover .cover-title { --cover-title-size: 12px; }
+.author-library .book-row-content { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.author-library .book-row .card-kicker { margin: 0; }
+.author-library .book-row .card-title { margin: 0; font: 700 20px/1.45 var(--font-body); }
+.author-library .book-row .card-title a:hover { color: var(--color-primary); }
+.library-book-blurb { margin: 0; color: var(--color-text-2); font-size: 15px; line-height: 1.7; overflow-wrap: anywhere; }
+.author-library .book-row .card-meta { gap: 6px 12px; font-size: 14px; line-height: 1.6; }
+.author-library .book-row-actions { gap: 8px 10px; margin-top: 4px; padding-top: 0; padding-bottom: 3px; border-top: 0; }
+.author-library .book-row-actions .btn-primary { padding-inline: 18px; }
+.author-library .book-reorder { flex: none; align-self: flex-start; gap: 4px; }
+.author-library .book-grip { width: 40px; height: 40px; }
+.author-library .library-balance { padding: 24px; }
+.author-library .library-balance h2 { display: flex; align-items: center; gap: 8px; margin: 0; font: 900 20px/1.35 var(--font-display); color: var(--color-text); }
+.author-library .balance-number { padding: 10px 0 4px; border: 0; }
+.author-library .balance-details { gap: 0; margin-bottom: 18px; }
+.author-library .balance-details > div { padding: 10px 0; border-bottom: 1px solid var(--color-divider); }
+.author-library .balance-details > div:last-child { border-bottom: 0; }
+.author-library .library-balance .btn-block { margin-top: 10px; }
+.author-library .usage-panel { margin-top: 28px; padding: 0 24px 16px; border: 2px solid var(--color-divider); border-radius: var(--radius-xl); background: var(--color-surface); box-shadow: var(--edge); }
+.author-library .usage-panel > summary { padding-block: 18px; font: 900 18px/1.4 var(--font-display); }
+.author-library .usage-panel .table-scroll { border: 2px solid var(--color-divider); border-radius: var(--radius-lg); }
+
+/* 新作品先保留構想，再進入完整工作台；樣式限於此頁。 */
+.newbook-page { max-width: 1120px; }
+.newbook-page .page-heading { margin-bottom: 32px; }
+.newbook-page .creation-layout { grid-template-columns: 280px minmax(0, 1fr); gap: 40px; }
+.newbook-page .creation-guide { display: block; padding-top: 6px; }
+.newbook-page .creation-guide-icon { width: 48px; height: 48px; margin-bottom: 18px; border: 0; border-radius: 12px; }
+.newbook-page .creation-guide-icon .ui-icon { width: 24px; height: 24px; }
+.newbook-page .creation-guide h2 { font: 600 23px/1.65 var(--font-body); }
+.newbook-page .creation-guide p { font-size: 13px; line-height: 1.9; }
+.newbook-page .creation-guide ol { margin-top: 22px; }
+.newbook-page .creation-guide li::before { font-family: var(--font-body); font-size: 16px; }
+.newbook-page .creation-form { min-width: 0; padding: 36px; gap: 30px; border-color: var(--color-paper-border, var(--color-divider)); border-radius: var(--radius-lg); background: var(--color-paper, var(--color-surface)); box-shadow: var(--shadow-card); }
+.newbook-page .creation-form .form-note { margin: 0; padding: 14px 16px; border-left: 3px solid var(--color-primary); border-radius: var(--radius-md); background: var(--color-primary-soft); font-size: var(--text-sm); line-height: 1.8; }
+.newbook-page .creation-form .input { font-size: 16px; border-radius: var(--radius-md); line-height: 1.7; }
+.newbook-page #id_title { font-size: 18px; }
+.newbook-page .creation-form .opt-group { gap: 8px; margin-top: 10px; }
+.newbook-page .creation-form .opt { gap: 8px; min-height: 44px; padding: 11px 14px; border-radius: var(--radius-md); font-size: var(--text-sm); }
+.newbook-page .creation-form .opt:has(input:focus-visible) { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+.newbook-page .creation-form .opt::before { content: ''; width: 12px; height: 12px; flex: none; border: 1px solid var(--color-divider); border-radius: 50%; background: var(--color-surface); }
+.newbook-page .creation-form .opt:has(input:checked) { border-color: var(--color-primary); background: var(--color-primary-soft); color: var(--color-primary); }
+.newbook-page .creation-form .opt:has(input:checked)::before { border-color: var(--color-primary); background: var(--color-primary); box-shadow: inset 0 0 0 3px var(--color-surface); }
+.newbook-page .creation-field-footer { display: flex; justify-content: space-between; flex-wrap: wrap; align-items: baseline; gap: 6px 16px; margin-top: 8px; }
+.newbook-page .creation-field-footer .field-hint { margin: 0; }
+.newbook-page [data-newbook-blurb-count] { margin-left: auto; white-space: nowrap; }
+.newbook-page .creation-draft-notice { padding: 16px; border: 1px solid var(--color-primary); border-radius: var(--radius-md); background: var(--color-primary-soft); }
+.newbook-page .creation-draft-notice > p { margin: 0 0 10px; font-size: 13px; line-height: 1.7; }
+.newbook-page .creation-draft-actions { display: flex; flex-wrap: wrap; gap: 12px; }
+.newbook-page .creation-draft-actions .btn { min-height: 44px; font-size: var(--text-sm); }
+.newbook-page .creation-draft-status { margin: -8px 0 0; line-height: 1.8; }
+.newbook-page .creation-form .action-row { gap: 16px; }
+.newbook-page .creation-form .action-row .btn-primary { min-width: 170px; }
+.newbook-page .creation-preview { margin-top: 28px; padding: 22px; border: 1px solid var(--color-divider); border-radius: var(--radius-lg); background: var(--color-surface); }
+.newbook-page .creation-preview .kicker { font-size: var(--text-meta); }
+.newbook-page .creation-preview h3 { margin: 14px 0 12px; font: 600 21px/1.6 var(--font-heading); overflow-wrap: anywhere; }
+.newbook-page .creation-preview p { margin: 14px 0 0; max-height: 11.4em; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+@media (max-width: 1200px) and (min-width: 1025px) {
+  .workspace-platform .studio-grid { grid-template-columns: 206px minmax(0, 1fr) 232px; gap: 18px; }
+  .workspace-platform .workspace-generation { padding: 20px 16px !important; }
+}
+@media (max-width: 1024px) {
+  .workspace-platform .workspace-mobile-controls > label { font-size: var(--text-meta); }
+  .workspace-platform .workspace-mobile-controls select { min-height: 44px; font-size: 16px; }
+  .workspace-platform .workspace-mobile-controls .btn { min-height: 44px; }
+  .newbook-page .creation-layout { grid-template-columns: 230px minmax(0, 1fr); gap: 28px; }
+  .newbook-page .creation-guide { display: block; }
+  .workspace-platform .workspace-topbar { padding: 18px 20px; }
+  .workspace-platform .studio-grid { padding: 18px 16px 32px; gap: 16px; }
+  .workspace-platform .workspace-settings-side { gap: 16px; }
+  .workspace-platform .workspace-generation { padding: 16px !important; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; }
+  .workspace-platform .workspace-generation-heading { display: none; }
+  .workspace-platform .workspace-generation .workspace-model-link { grid-column: 1; grid-row: 1; margin: 0; padding: 0; border: 0; background: transparent; font-size: var(--text-meta); line-height: 1.65; }
+  .workspace-platform .workspace-generation .workspace-cost-details { grid-column: 1; grid-row: 2; margin: 0; padding: 0; border: 0; }
+  .workspace-platform .workspace-generation .workspace-cost-details summary { font-size: var(--text-meta); line-height: 1.7; }
+  .workspace-platform .workspace-generation .workspace-cost-details summary strong { display: inline-block; margin-left: 6px; font-size: 14px; line-height: 1.5; white-space: nowrap; overflow-wrap: normal; }
+  .workspace-platform .workspace-generation #generate-btn { grid-column: 2; grid-row: 1 / span 2; width: auto; min-width: 150px; max-width: 48vw; min-height: 48px; padding: 10px 12px; font-size: var(--text-sm); line-height: 1.5; white-space: nowrap; align-self: center; }
+  .workspace-platform .workspace-generation .workspace-help.workspace-cost-copy:not([hidden]), .workspace-platform .workspace-generation .workspace-cost-details .workspace-help.workspace-cost-note { font-size: var(--text-meta); line-height: 1.8; }
+  .workspace-platform .workspace-generation .workspace-cost-details[open] { grid-column: 1 / -1; }
+  .workspace-platform .workspace-generation .workspace-cost-details[open] > div { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--color-divider); }
+  .workspace-platform .workspace-generation .workspace-cost-details[open] + #generate-btn { grid-row: 1; }
+  .workspace-platform .workspace-cover-stage { display: none; }
+  .workspace-platform .workspace-book-card { display: block; padding-bottom: 16px; }
+  .workspace-platform .workspace-tabs a { padding: 14px 16px; }
+  .author-library .library-layout { grid-template-columns: minmax(0, 1fr); }
+  .author-library .library-balance { position: static; }
+}
+@media (max-width: 760px) {
+  .newbook-page .creation-layout { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .newbook-page .creation-guide { display: none; }
+  .newbook-page .page-heading { margin-bottom: 26px; }
+  .newbook-page .creation-form { padding: 26px 22px; }
+}
+@media (max-width: 640px) {
+  .newbook-page .creation-form { padding: 24px 18px; gap: 22px; }
+  .newbook-page .creation-form .action-row .btn-primary { flex: 1; }
+  .workspace-platform .workspace-topbar { flex-direction: column; align-items: stretch; padding: 16px; gap: 12px; }
+  .workspace-platform .workspace-identity { display: grid; flex: none; grid-template-columns: 34px minmax(0, 1fr); align-items: center; gap: 8px 10px; }
+  .workspace-platform .workspace-identity > .workspace-back { grid-column: 1 / -1; padding: 0; font-size: var(--text-meta); }
+  .workspace-platform .workspace-brand-mark { width: 34px; height: 34px; border-radius: 6px; }
+  .workspace-platform .workspace-brand-mark .ui-icon { width: 19px; height: 19px; }
+  .workspace-platform .workspace-identity strong { font-size: 19px; }
+  .workspace-platform .workspace-eyebrow { font-size: var(--text-meta); }
+  /* 四個動作排成 2×2，避免「匯出稿件」被推到下一列靠右；存檔指示在手機是固定定位，不占格。 */
+  .workspace-platform .workspace-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; align-self: stretch; margin-top: 0; }
+  .workspace-platform .workspace-actions > .btn { width: 100%; min-width: 0; padding-inline: 10px; }
+  .workspace-platform .workspace-export { margin-left: 0; min-width: 0; }
+  .workspace-platform .workspace-export-trigger { width: 100%; }
+  .workspace-platform .workspace-export-trigger { padding: 8px 10px; min-height: 44px; font-size: var(--text-meta); }
+  .workspace-platform .workspace-export-trigger > svg:first-child { width: 14px; height: 14px; }
+  .workspace-platform .workspace-tabs a { padding: 15px 14px; font-size: var(--text-sm); }
+  .workspace-platform .workspace-tab-icon { width: 16px; height: 16px; }
+  .workspace-platform .workspace-editor, .workspace-platform .studio-settings, .workspace-platform .studio-book { border-radius: var(--radius-lg); }
+  .workspace-platform .workspace-view-switch { margin-bottom: 22px !important; }
+  .workspace-platform #chapter-title { font-size: 24px; }
+  .workspace-platform .workspace-manuscript-toolbar { justify-content: flex-start; gap: 6px; padding: 8px; }
+  .workspace-platform #chapter-revisions-btn { margin-right: 0; }
+  .workspace-platform .workspace-manuscript-toolbar .btn { min-height: 44px; }
+  .workspace-platform #content-editor { padding: 14px !important; }
+  /* 底部留白：浮動的存檔指示與對話鈕不會蓋住編輯區最後幾行。 */
+  .workspace-platform .studio-grid { padding-bottom: 96px; }
+  /* 手機：動作按鈕另成一列等寬；封面縮小，排序鈕移到卡片底部。 */
+  .author-library .library-platform-heading .discovery-heading-actions { width: 100%; gap: 10px; }
+  .author-library .library-platform-heading .discovery-heading-actions .btn { flex: 1 1 0; min-width: 0; }
+  .author-library .search-form { flex-wrap: wrap; gap: 10px; }
+  .author-library .search-form input { flex: 1 1 100%; }
+  .author-library .search-form select { flex: 1 1 auto; width: auto; min-width: 0; }
+  .author-library .search-form .btn { flex: 0 0 auto; }
+  .author-library .author-book-card { flex-wrap: wrap; gap: 14px; padding: 14px; }
+  .author-library .library-book-cover, .author-library .library-book-cover .book-cover { width: 76px; }
+  .author-library .library-book-cover .cover-title { display: none; }
+  .author-library .book-row-content { flex-basis: calc(100% - 90px); }
+  .author-library .book-row .card-title { font-size: 18px; }
+  .author-library .book-row .card-meta > span:last-child { flex-basis: 100%; }
+  .author-library .book-row-actions [data-book-duplicate] { margin-left: 0; }
+  .author-library .book-reorder { display: flex; order: 2; align-items: center; justify-content: flex-end; width: 100%; margin: 0; padding-top: 12px; border-top: 2px dashed var(--color-divider); }
+  .author-library .book-grip { width: 44px; height: 44px; margin-right: auto; }
+  .author-library .order-button { min-width: 44px; min-height: 44px; }
+  .author-library .library-balance { padding: 20px; }
+  .author-library .usage-panel { padding-inline: 16px; }
+}
+
+/* 原生選單搭配上下移動，支援鍵盤及觸控。 */
+.workspace-order-controls {display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0 16px;}
+.workspace-order-controls label,.workspace-order-controls select,.workspace-order-controls p {grid-column:1/-1;min-width:0;}
+.workspace-order-controls label,.workspace-order-controls p {font-size:12px;margin:0;}
+.workspace-order-controls select,.workspace-order-controls button {min-height:44px;}
+.workspace-order-controls button[aria-disabled="true"] {opacity:.5;}
+
+/* ── 編輯體驗：正文編輯、字數、發布狀態、停止生成與復原 ── */
+/* 正文編輯框自動長高、整頁捲動；不提供手動拉高，避免與自動高度互相干擾。 */
+.workspace-platform .workspace-content-editor { resize: none; overflow-y: hidden; }
+.workspace-content-meta { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-top: 8px; color: var(--color-muted); font-size: var(--text-meta); line-height: 1.6; }
+.workspace-content-meta:not(:has(> :not([hidden]))) { display: none; }
+.workspace-content-meta .form-counter { margin: 0; }
+.workspace-dblclick-hint { margin: -6px 0 12px; }
+.workspace-platform #chapter-content .prose-para { cursor: text; }
+.workspace-chapter-publication { display: inline-block; margin-top: 4px; padding: 1px 7px; border-radius: var(--radius-sm); background: var(--color-warning-bg); color: var(--color-warning); font-size: var(--text-meta); line-height: 1.6; }
+#chapter-publication-state[data-publication="changed"] { color: var(--color-warning); font-weight: 600; }
+/* 發布／排程剛完成：對話框關閉後，觸發鈕旁以成功樣式標示結果。 */
+#chapter-publication-state[data-publication="done"] { display: inline-flex; align-items: baseline; gap: 6px; margin: 0; padding: 4px 10px; border: 1px solid var(--color-success-border); border-radius: var(--radius-sm); background: var(--color-success-bg); color: var(--color-success); font-weight: 600; }
+#chapter-publication-state[data-publication="done"]::before { content: "✓"; content: "✓" / ""; }
+.workspace-generation-status .workspace-stop-btn, .workspace-generation-status #gen-reload-btn { margin-left: auto; min-height: 36px; padding: 4px 12px; font-size: 12px; }
+.workspace-generation-notice { margin: 16px 0 0; padding: 12px 16px; border: 1px solid var(--color-info-border); border-radius: var(--radius-md); background: var(--color-info-bg); color: var(--color-info); font-size: 13px; line-height: 1.7; }
+.workspace-empty-write { margin-top: var(--space-4); }
+.book-delete-confirm-field { margin: 0 0 var(--space-4); }
+.book-delete-confirm-field label { font-size: 13px; }
+/* 細項移除後的復原列：10 秒內可放回原位置。 */
+.detail-undo { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 8px; padding: 6px 10px; border-radius: var(--radius-sm); background: var(--color-surface-soft); color: var(--color-muted); font-size: var(--text-sm); }
+.detail-undo .btn { min-height: 32px; padding: 2px 10px; font-size: 12px; }
+.workspace-mobile-add { display: none; }
+@media (max-width: 1024px) {
+  /* 行動版的新增章節放在章節選單旁，不必先展開清單。 */
+  .workspace-platform .workspace-mobile-add { display: inline-flex; }
+  /* 錯誤提示疊在固定的存檔指示上方，不互相遮擋；右側留給對話與回到頂部按鈕。 */
+  body:has(.workspace-savebar) .error-toast { bottom: 72px; max-width: calc(100vw - 96px); left: 14px; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .workspace-platform #chapter-content .prose-para, .workspace-platform .workspace-tabs a, .workspace-platform [data-chapter-item], .author-library .author-book-card { transition: none; }
+}

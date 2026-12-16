@@ -1,0 +1,12 @@
+{# 工作台外的創作頁（參考範文、作品標籤、作品封面、AI 設定變更紀錄、前情摘要）沿用工作台的頂列與頁籤列，讓整本書的創作頁面有同一個頁首。 #}
+{# 參數：book、active_tab（亮起的頁籤，可省略）、tab_current（見 studio_tabs.html）、topbar_current（見 studio_topbar.html）、 #}
+{# autosave（頁面有自動儲存時為真，頂列顯示儲存狀態，例如參考範文；其他頁面以按鈕送出，不顯示）。 #}
+{# 引用的頁面要載入 css/workspace.css 與 css/studio-platform.css。 #}
+{# 其他頁籤回工作台，由工作台轉到最後編輯的章節。 #}
+{% url 'books:studio' book.pk as studio_tab_base %}
+<div class="workspace-shell workspace-platform">
+{% include "books/partials/studio_topbar.html" %}
+<div class="workspace-navigation">
+{% include "books/partials/studio_tabs.html" with tab_base=studio_tab_base tab_in_page=False %}
+</div>
+</div>

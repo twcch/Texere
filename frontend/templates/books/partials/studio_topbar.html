@@ -1,0 +1,30 @@
+{% load sitetext %}
+{# 創作工作台頂列（返回、書名、設定紀錄等連結與自動儲存狀態），工作台與其他創作頁共用。 #}
+{# 作品標籤與作品封面在工作台的全局設定欄；匯出稿件在「瀏覽全文」分頁的目錄上方。 #}
+{# 參數：book、autosave（有自動儲存的頁面為真：工作台與參考範文；其他創作頁以按鈕送出，不顯示）、 #}
+{# topbar_current（history 或 recaps：由頂列按鈕進入的頁面，標示對應按鈕為目前頁面）。 #}
+<header class="workspace-topbar">
+  <div class="workspace-identity">
+    <a class="workspace-back" href="{% url 'books:my_books' %}">
+      {% t "studio.back" %}
+    </a>
+    <span class="workspace-brand-mark" aria-hidden="true">{% include "partials/icon.html" with name="pen" %}</span>
+    <div class="workspace-title-block">
+      <span class="workspace-eyebrow">{% t "ui.studio_workspace" %}</span>
+      <strong data-book-title title="{{ book.title }}">{{ book.title }}</strong>
+    </div>
+  </div>
+  <div class="workspace-actions">
+    <a class="btn btn-secondary" href="{% url 'books:setting_history' book.pk %}"{% if topbar_current == 'history' %} aria-current="page"{% endif %}>{% t "settings.history" %}</a>
+    <a class="btn btn-secondary" href="{% url 'books:book_recaps' book.pk %}"{% if topbar_current == 'recaps' %} aria-current="page"{% endif %}>{% t "recap.title" %}</a>
+    {% if autosave %}
+    {# 狀態文字給工作台以外的自動儲存頁使用（samples.js）；工作台由 studio.js 自帶文案。 #}
+    <div class="workspace-savebar" data-save-state="ready"
+         data-text-pending="{% t 'ui.studio_save_pending' %}" data-text-saving="{% t 'ui.studio_save_saving' %}"
+         data-text-saved="{% t 'ui.studio_save_saved' %}" data-text-failed="{% t 'ui.studio_save_failed' %}">
+      <span id="workspace-save-status" role="status" aria-live="polite">{% t "ui.studio_save_ready" %}</span>
+      <button type="button" id="workspace-save-retry" class="btn btn-secondary" hidden>{% t "ui.studio_save_retry" %}</button>
+    </div>
+    {% endif %}
+  </div>
+</header>
