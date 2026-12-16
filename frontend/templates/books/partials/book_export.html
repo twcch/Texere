@@ -1,0 +1,24 @@
+{% load sitetext %}
+{# 匯出稿件的下拉面板，放在工作台「瀏覽全文」分頁的目錄上方。開關、存檔與下載由 static/js/book-export.js 處理。 #}
+<details class="workspace-export" data-export-disclosure>
+  <summary class="btn btn-secondary workspace-export-trigger" aria-controls="book-export-panel">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M5 16v4h14v-4"/></svg>
+    <span>{% t "book.export_title" %}</span>
+    <svg class="workspace-export-chevron" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
+  </summary>
+  <form id="book-export-panel" class="workspace-export-panel" action="{% url 'books:export_book' book.pk %}" method="get" data-book-export
+        aria-label="{% t 'book.export_title' %}"
+        data-busy-text="{% t 'book.export_busy' %}" data-error-text="{% t 'book.export_failed' %}"
+        data-save-error-text="{% t 'book.export_save_failed' %}" data-generating-text="{% t 'book.export_generating' %}">
+    <label for="book-export-format">{% t "book.export_format" %}</label>
+    <select id="book-export-format" name="format" class="input">
+      <option value="txt">{% t "book.export_txt" %}</option>
+      <option value="md">{% t "book.export_md" %}</option>
+      <option value="docx">{% t "book.export_docx" %}</option>
+    </select>
+    <p class="workspace-help">{% t "publish.draft_export" %}</p>
+    <p class="workspace-help" id="book-export-help">{% t "book.export_hint" %}</p>
+    <button type="submit" class="btn btn-primary" data-export-submit aria-describedby="book-export-help">{% t "book.export_download" %}</button>
+    <p data-export-error class="workspace-error" role="alert" hidden></p>
+  </form>
+</details>

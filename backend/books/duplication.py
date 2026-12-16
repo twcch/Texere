@@ -1,0 +1,146 @@
+"""把作者的小說本複製成獨立私人作品；不重跑 AI，也不搬動帳務或對話。"""
+from django.db import transaction
+from django.db.models import F
+
+from core.texts import site_text
+
+from .catalog_models import BookTagLink
+from .models import Book, Chapter, Character, Prop
+from .sample_models import StyleSample
+
+
+class BookCopyBusy(Exception):
+    """作品仍有章節在生成中，暫時無法取得完整副本。"""
+
+
+def _copy_title(book):
+    """在書名長度限制內附上副本編號，避開作者書櫃中已使用的名稱。"""
+    titles = set(Book.objects.filter(owner_id=book.owner_id).values_list("title", flat=True))
+    limit = Book._meta.get_field("title").max_length
+    attempted = set()
+    number = 1
+    while True:
+        key = "book.copy_suffix" if number == 1 else "book.copy_numbered_suffix"
+        suffix = site_text(key, n=number)[:limit]
+        title = book.title[:limit - len(suffix)] + suffix
+        if title in attempted:
+            # 文案漏掉 {n} 或長度截斷時，仍保證能產生不同名稱並保留資料庫長度限制。
+            marker = f" {number}"
+            title = title[:limit - len(marker)] + marker
+        if title not in titles:
+            return title
+        attempted.add(title)
+        number += 1
+
+
+def _copy_details(source, target):
+    """複製四種提示詞細項，包含空白值與原本的排序。"""
+    manager = target.prompt_details
+    manager.bulk_create([
+        manager.model(
+            **{manager.field.name: target},
+            label=row.label,
+            value=row.value,
+            sort_order=row.sort_order,
+        )
+        for row in source.prompt_details.all()
+    ])
+
+
+@transaction.atomic
+def duplicate_book(book):
+    """完整複製或整筆回滾；所有作品內的關聯都指向新建立的資料。
+
+    先以不改值的 UPDATE 鎖住作品列，再重新讀取來源並鎖住全部章節，
+    避免讀到一半遇到另一個請求改章節、重排或開始生成。這不會改動原書
+    的排序或更新時間。
+    """
+    if not Book.objects.filter(pk=book.pk, owner_id=book.owner_id).update(sort_order=F("sort_order")):
+        raise Book.DoesNotExist
+    book.refresh_from_db()
+    chapters = list(book.chapters.select_for_update().prefetch_related("prompt_details"))
+    if any(chapter.status == Chapter.Status.GENERATING for chapter in chapters):
+        raise BookCopyBusy
+
+    copied = Book.objects.create(
+        owner_id=book.owner_id,
+        title=_copy_title(book),
+        cover_key=book.cover_key,
+        genre_id=book.genre_id,
+        blurb=book.blurb,
+        global_prompt=book.global_prompt,
+        default_model_id=book.default_model_id,
+        is_public=False,
+        is_finished=book.is_finished,
+        sort_order=0,
+    )
+    _copy_details(book, copied)
+    if book.cover_image:
+        # 副本有自己的檔案：原作之後換圖或移除，不會連帶讓副本失去封面。
+        from django.core.files.base import ContentFile
+
+        with book.cover_image.open("rb") as source:
+            copied.cover_image.save(f"{copied.pk}.webp", ContentFile(source.read()), save=False)
+        Book.objects.filter(pk=copied.pk).update(cover_image=copied.cover_image.name)
+    BookTagLink.objects.bulk_create([
+        BookTagLink(book=copied, tag_id=tag_id)
+        for tag_id in book.tag_links.values_list("tag_id", flat=True)
+    ])
+    # 參考範文連同停用的一起帶走；bulk_create 不經 save()，指紋照抄原稿。
+    StyleSample.objects.bulk_create([
+        StyleSample(
+            book=copied, title=sample.title, focus=sample.focus, content=sample.content,
+            is_active=sample.is_active, fingerprint=sample.fingerprint,
+        )
+        for sample in book.style_samples.all()
+    ])
+
+    copied_chapters = Chapter.objects.bulk_create([
+        Chapter(
+            book=copied,
+            order=chapter.order,
+            title=chapter.title,
+            prompt=chapter.prompt,
+            content=chapter.content,
+            status=chapter.status,
+            word_count=chapter.word_count,
+            model_used_id=chapter.model_used_id,
+        )
+        for chapter in chapters
+    ])
+    chapter_ids = {}
+    for source, target in zip(chapters, copied_chapters):
+        chapter_ids[source.pk] = target.pk
+        _copy_details(source, target)
+
+    for source in book.characters.prefetch_related("prompt_details", "chapters"):
+        target = Character.objects.create(
+            book=copied,
+            role=source.role,
+            name=source.name,
+            summary=source.summary,
+            profile=source.profile,
+            ai_notes=source.ai_notes,
+            sort_order=source.sort_order,
+        )
+        _copy_details(source, target)
+        target.chapters.set([
+            chapter_ids[chapter.pk] for chapter in source.chapters.all()
+            if chapter.pk in chapter_ids
+        ])
+
+    for source in book.props.prefetch_related("prompt_details", "chapters"):
+        target = Prop.objects.create(
+            book=copied,
+            name=source.name,
+            summary=source.summary,
+            profile=source.profile,
+            sort_order=source.sort_order,
+        )
+        _copy_details(source, target)
+        target.chapters.set([
+            chapter_ids[chapter.pk] for chapter in source.chapters.all()
+            if chapter.pk in chapter_ids
+        ])
+
+    return copied
