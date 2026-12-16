@@ -1,0 +1,65 @@
+{# 簽章欄位與單次送出流程保持不變；此頁不載入會打斷付款的全站導覽。 #}
+{% load sitetext %}<!DOCTYPE html>
+<html lang="zh-Hant" data-theme="auto">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <script src="{% static_v 'js/theme.js' %}"></script>
+  <title>{% t "payment.checkout_title" %} — {{ site_config.site_name }}</title>
+  <link rel="stylesheet" href="{% static_v 'css/texere.css' %}">
+  <link rel="stylesheet" href="{% static_v 'css/account.css' %}">
+</head>
+<body>
+<main class="account-ui payment-page checkout-page">
+  <header class="account-intro">
+    <div class="kicker">{{ site_config.site_name }}</div>
+    <h1>{% t "payment.checkout_title" %}</h1>
+    <p class="account-lede" role="status">{% t "payment.checkout_lede" %}</p>
+  </header>
+  <ol class="account-steps" aria-label="{% t 'ui.plans_steps' %}">
+    <li>{% t "ui.plans_choose_step" %}</li>
+    <li aria-current="step">{% t "ui.plans_pay_step" %}</li>
+    <li>{% t "ui.plans_credit_step" %}</li>
+  </ol>
+  <div class="account-surface payment-summary">
+    <dl class="account-details tnum">
+      <div><dt>{% t "payment.label_pack" %}</dt><dd>{{ order.support_pack_name }}</dd></div>
+      <div><dt>{% t "payment.label_amount" %}</dt><dd class="account-detail-strong">{{ order.amount_display }}</dd></div>
+      <div><dt>{% t "payment.label_credits" %}</dt><dd>{{ order.credits|kcomma }} {% t "common.credit_unit" %}</dd></div>
+    </dl>
+  </div>
+  <form id="ecpay-checkout" method="post" action="{{ form.action }}" accept-charset="utf-8">
+    {% for name, value in form.fields.items %}<input type="hidden" name="{{ name }}" value="{{ value }}">
+    {% endfor %}<button type="submit" class="btn btn-primary">{% t "payment.checkout_button" %}</button>
+  </form>
+  <a id="ecpay-checkout-used" class="btn btn-secondary" href="{{ order_url }}" hidden>{% t "payment.view_order" %}</a>
+  {% if task_return %}<a class="btn btn-secondary" href="{{ task_return_url }}" data-task-return-link>{% t "task_return.back" %}</a>{% endif %}
+  {% if is_stage %}<p class="payment-note">{% t "payment.stage_badge" %}</p>{% endif %}
+</main>
+<script nonce="{{ csp_nonce }}">
+  // 綠界的訂單編號只能送一次（重送會被退回「訂單編號重覆」），所以：
+  // 送出後按鈕立刻停用；從上一頁（bfcache）還原時不再送，改成前往訂單頁看付款結果。
+  (function () {
+    var form = document.getElementById("ecpay-checkout");
+    var used = document.getElementById("ecpay-checkout-used");
+    var sent = false;
+    form.addEventListener("submit", function (event) {
+      if (sent) { event.preventDefault(); return; }
+      sent = true;
+      form.querySelector("button").disabled = true;
+    });
+    window.addEventListener("pageshow", function (event) {
+      if (event.persisted) {
+        form.hidden = true;
+        used.hidden = false;
+      } else if (!sent) {
+        sent = true;
+        form.querySelector("button").disabled = true;
+        form.submit();
+      }
+    });
+  })();
+</script>
+</body>
+</html>

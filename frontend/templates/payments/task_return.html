@@ -1,0 +1,10 @@
+{% load sitetext %}
+{% if task_return %}
+<section class="account-surface account-section" aria-labelledby="task-return-title">
+  <h2 id="task-return-title">{% t "task_return.studio_title" %}</h2>
+  <p class="account-section-note">{% t "task_return.studio_note" %}</p>
+  {% if show_task_link %}<a class="btn btn-secondary" href="{{ task_return_url }}" data-task-return-link>{% t "task_return.back" %}</a>{% endif %}
+</section>
+{% elif return_task_invalid %}
+<p class="account-hint" role="status">{% t "task_return.invalid" %}</p>
+{% endif %}

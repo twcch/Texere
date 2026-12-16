@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% load sitetext %}
+{% block title %}{% t "payment.order_kicker" %} — {{ site_config.site_name }}{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="{% static_v 'css/account.css' %}">
+{% if auto_refresh_seconds %}<meta http-equiv="refresh" content="{{ auto_refresh_seconds }}">{% endif %}
+{% endblock %}
+{% block content %}
+<main class="account-ui payment-page">
+  <header class="account-intro">
+    <div class="kicker">{% t "payment.order_kicker" %}</div>
+    <h1 class="tnum">{% t "payment.order_title" no=order.merchant_trade_no %}</h1>
+    {% if order.is_stage %}<span class="tag tag-outline">{% t "payment.stage_badge" %}</span>{% endif %}
+  </header>
+  {% include "payments/task_return.html" %}
+  {% if order.kind == 'coin_topup' %}
+  <p class="account-hint" role="note">{% t "payment.retired_topup_note" %}</p>
+  {% else %}
+  <ol class="account-steps" aria-label="{% t 'ui.plans_steps' %}">
+    <li>{% t "ui.plans_choose_step" %}</li>
+    <li {% if order.status != 'paid' %}aria-current="step"{% endif %}>{% t "ui.plans_pay_step" %}</li>
+    <li {% if order.status == 'paid' %}aria-current="step"{% endif %}>{% t "ui.plans_credit_step" %}</li>
+  </ol>
+  {% endif %}
+  <section class="account-surface payment-status" id="order-status" data-status="{{ order.status }}" aria-labelledby="payment-status-title">
+    {% if order.status == "paid" %}
+      <h2 id="payment-status-title">{% t "payment.paid_title" %}</h2>
+      {% if order.kind != 'coin_topup' %}<p>{% t "payment.paid_body" n=order.credits|kcomma %}</p>{% endif %}
+    {% elif order.status == "needs_review" %}
+      <h2 id="payment-status-title">{% t "payment.review_title" %}</h2>
+      <p>{% t "payment.review_body" %}</p>
+    {% elif order.status == "failed" %}
+      <h2 id="payment-status-title">{% t "payment.failed_title" %}</h2>
+      {% if order.kind != 'coin_topup' %}<p>{% t "payment.failed_body" %}</p>{% endif %}
+      {% if order.rtn_msg %}<p class="payment-note">{{ order.rtn_msg }}（{{ order.rtn_code }}）</p>{% endif %}
+    {% elif order.payment_info %}
+      <h2 id="payment-status-title">{% t "payment.offline_title" %}</h2>
+      <p>{% t "payment.offline_body" %}</p>
+      <dl class="account-details tnum">
+        {% if order.payment_info.BankCode %}<div><dt>{% t "payment.label_bank" %}</dt><dd>{{ order.payment_info.BankCode }}</dd></div>{% endif %}
+        {% if order.payment_info.vAccount %}<div><dt>{% t "payment.label_account" %}</dt><dd>{{ order.payment_info.vAccount }}</dd></div>{% endif %}
+        {% if order.payment_info.PaymentNo %}<div><dt>{% t "payment.label_payment_no" %}</dt><dd>{{ order.payment_info.PaymentNo }}</dd></div>{% endif %}
+        {% if order.payment_info.Barcode1 %}<div><dt>{% t "payment.label_barcode" %}</dt><dd>{{ order.payment_info.Barcode1 }}<br>{{ order.payment_info.Barcode2 }}<br>{{ order.payment_info.Barcode3 }}</dd></div>{% endif %}
+        {% if order.payment_info.ExpireDate %}<div><dt>{% t "payment.label_expire" %}</dt><dd>{{ order.payment_info.ExpireDate }}</dd></div>{% endif %}
+      </dl>
+    {% else %}
+      <h2 id="payment-status-title">{% t "payment.pending_title" %}</h2>
+      {% if order.kind != 'coin_topup' %}<p>{% t "payment.pending_body" %}</p>{% endif %}
+    {% endif %}
+    {% if query_error and order.is_open %}<p class="payment-note" role="status">{% t "payment.query_unavailable" %}</p>{% endif %}
+    {% if auto_refresh_seconds %}<p class="payment-note">{% t "ui.payment_auto_refresh" n=auto_refresh_seconds %}</p>{% endif %}
+  </section>
+  <section class="account-surface payment-summary" aria-labelledby="payment-summary-title">
+    <h2 id="payment-summary-title">{% t "ui.payment_summary" %}</h2>
+    <dl class="account-details tnum">
+      {% if order.kind == 'coin_topup' %}
+      <div><dt>{% t "payment.label_item" %}</dt><dd>{{ order.get_kind_display }}</dd></div>
+      <div><dt>{% t "payment.label_amount" %}</dt><dd class="account-detail-strong">{{ order.amount_display }}</dd></div>
+      {% else %}
+      <div><dt>{% t "payment.label_pack" %}</dt><dd>{{ order.support_pack_name }}</dd></div>
+      <div><dt>{% t "payment.label_amount" %}</dt><dd class="account-detail-strong">{{ order.amount_display }}</dd></div>
+      <div><dt>{% t "payment.label_credits" %}</dt><dd>{{ order.credits|kcomma }} {% t "common.credit_unit" %}</dd></div>
+      {% endif %}
+      <div><dt>{% t "payment.label_status" %}</dt><dd><span class="account-status-tag" data-status="{{ order.status }}">{{ order.get_status_display }}</span></dd></div>
+      <div><dt>{% t "payment.label_created" %}</dt><dd>{{ order.created_at|date:"Y/m/d H:i" }}</dd></div>
+      {% if order.paid_at %}<div><dt>{% t "payment.label_paid" %}</dt><dd>{{ order.paid_at|date:"Y/m/d H:i" }}</dd></div>{% endif %}
+      {% if order.payment_type %}<div><dt>{% t "payment.label_payment_type" %}</dt><dd>{{ order.payment_type }}</dd></div>{% endif %}
+      {% if order.ecpay_trade_no %}<div><dt>{% t "payment.label_trade_no" %}</dt><dd>{{ order.ecpay_trade_no }}</dd></div>{% endif %}
+    </dl>
+  </section>
+  <div class="payment-actions">
+    {% if order.status == 'paid' %}
+      <a class="btn btn-primary" href="{% url 'books:my_books' %}">{% t "ui.payment_open_library" %}</a>
+    {% elif order.status == 'failed' %}
+      <a class="btn btn-primary" href="{{ task_packs_url }}">{% t "payment.back_to_packs" %}</a>
+    {% elif order.is_open %}
+      <a class="btn btn-primary" href="{{ request.path }}">{% t "payment.refresh" %}</a>
+    {% endif %}
+    {% if task_return %}<a class="btn btn-secondary" href="{{ task_return_url }}" data-task-return-link>{% t "task_return.back" %}</a>{% endif %}
+    <a class="btn {% if order.status == 'needs_review' %}btn-primary{% else %}btn-secondary{% endif %}" href="{% url 'accounts:account' %}#payment-orders">{% t "payment.to_account" %}</a>
+    {% if order.status == 'failed' and order.is_open %}<a class="btn btn-ghost" href="{{ request.path }}">{% t "payment.refresh" %}</a>{% endif %}
+    {% if order.status != 'failed' %}<a class="btn btn-ghost" href="{{ task_packs_url }}">{% t "payment.back_to_packs" %}</a>{% endif %}
+  </div>
+</main>
+{% endblock %}
