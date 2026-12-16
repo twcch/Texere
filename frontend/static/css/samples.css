@@ -1,0 +1,17 @@
+/* 參考範文頁：一篇一張卡片、原生表單送出；沿用全站字級、色彩與操作尺寸。 */
+.samples-page { max-width: 760px; }
+.samples-budget { margin: 0 0 20px; color: var(--color-muted); font-size: var(--text-sm); line-height: 1.8; }
+.samples-card { display: grid; gap: 12px; min-width: 0; padding: 24px; margin-bottom: 24px; border: 2px solid var(--color-divider); border-radius: var(--radius-xl); background: var(--color-surface); box-shadow: var(--edge); }
+.samples-card h2 { margin: 0; font-size: 20px; overflow-wrap: anywhere; }
+.samples-card-head { display: grid; gap: 4px; }
+.samples-meta { margin: 0; color: var(--color-muted); font-size: var(--text-sm); }
+.samples-tag { display: inline-flex; align-items: center; min-height: 22px; padding: 0 10px; border-radius: var(--radius-pill); background: color-mix(in srgb, var(--color-text) 6%, var(--color-surface)); color: var(--color-text-2); font-weight: 700; }
+.samples-card .field { display: grid; gap: 6px; min-width: 0; }
+.samples-card .field > label { font-weight: 700; }
+.samples-card .input { width: 100%; }
+.samples-card textarea { min-height: 260px; resize: vertical; }
+.samples-check { display: flex; gap: 8px; align-items: center; }
+.samples-errors { color: var(--color-danger); line-height: 1.7; }
+.samples-actions { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; }
+.samples-confirm { border-color: var(--color-danger); }
+.samples-empty { color: var(--color-muted); }

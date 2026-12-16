@@ -1,0 +1,21 @@
+{% load sitetext %}
+{% if form.errors %}<div class="samples-errors" id="{{ errors_id }}" role="alert" tabindex="-1" data-form-errors>{{ form.non_field_errors }}{{ form.title.errors }}{{ form.focus.errors }}{{ form.content.errors }}</div>{% endif %}
+<div class="field">
+  <label for="{{ form.title.id_for_label }}">{% t "sample.field_title" %}</label>
+  {{ form.title }}
+  <p class="field-hint" id="{{ form.title.id_for_label }}-help">{% t "sample.field_title_help" %}</p>
+</div>
+<div class="field">
+  <label for="{{ form.focus.id_for_label }}">{% t "sample.field_focus" %}</label>
+  {{ form.focus }}
+  <p class="field-hint" id="{{ form.focus.id_for_label }}-help">{% t "sample.field_focus_help" %}</p>
+</div>
+<div class="field">
+  <label for="{{ form.content.id_for_label }}">{% t "sample.field_content" %}</label>
+  {{ form.content }}
+  <p class="field-hint" id="{{ form.content.id_for_label }}-help">{% t "sample.field_content_help" %}</p>
+</div>
+<div class="field">
+  <label class="samples-check" for="{{ form.is_active.id_for_label }}"><input type="checkbox" name="is_active" id="{{ form.is_active.id_for_label }}"{% if form.is_active.value %} checked{% endif %} aria-describedby="{{ form.is_active.id_for_label }}-help"> {% t "sample.field_active" %}</label>
+  <p class="field-hint" id="{{ form.is_active.id_for_label }}-help">{% t "sample.field_active_help" %}</p>
+</div>

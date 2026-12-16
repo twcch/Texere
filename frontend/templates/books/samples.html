@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% load sitetext %}
+{% block title %}{% t "sample.title" %} — {{ book.title }} — {{ site_config.site_name }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static_v 'css/workspace.css' %}"><link rel="stylesheet" href="{% static_v 'css/studio-platform.css' %}"><link rel="stylesheet" href="{% static_v 'css/samples.css' %}">{% endblock %}
+{% block content %}
+{# 與工作台同一個頂列與頁籤列，「參考範文」為目前頁籤。 #}
+{% include "books/partials/studio_chrome.html" with active_tab="samples" autosave=True %}
+<main class="page-width page-pad samples-page" data-save-error="{% t 'ui.studio_save_failed' %}">
+  <header class="page-heading">
+    <div><p class="kicker">{{ book.title }}</p><h1>{% t "sample.title" %}</h1><p class="page-lede">{% t "sample.lede" %}</p></div>
+  </header>
+  {# 額度摘要隨自動儲存更新；儲存結果已由頂列的狀態播報，這裡不設 live region，以免每次存檔重複朗讀。 #}
+  <p class="samples-budget" data-samples-budget>{{ budget }}</p>
+  {% if confirm %}
+  <section class="samples-card samples-confirm" id="sample-confirm" aria-labelledby="sample-confirm-title" tabindex="-1">
+    <h2 id="sample-confirm-title">{% t "sample.delete_confirm_title" %}</h2>
+    <p class="samples-meta">{{ confirm.label }} · {{ confirm.chars_text }}</p>
+    <p>{% t "sample.delete_confirm_help" %}</p>
+    <form method="post" action="{% url 'books:sample_delete' book.pk confirm.sample.pk %}" class="samples-actions" data-form-assist data-submit-lock>
+      {% csrf_token %}
+      <button class="btn btn-primary" type="submit">{% t "sample.delete_confirm" %}</button>
+      <a class="btn btn-secondary" href="{% url 'books:book_samples' book.pk %}#sample-{{ confirm.sample.pk }}">{% t "sample.delete_cancel" %}</a>
+    </form>
+  </section>
+  {% endif %}
+  <section class="samples-card" aria-labelledby="sample-add-title">
+    <h2 id="sample-add-title">{% t "sample.add_title" %}</h2>
+    <form method="post" action="{% url 'books:sample_add' book.pk %}" data-form-assist data-unsaved-guard>
+      {% csrf_token %}
+      {% include "books/partials/sample_fields.html" with form=add_form errors_id=add_errors_id %}
+      <div class="samples-actions"><button class="btn btn-primary" type="submit">{% t "sample.add" %}</button></div>
+    </form>
+  </section>
+  <section class="samples-list" aria-label="{% t 'sample.title' %}">
+    {% for row in rows %}
+    <article class="samples-card" id="sample-{{ row.sample.pk }}">
+      <header class="samples-card-head">
+        <h2 data-sample-label>{{ row.label }}</h2>
+        <p class="samples-meta"><span data-sample-chars>{{ row.chars_text }}</span><span data-sample-inactive{% if row.sample.is_active %} hidden{% endif %}> · <span class="samples-tag">{% t "sample.inactive_tag" %}</span></span> · <span data-sample-updated>{{ row.updated }}</span></p>
+      </header>
+      {# 已存在的範文由 samples.js 自動儲存並自行提醒未存修改；儲存鈕只留給沒有 JavaScript 的情況。 #}
+      <form method="post" action="{% url 'books:sample_save' book.pk row.sample.pk %}" data-form-assist
+            data-sample-autosave="{% url 'api:sample' book.pk row.sample.pk %}">
+        {% csrf_token %}
+        <p class="samples-errors" data-sample-error role="alert" hidden></p>
+        {% include "books/partials/sample_fields.html" with form=row.form errors_id=row.errors_id %}
+        <div class="samples-actions">
+          <button class="btn btn-primary" type="submit" data-sample-save>{% t "sample.save" %}</button>
+          <a class="btn btn-ghost" href="{% url 'books:book_samples' book.pk %}?delete={{ row.sample.pk }}#sample-confirm">{% t "sample.delete" %}</a>
+        </div>
+      </form>
+    </article>
+    {% empty %}<p class="samples-card samples-empty">{% t "sample.empty" %}</p>{% endfor %}
+  </section>
+  <p><a class="btn btn-secondary" href="{% url 'books:studio' book.pk %}">{% t "sample.back" %}</a></p>
+</main>
+{% endblock %}
+{% block scripts %}
+<script src="{% static_v 'js/autosave.js' %}" nonce="{{ csp_nonce }}"></script>
+<script src="{% static_v 'js/samples.js' %}" nonce="{{ csp_nonce }}"></script>
+{% endblock %}
