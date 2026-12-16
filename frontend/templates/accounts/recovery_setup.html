@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% load sitetext %}
+{% block title %}{% t "recovery.title" %} — {{ site_config.site_name }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static_v 'css/account.css' %}">{% endblock %}
+{% block content %}
+<main class="account-ui account-page">
+  <header class="account-intro"><h1>{% t "recovery.title" %}</h1><p class="account-lede">{% t "recovery.setup_help" %}</p></header>
+  <section class="account-surface account-section">
+    {% if codes %}
+    <h2>{% t "recovery.save_codes" %}</h2>
+    <p role="status">{% t "recovery.once" %}</p>
+    <ul class="recovery-codes">{% for code in codes %}<li><code>{{ code }}</code></li>{% endfor %}</ul>
+    {% else %}<p>{% t "recovery.remaining" n=remaining %}</p>{% endif %}
+    <p>{% t "recovery.rotate_warning" %}</p>
+    <form method="post" novalidate>{% csrf_token %}
+      {% include "accounts/form_errors.html" with form=form %}
+      <div class="account-form-fields">{% include "accounts/field.html" with field=form.password %}</div>
+      <div class="account-form-actions"><button class="btn btn-primary" type="submit">{% t "recovery.generate" %}</button></div>
+    </form>
+  </section>
+  <p><a href="{% url 'accounts:account' %}">{% t "recovery.back_account" %}</a></p>
+</main>
+{% endblock %}
+{% block scripts %}<script src="{% static_v 'js/account.js' %}" defer></script>{% endblock %}

@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% load sitetext %}
+{% block title %}{% t "support.title" %} — {{ site_config.site_name }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static_v 'css/account.css' %}">{% endblock %}
+{% block content %}
+<main class="account-ui account-page">
+  <header class="account-intro"><h1>{% t "support.title" %}</h1><p class="account-lede">{% t "support.help" %}</p></header>
+  {% if receipt %}
+  <section class="account-surface account-section" role="status">
+    <h2>{% t "support.received" %}</h2><p>{% t "support.receipt" %} <strong class="tnum">{{ receipt }}</strong></p>
+    <p>{% t "support.next" %}</p><p>{% t "support.safety" %}</p>
+  </section>
+  <p><a href="?new=1">{% t "support.another" %}</a></p>
+  {% else %}
+  <p class="account-hint" id="support-safety">{% t "support.safety" %}</p>
+  <form method="post" class="account-surface account-section" data-form-assist data-unsaved-guard data-submit-lock aria-describedby="support-safety">
+    {% csrf_token %}{% include "accounts/form_errors.html" with form=form %}
+    <div class="account-form-fields">{% for field in form %}{% if field.is_hidden %}{{ field }}{% else %}{% include "accounts/field.html" with field=field %}{% endif %}{% endfor %}</div>
+    <div class="account-form-actions"><button class="btn btn-primary" type="submit">{% t "support.submit" %}</button></div>
+  </form>
+  {% endif %}
+  <p><a href="{% url 'accounts:recovery' %}">{% t "support.back" %}</a></p>
+  {% if site_config.support_url %}<p><a href="{{ site_config.support_url }}">{% t "footer.support" %}</a></p>{% endif %}
+</main>
+{% endblock %}
