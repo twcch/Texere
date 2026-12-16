@@ -1,0 +1,6 @@
+{% if ad %}<aside class="ad-slot ad-slot--{{ ad.slot }}{% if not ad.show_mobile %} ad-slot--desktop-only{% endif %}{% if not ad.show_desktop %} ad-slot--mobile-only{% endif %}" data-ad-slot="{{ ad.slot }}" aria-label="廣告">
+  <span class="ad-slot-label">廣告</span>
+  {% if ad.preview %}<div class="ad-slot-preview"><strong>廣告版位預覽</strong><span>{{ ad.name }}</span><code>{{ ad.slot }}</code></div>{% else %}
+  <ins class="ad-slot-unit" data-ad-unit{% for name, value in ad.attributes %} {{ name }}="{{ value }}"{% endfor %}{% if ad.style %} style="{{ ad.style }}"{% endif %}></ins>
+  {% endif %}
+</aside>{% endif %}

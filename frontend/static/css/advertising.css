@@ -1,0 +1,19 @@
+/* 只渲染後台已啟用的版位；裝置隱藏不會初始化廣告。 */
+.ad-slot { min-width: 0; min-height: 120px; max-width: 100%; margin-block: 28px; padding-block: 16px; border-block: 1px solid var(--color-divider); text-align: center; }
+.ad-slot[hidden], .ad-slot--size-unavailable { display: none !important; }
+.ad-slot-label { display: block; margin-bottom: 12px; color: var(--color-muted); font: 11px/1.5 var(--font-body); letter-spacing: .12em; }
+.ad-slot-unit { display: block; margin-inline: auto; text-decoration: none; }
+.ad-slot--mobile-only { display: none; }
+.ad-slot--desktop-only.ad-slot--mobile-only { display: none; }
+.ad-slot-preview { display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 10px; min-height: 120px; padding: 24px 16px; border: 1px dashed var(--color-divider); border-radius: 8px; background: var(--color-surface-soft); color: var(--color-muted); font: 13px/1.6 var(--font-body); overflow-wrap: anywhere; }
+.ad-slot-preview strong { color: var(--color-text); font-weight: 600; }
+.ad-slot-preview code { font-size: 11px; }
+.reader-platform .toc-sticky > .ad-slot { flex-shrink: 0; margin: 20px 0 0; padding: 16px 0 0; border-bottom: 0; }
+.reader-platform [data-toc].is-closed .ad-slot--reader_sidebar { display: none; }
+.reader-platform .ad-slot--reader_end { margin-top: 40px; }
+@media (max-width: 700px) {
+  .ad-slot { margin-block: 24px; }
+  .ad-slot--desktop-only { display: none; }
+  .ad-slot--mobile-only { display: block; }
+}
+@media (max-width: 1024px) { .ad-slot--reader_sidebar { display: none; } }
