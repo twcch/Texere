@@ -1,0 +1,94 @@
+{% load sitetext %}
+{# 右下角的 AI 對話。只給已登入且後台開著這個功能的人；文案全部走網站文案。 #}
+<button type="button" class="chat-launcher" data-chat-launcher hidden
+        aria-haspopup="dialog" aria-expanded="false" aria-controls="chat-panel"
+        title="{% t 'chat.launcher' %}" aria-label="{% t 'chat.launcher' %}">
+  <svg class="chat-launcher-open" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"></path></svg>
+  <svg class="chat-launcher-close" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"></path></svg>
+</button>
+
+{# 在自己作品的頁面（工作台、自己的閱讀頁）打開時，作品選單預設就停在這一本 #}
+<section class="chat-panel" id="chat-panel" data-chat-panel hidden
+         data-chat-book-hint="{% if book and book.owner_id == user.id %}{{ book.pk }}{% endif %}"
+         role="dialog" aria-modal="false" aria-labelledby="chat-panel-title" tabindex="-1">
+  {# 對話框內的標題列不是全站 banner 地標，用 div 避免與頁首重複 #}
+  <div class="chat-head">
+    <div class="chat-head-main">
+      <span class="chat-head-title" id="chat-panel-title" data-chat-title>{% t "chat.title" %}</span>
+      <span class="chat-head-sub" data-chat-subtitle></span>
+    </div>
+    <div class="chat-head-actions">
+      <button type="button" class="chat-icon" data-chat-history
+              aria-controls="chat-history-drawer" aria-expanded="false"
+              title="{% t 'chat.history' %}" aria-label="{% t 'chat.history' %}">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v5h5"></path><path d="M3.05 13A9 9 0 1 0 6 5.3L3 8"></path><path d="M12 7v5l4 2"></path></svg>
+      </button>
+      <button type="button" class="chat-icon" data-chat-new
+              title="{% t 'chat.new' %}" aria-label="{% t 'chat.new' %}">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
+      </button>
+      <button type="button" class="chat-icon" data-chat-close
+              title="{% t 'chat.close' %}" aria-label="{% t 'chat.close' %}">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"></path></svg>
+      </button>
+    </div>
+  </div>
+
+  {# 歷史對話清單：蓋在訊息上方，選一則就切過去 #}
+  <div class="chat-drawer" id="chat-history-drawer" data-chat-drawer hidden>
+    <div class="chat-drawer-head">
+      <button type="button" class="chat-text-btn" data-chat-drawer-back>
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"></path></svg>
+        {% t "chat.back" %}
+      </button>
+    </div>
+    <ul class="chat-drawer-list" data-chat-drawer-list></ul>
+  </div>
+
+  <div class="chat-log" data-chat-log role="log" aria-live="polite" aria-atomic="false" tabindex="0">
+    <div class="chat-greeting" data-chat-greeting>
+      <div class="chat-greeting-title">{% t "chat.empty_title" %}</div>
+      <p class="chat-greeting-body">{% t "chat.empty_body" %}</p>
+    </div>
+  </div>
+
+  <button type="button" class="chat-jump" data-chat-jump hidden>{% t "ui.chat_newer_messages" %}</button>
+  <div class="chat-status" data-chat-status role="status" aria-live="polite" hidden></div>
+  <div class="chat-note" data-chat-note role="alert" hidden></div>
+  <button type="button" class="chat-retry" data-chat-retry hidden>{% t "ui.chat_retry" %}</button>
+
+  <form class="chat-composer" data-chat-form>
+    {% csrf_token %}
+    {# 選一本自己的作品：選了之後，那本書當下的設定會隨每一次送出附給 AI #}
+    <div class="chat-tools">
+      <label class="chat-picker">
+        <span class="sr-only">{% t "chat.book_label" %}</span>
+        <select data-chat-book aria-label="{% t 'chat.book_label' %}"></select>
+      </label>
+    </div>
+    <p class="chat-book-note" data-chat-book-note></p>
+    <div class="chat-tools">
+      <label class="chat-picker">
+        <span class="sr-only">{% t "chat.model_label" %}</span>
+        <select data-chat-model aria-label="{% t 'chat.model_label' %}"></select>
+      </label>
+      <span class="chat-rate tnum" data-chat-rate></span>
+    </div>
+    <div class="chat-input-row">
+      <textarea data-chat-input rows="1" maxlength="4000"
+                placeholder="{% t 'chat.placeholder' %}"
+                aria-label="{% t 'chat.placeholder' %}"></textarea>
+      <button type="submit" class="chat-send" data-chat-send
+              title="{% t 'chat.send' %}" aria-label="{% t 'chat.send' %}">
+        <svg class="chat-send-go" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m22 2-7 20-4-9-9-4 20-7z"></path></svg>
+        <svg class="chat-send-stop" width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1.5"></rect></svg>
+      </button>
+    </div>
+    <p class="chat-keyboard-hint" data-chat-keyboard-hint
+       data-ready="{% t 'ui.chat_keyboard_hint' %}"
+       data-streaming="{% t 'ui.chat_streaming_hint' %}">{% t "ui.chat_keyboard_hint" %}</p>
+  </form>
+</section>
+
+{{ chat_texts|json_script:"chat-texts" }}
+<script src="{% static_v 'js/chat.js' %}" nonce="{{ csp_nonce }}" defer></script>
