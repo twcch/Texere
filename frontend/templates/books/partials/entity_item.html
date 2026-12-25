@@ -1,0 +1,6 @@
+{% load sitetext %}
+{# 左欄的一筆角色或物件；新增用的 <template> 複製同一份（entity=None），排序屬性由 studio.js 補上。 #}
+<button type="button" class="entity-item" data-{{ kind }}-item="{{ entity.pk }}"{% if can_drag %} draggable="true" title="{% t 'studio.drag_hint' %}"{% endif %}>
+  <span class="entity-item-name" data-{{ kind }}-name>{{ entity.name }}</span>
+  <span class="entity-item-sub" data-{{ kind }}-sub>{{ entity.summary }}</span>
+</button>

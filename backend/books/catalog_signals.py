@@ -14,7 +14,10 @@ CATALOG_MODELS = (
 )
 
 
-def _bump(using, **kwargs):
+def _bump(sender, using, update_fields=None, **kwargs):
+    # 首頁快照只看作者是否啟用。登入會寫 last_login，若也算目錄異動，有人登入時快取就等於沒有。
+    if update_fields is not None and sender._meta.label == settings.AUTH_USER_MODEL and "is_active" not in update_fields:
+        return
     bump_catalog_version(using=using)
 
 

@@ -56,6 +56,21 @@ class LibraryDiscoveryTests(TestCase):
         self.assertEqual(re.findall(r'class="btn (btn-[a-z]+)"', block),
                          ["btn-primary", "btn-secondary", "btn-ghost"])
 
+    def test_read_link_needs_a_published_chapter(self):
+        """閱讀頁只列已發布的章節：生成了還沒發布時不給點進去沒有內容的連結，也不再說「完成首章後」。"""
+        def actions():
+            html = self.client.get(reverse("books:my_books")).content.decode()
+            blocks = re.findall(r'<div class="book-row-actions">(.*?)</div>', html, re.S)
+            block = next(b for b in blocks if reverse("books:studio", args=[self.first.pk]) in b)
+            return f"/books/{self.first.pk}/?from=mine" in block, "book-read-hint" in block
+
+        self.client.force_login(self.author)
+        self.assertEqual(actions(), (False, True))
+        chapter = Chapter.objects.create(book=self.first, status=Chapter.Status.DONE, content="已完成正文")
+        self.assertEqual(actions(), (False, False))
+        publish_chapters(chapter)
+        self.assertEqual(actions(), (True, False))
+
     def test_full_library_ignores_invalid_state_and_offers_keyboard_reordering(self):
         self.client.force_login(self.author)
         response = self.client.get(reverse("books:my_books"), {"state": "unknown"})

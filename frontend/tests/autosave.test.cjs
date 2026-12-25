@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createCoordinator } = require('../static/js/autosave.js');
+const { createCoordinator, inOrder } = require('../static/js/autosave.js');
 
 function deferred() {
   let resolve, reject;
@@ -31,6 +31,21 @@ test('debounce retains the latest edit per field and cancellation discards delet
   clock.run();
   assert.equal(await saves.flush(), true);
   assert.deepEqual(calls, [['PATCH', '/book/', { title: 'new' }]]);
+});
+
+test('writes to one address go out in order even after a failure, while other addresses do not wait', async () => {
+  const slow = deferred(), sent = [];
+  const write = inOrder((method, url, data) => {
+    sent.push([url, data]);
+    return data === 1 ? slow.promise : Promise.resolve('ok ' + data);
+  });
+  const first = write('PATCH', '/a/', 1), second = write('PATCH', '/a/', 2), other = write('PATCH', '/b/', 3);
+  assert.equal(await other, 'ok 3');
+  assert.deepEqual(sent, [['/a/', 1], ['/b/', 3]], 'the later value waits for the earlier write to the same address');
+  slow.reject(new Error('offline'));
+  await assert.rejects(first, /offline/);
+  assert.equal(await second, 'ok 2');
+  assert.deepEqual(sent.at(-1), ['/a/', 2]);
 });
 
 test('flush waits for prior requests before submitting the latest edit and external queued writes', async () => {

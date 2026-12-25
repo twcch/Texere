@@ -5,21 +5,32 @@
     {"error": {"code": "insufficient_credits", "message": "…", …}}
 """
 import json
+import re
 
 from django.http import JsonResponse
+
+# JSON 裡的空字元（NUL）只有這一種寫法；前面有奇數個反斜線時是「寫成文字的 u0000」，要保留。
+_NUL_ESCAPE = re.compile(r"(?<!\\)((?:\\\\)*)\\u0000")
 
 
 def json_body(request) -> dict:
     """讀取 JSON 請求本文；不是合法的 JSON 物件時當成空的。
 
     本文大小由 DATA_UPLOAD_MAX_MEMORY_SIZE 擋（超過回 400）；巢狀太深或整數超過
-    Python 位數限制時一樣當成不合法，不讓解析器的錯誤變成 500。
+    Python 位數限制時一樣當成不合法，不讓解析器的錯誤變成 500。空字元直接去掉：
+    PostgreSQL 的文字與 JSON 欄位都不接受它，留著會在寫入時變成 500。
     """
     try:
-        data = json.loads(request.body.decode("utf-8"))
+        text = request.body.decode("utf-8")
+        data = json.loads(_NUL_ESCAPE.sub(r"\1", text) if r"\u0000" in text else text)
     except (ValueError, RecursionError):
         return {}
     return data if isinstance(data, dict) else {}
+
+
+def clean_text(params, key: str) -> str:
+    """讀取網址參數或未經 Form 驗證的表單文字；空字元去掉的理由同 json_body。"""
+    return params.get(key, "").replace("\x00", "")
 
 
 def clean_id(raw) -> int | None:

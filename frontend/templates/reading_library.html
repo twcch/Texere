@@ -3,7 +3,6 @@
 {% block title %}{% t "reader_library.title" %} — {{ site_config.site_name }}{% endblock %}
 {% block head %}
 <link rel="stylesheet" href="{% static_v 'css/reader-library.css' %}">
-<link rel="stylesheet" href="{% static_v 'css/discovery.css' %}">
 {% endblock %}
 {% block content %}
 <main class="page-width page-pad reader-library-page">
@@ -32,8 +31,7 @@
     {% for card in reading_cards %}{% with book=card.book %}
     <article class="reader-library-card card">
       <a class="reader-library-cover" href="{{ card.read_url }}{% if card.has_progress %}&amp;{% else %}?{% endif %}return_to={{ request.get_full_path|urlencode }}" aria-label="{{ book.title }}">
-        {% include "partials/book_cover.html" %}
-        <span class="catalog-cover-badge{% if book.is_finished %} is-finished{% endif %}">{% if book.is_finished %}{% t "book.finished" %}{% else %}{% t "book.serial" %}{% endif %}</span>
+        {% include "partials/book_cover.html" with cover_sizes="(max-width: 560px) 92px, 120px" %}
       </a>
       <div class="reader-library-copy">
         <h3><a href="{% url 'books:reader' book.pk %}?return_to={{ request.get_full_path|urlencode }}" title="{{ book.title }}">{{ book.title }}</a></h3>

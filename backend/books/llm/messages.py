@@ -11,12 +11,13 @@ from core.prompts import (
 )
 
 from ..age_access import genre_is_restricted
-from ..models import compose_prompt
 from ..samples import SAMPLE_REMINDER, style_sample_context
 from .context import book_context
 
 
-def generation_messages(book, chapter, target_chars: int, extra_prompt: str = "") -> list[dict]:
+def generation_messages(
+    book, chapter, target_chars: int, extra_prompt: str = "", *, character_blocks=None,
+) -> list[dict]:
     """章節生成要送出的 messages。
 
     user 訊息的順序是刻意的：作者貼的文風範例（長篇參考資料）擺在最前面並標出界線，
@@ -30,7 +31,7 @@ def generation_messages(book, chapter, target_chars: int, extra_prompt: str = ""
     system = system_prompt(CHAPTER_GENERATE_ADULT if adult else CHAPTER_GENERATE)
     samples = style_sample_context(book)
     user_parts = [samples] if samples else []
-    user_parts.append(book_context(book, chapter))
+    user_parts.append(book_context(book, chapter, character_blocks))
     user_parts.append(f"現在請撰寫{chapter.prompt_no}〈{chapter.title}〉。")
     chapter_prompt = chapter.prompt_text()
     if chapter_prompt:
@@ -52,7 +53,9 @@ def generation_messages(book, chapter, target_chars: int, extra_prompt: str = ""
     ]
 
 
-def expansion_messages(book, chapter, target_chars: int, extra_prompt: str = "") -> list[dict]:
+def expansion_messages(
+    book, chapter, target_chars: int, extra_prompt: str = "", *, character_blocks=None,
+) -> list[dict]:
     """把現有整章擴寫加長：劇情與脈絡原封不動，只補細節。輸出完整全文，不是續寫。
 
     補進去的描寫也要像作者要的那種文字，所以文風範例同樣擺在最前面，篇幅要求之前再提醒一次。
@@ -60,7 +63,7 @@ def expansion_messages(book, chapter, target_chars: int, extra_prompt: str = "")
     system = system_prompt(CHAPTER_EXPAND)
     samples = style_sample_context(book)
     user_parts = [samples] if samples else []
-    user_parts.append(book_context(book, chapter))
+    user_parts.append(book_context(book, chapter, character_blocks))
     user_parts.append(
         f"以下是{chapter.prompt_no}〈{chapter.title}〉目前的完整內文，請整章擴寫加長：\n\n"
         + chapter.content.strip()
@@ -78,15 +81,6 @@ def expansion_messages(book, chapter, target_chars: int, extra_prompt: str = "")
     ]
 
 
-def _character_initial_prompt(character) -> str:
-    """角色的初始設定，不含會隨章節演進的 ``ai_notes``。"""
-    head = f"【{character.get_role_display()}】{character.name.strip()}"
-    if character.summary.strip():
-        head += f"——{character.summary.strip()}"
-    body = compose_prompt(character.prompt_details.all(), character.profile)
-    return f"{head}\n{body}" if body else head
-
-
 def character_ai_note_messages(book, chapter, characters) -> list[dict]:
     """組出章節完成後的角色進程檢查訊息。
 
@@ -102,7 +96,7 @@ def character_ai_note_messages(book, chapter, characters) -> list[dict]:
                 [
                     f"character_id: {character.pk}",
                     "初始角色設定：",
-                    _character_initial_prompt(character),
+                    character.as_prompt(ai_notes=""),
                     "現有 AI 註記（只能增補，不得重寫）：",
                     existing or "（目前空白）",
                 ]

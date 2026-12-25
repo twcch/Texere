@@ -178,6 +178,8 @@ class SeoMetadataTests(TestCase):
         publish_chapters(Chapter.objects.create(book=cls.age_book, status=Chapter.Status.DONE, content="AGE-BODY-SECRET"))
         cls.empty_book = Book.objects.create(owner=cls.author, title="只有草稿的作品", is_public=True)
         Chapter.objects.create(book=cls.empty_book, content="DRAFT-BODY-SECRET")
+        # 前一個測試類別可能留下已回滾的設定快取；清掉才會重新建立這裡的那一筆。
+        cache.clear()
         config = SiteConfiguration.get()
         config.chat_enabled = False
         config.save(update_fields=["chat_enabled"])

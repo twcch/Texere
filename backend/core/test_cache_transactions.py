@@ -1,4 +1,5 @@
 """共用設定快取在真實交易提交後再次失效；回滾不執行提交回呼。"""
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from copy import deepcopy
 
@@ -8,6 +9,7 @@ from django.db import connection, connections, transaction
 from django.db.backends.postgresql.base import DatabaseWrapper
 from django.test import RequestFactory, TransactionTestCase, override_settings
 
+from . import models as core_models
 from .models import (
     SITE_CONFIG_CACHE_KEY,
     SITE_TEXT_CACHE_KEY,
@@ -62,6 +64,46 @@ class SharedCacheCommitTests(TransactionTestCase):
             # 模擬另一請求在提交前讀到舊資料，並重新填入共享快取。
             cache.set(SITE_CONFIG_CACHE_KEY, old)
         self.assertTrue(SiteConfiguration.get().maintenance_mode)
+
+    def test_unchanged_catalog_is_decoded_once_and_shared(self):
+        """每一段文案都會讀一次整份目錄；內容沒變時不能重新解開或重新查詢。"""
+        for row, _, read in self.catalogs():
+            with self.subTest(model=type(row).__name__):
+                first = read()
+                with self.assertNumQueries(0):
+                    self.assertIs(read(), first)
+                row.text = "新文字"
+                row.save(update_fields=["text"])
+                self.assertEqual(read()[row.key], "新文字")
+                cache.clear()
+                self.assertIsNot(read(), first)
+
+    def test_reader_on_another_connection_drops_old_text_after_commit(self):
+        """提交前另一個請求只看得到舊文字；提交後不能繼續沿用它留下的那一份。"""
+        def read_elsewhere(read):
+            try:
+                return read()
+            finally:
+                connection.close()
+
+        for row, _, read in self.catalogs():
+            with self.subTest(model=type(row).__name__), ThreadPoolExecutor(1) as other:
+                with transaction.atomic():
+                    row.text = "新文字"
+                    row.save(update_fields=["text"])
+                    self.assertEqual(other.submit(read_elsewhere, read).result()[row.key], "舊文字")
+                self.assertEqual(read()[row.key], "新文字")
+
+    def test_change_committed_while_loading_is_not_missed(self):
+        """讀到一半時別人剛好提交：手上的舊資料只供這一次使用，下一次要重新載入。"""
+        def load_then_lose_race():
+            cache.delete(SITE_TEXT_CACHE_KEY)   # 另一個請求提交後的失效，落在查詢與存放之間
+            return {"race": "舊文字"}
+
+        stale = core_models._text_snapshot(SITE_TEXT_CACHE_KEY, load_then_lose_race)
+        self.assertEqual(stale, {"race": "舊文字"})
+        fresh = core_models._text_snapshot(SITE_TEXT_CACHE_KEY, lambda: {"race": "新文字"})
+        self.assertEqual(fresh, {"race": "新文字"})
 
     def test_catalog_save_commit_discards_old_values_refilled_before_commit(self):
         for row, key, read in self.catalogs():

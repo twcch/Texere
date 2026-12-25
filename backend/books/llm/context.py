@@ -53,49 +53,55 @@ def notes_before_chapter(ai_notes: str, chapter_orders: dict, current_order: int
 
 def _chapter_orders(book) -> dict:
     """本書各章的 ``prompt_no`` → ``order``，供 AI 註記條目對章。"""
-    return {c.prompt_no: c.order for c in book.chapters.only("pk", "order")}
+    return {c.prompt_no: c.order for c in book.chapters.only("book", "order")}
 
 
-def _generation_character_blocks(book, chapter) -> list[tuple]:
+def generation_character_blocks(book, chapter, characters=None) -> list[tuple]:
     """（角色, 送進章節生成提示的那段設定）；順序與長度上限都和提示本身一致。
 
     設定裡的 AI 註記只帶本章以前的條目，長度也照過濾後實際送出的內容計算。
+    ``characters`` 可傳入已預載細項與出場章節的全部角色（工作台本來就要列出來），不必再查一次。
     """
-    orders = None
-    pairs, used = [], 0
-    for role in ("lead", "main"):
-        query = book.characters.filter(role=role).prefetch_related(
+    if characters is None:
+        characters = book.characters.prefetch_related(
             Prefetch("chapters", queryset=Chapter.objects.only("pk")), "prompt_details",
         )
-        for character in query:
-            if not character.appears_in(chapter):
-                continue
-            notes = character.ai_notes
-            if notes.strip():
-                if orders is None:
-                    orders = _chapter_orders(book)
-                notes = notes_before_chapter(notes, orders, chapter.order)
-            block = character.as_prompt(ai_notes=notes)
-            if used + len(block) > CHARACTER_CONTEXT_LIMIT:
-                break
-            pairs.append((character, block))
-            used += len(block)
+    orders = None
+    pairs, used = [], 0
+    # 主角在前；sorted 是穩定排序，其他角色維持作者排的順序。
+    for character in sorted(characters, key=lambda item: not item.is_lead):
+        if not character.appears_in(chapter):
+            continue
+        notes = character.ai_notes
+        if notes.strip():
+            if orders is None:
+                orders = _chapter_orders(book)
+            notes = notes_before_chapter(notes, orders, chapter.order)
+        block = character.as_prompt(ai_notes=notes)
+        if used + len(block) > CHARACTER_CONTEXT_LIMIT:
+            if character.is_lead:
+                continue   # 主角放不下時，其他角色仍各自照上限收
+            break
+        pairs.append((character, block))
+        used += len(block)
     return pairs
 
 
-def chapter_characters(book, chapter) -> list:
+def chapter_characters(book, chapter, characters=None) -> list:
     """回傳本章生成提示實際帶入的角色，順序與長度上限都和提示本身一致。
 
     主角在前、其他主要角色在後；未被這一章選中的角色不帶。角色設定總長度
     超過 ``CHARACTER_CONTEXT_LIMIT`` 時，回傳值也會和 ``_character_section`` 一樣
     停在實際能放進提示的範圍，讓生成後的 AI 註記只處理模型真正看過的角色。
     """
-    return [character for character, _ in _generation_character_blocks(book, chapter)]
+    return [character for character, _ in generation_character_blocks(book, chapter, characters)]
 
 
-def _character_section(book, chapter) -> str:
+def _character_section(book, chapter, pairs=None) -> str:
     """作品的角色設定：主角排在前面，接著這一章有出場的其他主要角色。"""
-    blocks = [block for _, block in _generation_character_blocks(book, chapter)]
+    if pairs is None:
+        pairs = generation_character_blocks(book, chapter)
+    blocks = [block for _, block in pairs]
     if not blocks:
         return ""
     return CHARACTER_HEADING + "：\n" + "\n\n".join(blocks)
@@ -119,21 +125,17 @@ def _prop_section(book, chapter) -> str:
     return PROP_HEADING + "：\n" + "\n\n".join(blocks)
 
 
-def book_context(book, chapter) -> str:
+def book_context(book, chapter, character_blocks=None) -> str:
     """章節生成的脈絡：全局設定、**本章有出場的**角色與物件、已完成章節。
 
     AI 補完走的是另一套（book_basics_context 等），那裡要看得到全部角色與各章劇情，
     這裡則刻意只帶這一章該登場的人與該出現的東西。
     """
-    lines = [f"書名：《{book.title}》"]
-    if book.genre:
-        lines.append(f"分類：{book.genre.name}")
-    if book.blurb.strip():
-        lines.append(f"簡介：{book.blurb.strip()}")
+    lines = [book_identity_context(book)]
     global_prompt = book.prompt_text()
     if global_prompt:
         lines.append(f"本書全局設定（貫穿全書，務必遵守）：\n{global_prompt}")
-    roster = _character_section(book, chapter)   # 角色設定緊接在全局提示之後
+    roster = _character_section(book, chapter, character_blocks)   # 角色設定緊接在全局提示之後
     if roster:
         lines.append(roster)
     props = _prop_section(book, chapter)         # 物件設定再接在角色之後
@@ -141,7 +143,7 @@ def book_context(book, chapter) -> str:
         lines.append(props)
     previous = list(
         book.chapters.filter(order__lt=chapter.order, status="done")
-        .only("pk", "order", "title")
+        .only("book", "order", "title")
         .order_by("order")
     )
     if previous:
@@ -203,14 +205,8 @@ def book_basics_context(book) -> str:
 def characters_context(book, exclude=None, target="這一筆") -> str:
     """書裡的角色設定。exclude 是正在補完的那個角色，不拿自己當自己的參考。"""
     exclude_pk = getattr(exclude, "pk", None)
-    entries = []
-    for role in ("lead", "main"):
-        query = book.characters.filter(role=role).prefetch_related("prompt_details")
-        for character in query:
-            if character.pk == exclude_pk:
-                continue
-            entries.append(character.as_prompt())
-    blocks = _reference_blocks(entries)
+    characters = sorted(book.characters.prefetch_related("prompt_details"), key=lambda item: not item.is_lead)
+    blocks = _reference_blocks(item.as_prompt() for item in characters if item.pk != exclude_pk)
     if not blocks:
         return ""
     return (
@@ -256,7 +252,7 @@ def chapters_context(book, exclude=None, target="這一筆") -> str:
     """
     exclude_pk = getattr(exclude, "pk", None)
     chapters = list(
-        book.chapters.defer("content").order_by("order").prefetch_related("prompt_details")
+        book.chapters.defer("content", "published_content").order_by("order").prefetch_related("prompt_details")
     )
     if not chapters:
         return ""
@@ -377,7 +373,7 @@ def book_chat_context(book) -> str:
         parts.append(gear)
 
     chapters = list(
-        book.chapters.defer("content").order_by("order").prefetch_related("prompt_details")
+        book.chapters.defer("content", "published_content").order_by("order").prefetch_related("prompt_details")
     )
     if chapters:
         done = sum(1 for c in chapters if c.status == Chapter.Status.DONE)

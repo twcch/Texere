@@ -13,12 +13,12 @@ from django.db.models import Count, Sum
 from django.http import HttpResponseRedirect
 from django.shortcuts import redirect, render
 from django.urls import reverse, reverse_lazy
-from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 
 from audit.services import set_audit_context
 from core.models import SiteConfiguration
+from core.redirects import same_site_url
 from core.texts import site_text
 
 from .emailing import email_enabled, public_base_url, send_security_notice, send_verification_email
@@ -68,12 +68,7 @@ class InkLogoutView(LogoutView):
 
 def _registration_next_url(request):
     """註冊延續登入前的目的地，與 Django 登入採用相同的主機與 HTTPS 限制。"""
-    next_url = (request.POST.get("next") or request.GET.get("next") or "").strip()
-    if url_has_allowed_host_and_scheme(
-        next_url, allowed_hosts={request.get_host()}, require_https=request.is_secure(),
-    ):
-        return next_url
-    return ""
+    return same_site_url(request, (request.POST.get("next") or request.GET.get("next") or "").strip())
 
 
 @require_http_methods(["GET", "POST"])
@@ -166,13 +161,11 @@ def register(request):
 @require_http_methods(["GET", "POST"])
 def complete_birth_date(request):
     """舊帳號只補生日，不要求同時修改 Email 或其他既有資料。"""
-    next_url = request.POST.get("next") or request.GET.get("next") or reverse("books:my_books")
-    if not url_has_allowed_host_and_scheme(
-        next_url, allowed_hosts={request.get_host()}, require_https=request.is_secure(),
-    ) or next_url.split("?", 1)[0] == reverse("accounts:complete_birth_date"):
+    next_url = same_site_url(request, request.POST.get("next") or request.GET.get("next"))
+    if not next_url or next_url.split("?", 1)[0] == reverse("accounts:complete_birth_date"):
         next_url = reverse("books:my_books")
     if request.user.birth_date:
-        return redirect(next_url)
+        return HttpResponseRedirect(next_url)
     form = BirthDateForm(request.POST if request.method == "POST" else None, instance=request.user)
     if request.method == "POST" and form.is_valid():
         # 舊分頁或同時提交只能補一次；不整列寫回 User，以免覆蓋最新餘額。
@@ -185,7 +178,7 @@ def complete_birth_date(request):
                 target_repr=f"會員 #{request.user.pk}", details={"changed_fields": ["birth_date"]},
             )
         messages.success(request, site_text("account.birth_date_saved"))
-        return redirect(next_url)
+        return HttpResponseRedirect(next_url)
     return render(request, "accounts/complete_birth_date.html", {"form": form, "next_url": next_url})
 
 

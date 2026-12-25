@@ -51,8 +51,10 @@ trap cleanup EXIT
 step "部署 ${SHA:0:7}：$SUBJECT"
 
 # 1. 取出程式碼。data/ 是伺服器自己的資料，永遠不從 git 取出。
+# -m：檔案時間記成現在，不沿用提交時間。collectstatic 只複製比上次收集更新的檔案，
+# 早一點提交、或特地部署舊提交時，帶新版本號的網址才不會配到舊的 CSS 與 JavaScript。
 mkdir -p "$RELEASE"
-"${GIT[@]}" archive --format=tar "$SHA" -- . ':(exclude)data' | tar -x -C "$RELEASE"
+"${GIT[@]}" archive --format=tar "$SHA" -- . ':(exclude)data' | tar -xm -C "$RELEASE"
 ln -s "$DATA" "$RELEASE/data"
 REQS="$RELEASE/backend/requirements-deploy.txt"
 [[ -f $REQS ]] || die "這個提交沒有 backend/requirements-deploy.txt，無法部署。"
@@ -106,7 +108,8 @@ step "收集靜態檔"
 manage 022 collectstatic --noinput >/dev/null
 
 # 4. 原子切換 current，重啟後確認新版本能回應；失敗就切回上一版。
-PREVIOUS=$(readlink -f "$ROOT/current" 2>/dev/null || true)
+# -e：第一次部署時 current 還不存在，-f 會照樣回傳它自己的路徑，失敗時就把連結指向自己。
+PREVIOUS=$(readlink -e "$ROOT/current" 2>/dev/null || true)
 ln -sfn "$RELEASE" "$ROOT/current.new"
 mv -T "$ROOT/current.new" "$ROOT/current"
 SWITCHED=1
@@ -117,12 +120,18 @@ rollback_release() {
   if [[ -n $PREVIOUS && -d $PREVIOUS && $PREVIOUS != "$RELEASE" ]]; then
     ln -sfn "$PREVIOUS" "$ROOT/current.new"
     mv -T "$ROOT/current.new" "$ROOT/current"
+    # 靜態檔各版共用一份，這時已經是新版的；不換回來，上一版的頁面會配到新的 CSS 與 JavaScript。
+    # Django 後台的靜態檔在上一版自己的虛擬環境裡，要一起換回。
+    # -p：沿用上一版的檔案時間，下一次部署取出的檔案才一定比較新，不會被 collectstatic 略過。
+    runuser -u "$APP_USER" -- cp -Rp "$PREVIOUS"/.venv/lib/python*/site-packages/django/contrib/admin/static/. \
+      "$PREVIOUS/frontend/static/." "$DATA/staticfiles/" ||
+      printf '!!! 靜態檔沒有換回上一版，請執行 sudo texere-deploy %s。\n' "${PREVIOUS##*-}" >&2
     if ! systemctl restart "$SERVICE"; then
-      die "$reason，已切回 $(basename "$PREVIOUS")，但服務重啟仍失敗，請檢查 systemd 紀錄。"
+      die "${reason}，已切回 $(basename "$PREVIOUS")，但服務重啟仍失敗，請檢查 systemd 紀錄。"
     fi
-    die "$reason，已切回 $(basename "$PREVIOUS")。資料庫已遷移；必要時從 $ROOT/shared/backups/ 還原。"
+    die "${reason}，已切回 $(basename "$PREVIOUS")。資料庫已遷移；必要時從 $ROOT/shared/backups/ 還原。"
   fi
-  die "$reason，而且沒有上一版可以切回。"
+  die "${reason}，而且沒有上一版可以切回。"
 }
 
 step "重啟 $SERVICE"

@@ -352,7 +352,7 @@ class FollowingTransactionTests(TransactionTestCase):
                 barrier.wait(timeout=5)
                 return mark_update_seen(self.request(), self.book.pk).status_code
             finally:
-                close_old_connections()
+                connection.close()
 
         with ThreadPoolExecutor(max_workers=2) as pool:
             statuses = list(pool.map(worker, [1, 2]))
@@ -389,7 +389,7 @@ class FollowingTransactionTests(TransactionTestCase):
                 writer_committed.set()
                 return response.status_code
             finally:
-                close_old_connections()
+                connection.close()
 
         def contender():
             close_old_connections()
@@ -400,7 +400,7 @@ class FollowingTransactionTests(TransactionTestCase):
                     cursor.execute("SET lock_timeout = '50ms'")
                 return mark_update_seen(self.request(), self.book.pk).status_code
             finally:
-                close_old_connections()
+                connection.close()
 
         with patch("books.following._advance_seen", side_effect=hold_writer) as advance:
             with patch("books.following.sleep", side_effect=wait_for_commit) as pause:

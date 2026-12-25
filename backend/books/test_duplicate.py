@@ -327,7 +327,7 @@ class BookDuplicateTests(TestCase):
                                len(before[Character.chapters.through]))
             raise RuntimeError("模擬寫入失敗")
 
-        with patch("books.duplication.Prop.objects.create", side_effect=fail_prop_creation):
+        with patch.object(Prop.objects, "bulk_create", side_effect=fail_prop_creation):
             with self.assertRaisesMessage(RuntimeError, "模擬寫入失敗"):
                 duplicate_book(self.book)
 

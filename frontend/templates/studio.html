@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% load sitetext humanize %}
-{# 創作工作台。六個分頁（全局設定、角色設定、物件設定、收益設定、內文撰寫、瀏覽全文）都在這一頁裡， #}
+{# 創作工作台。五個分頁（全局設定、角色設定、物件設定、內文撰寫、瀏覽全文）都在這一頁裡， #}
 {# 切換只是顯示與隱藏，不重新載入。左欄隨分頁換成章節／角色／物件清單。 #}
 {# 頁面要用的資料與文案一次由 #studio-data 交給 static/js/studio.js，之後全走 API。 #}
 
@@ -33,8 +33,7 @@
   <aside class="workspace-list" data-tab-panel="write" {% if active_tab != 'write' %}hidden{% endif %}
          style="border-right:1px solid var(--color-divider);padding:var(--space-4) var(--space-3)">
     <div class="workspace-book-card">
-      <a href="{% url 'books:my_books' %}" class="workspace-back workspace-book-back">{% t "studio.back" %}</a>
-      <div class="workspace-cover-stage">{% include "partials/book_cover.html" with cover_author=user.author_name %}</div>
+      <div class="workspace-cover-stage">{% include "partials/book_cover.html" with cover_sizes="60px" %}</div>
       <h2 class="workspace-list-title">{% t "studio.my_work" %}</h2>
       <div class="workspace-book-title" data-book-title>{{ book.title }}</div>
       <div class="workspace-book-tags">
@@ -68,10 +67,7 @@
     <h6 style="opacity:0.6;margin-bottom:var(--space-1)">{% t "studio.lead_title" %}</h6>
     <p style="font-size:11.5px;opacity:0.55;margin:0 0 var(--space-2);line-height:1.6">{% t "studio.lead_hint" %}</p>
     <div class="entity-list" data-character-list="lead">
-      {% with c=lead %}{% if lead %}<button type="button" class="entity-item" data-character-item="{{ c.pk }}">
-          <span class="entity-item-name" data-character-name>{{ c.name }}</span>
-          <span class="entity-item-sub" data-character-sub>{{ c.summary }}</span>
-        </button>{% endif %}{% endwith %}
+      {% if lead %}{% include "books/partials/entity_item.html" with kind="character" entity=lead %}{% endif %}
     </div>
     <button type="button" class="btn btn-ghost btn-block" data-character-add="lead"
             {% if lead %}hidden{% endif %}>{% t "studio.add_lead" %}</button>
@@ -79,11 +75,7 @@
     <h6 style="opacity:0.6;margin-bottom:var(--space-1)">{% t "studio.mains_title" %}</h6>
     <p style="font-size:11.5px;opacity:0.55;margin:0 0 var(--space-2);line-height:1.6">{% t "studio.mains_hint" %}</p>
     <div class="entity-list" data-character-list="main">
-      {% for c in mains %}<button type="button" class="entity-item" data-character-item="{{ c.pk }}"
-          draggable="true" title="{% t 'studio.drag_hint' %}">
-          <span class="entity-item-name" data-character-name>{{ c.name }}</span>
-          <span class="entity-item-sub" data-character-sub>{{ c.summary }}</span>
-        </button>{% endfor %}
+      {% for c in mains %}{% include "books/partials/entity_item.html" with kind="character" entity=c can_drag=True %}{% endfor %}
     </div>
     <button type="button" class="btn btn-ghost btn-block" data-character-add="main">{% t "studio.add_main" %}</button>
   </aside>
@@ -93,40 +85,7 @@
        {% if characters %}hidden{% endif %}>{% if characters %}{% t "studio.character_pick" %}{% else %}{% t "studio.character_empty" %}{% endif %}</p>
     <div data-character-forms>
       {% for c in characters %}
-      <div class="entity-form" data-character-form="{{ c.pk }}" data-character-role="{{ c.role }}" hidden style="display:grid;gap:var(--space-4);max-width:720px">
-        <div class="field">
-          <label data-name-label for="character-{{ c.pk }}-name">{% if c.is_lead %}{% t "studio.lead_name" %}{% else %}{% t "studio.main_name" %}{% endif %}</label>
-          <input class="input" data-field="name" id="character-{{ c.pk }}-name" maxlength="60" value="{{ c.name }}"
-                 placeholder="{% t 'studio.character_name_ph' %}"
-                 style="font-family:var(--font-heading);font-size:17px;font-weight:var(--font-heading-weight);padding:7px 10px">
-        </div>
-        <div class="field">
-          <label for="character-{{ c.pk }}-summary">{% t "studio.character_summary" %}</label>
-          <input class="input" data-field="summary" id="character-{{ c.pk }}-summary" maxlength="200" value="{{ c.summary }}"
-                 placeholder="{% t 'studio.character_summary_ph' %}">
-        </div>
-        {% if not c.is_lead %}
-          {% include "partials/chapter_picks.html" with chapters=chapters selected=c.chapter_ids label_key="studio.character_chapters" hint_key="studio.character_chapters_hint" %}
-        {% endif %}
-        {% include "partials/prompt_details.html" with scope="character" rows=c.detail_rows ai_label=character_suggest_label %}
-        <div class="field">
-          <label class="field-label" for="character-{{ c.pk }}-profile">{% t "studio.character_profile" %}</label>
-          <textarea class="input" data-field="profile" id="character-{{ c.pk }}-profile" rows="8"
-                    style="font-size:13.5px;line-height:1.9;min-height:min(24vh, 220px)"
-                    placeholder="{% t 'studio.character_profile_ph' %}">{{ c.profile }}</textarea>
-        </div>
-        <div class="field">
-          <label class="field-label" for="character-{{ c.pk }}-ai_notes">{% t "studio.character_ai_notes" %}</label>
-          <p style="font-size:11.5px;opacity:0.58;line-height:1.65;margin:0 0 var(--space-2)">{% t "studio.character_ai_notes_hint" %}</p>
-          <textarea class="input" data-field="ai_notes" id="character-{{ c.pk }}-ai_notes" rows="6"
-                    style="font-size:13.5px;line-height:1.9;min-height:min(20vh, 180px)"
-                    placeholder="{% t 'studio.character_ai_notes_ph' %}">{{ c.ai_notes }}</textarea>
-          <p class="entity-note" data-character-note role="status" hidden style="margin:var(--space-2) 0 0;line-height:1.7"></p>
-        </div>
-        <div>
-          <button type="button" class="btn btn-danger" style="font-size:12.5px;padding:2px 8px" data-character-delete>{% t "studio.character_delete" %}</button>
-        </div>
-      </div>
+      {% include "books/partials/character_form.html" with selected=c.chapter_ids rows=c.detail_rows %}
       {% endfor %}
     </div>
   </section>
@@ -135,11 +94,7 @@
     <h6 style="opacity:0.6;margin-bottom:var(--space-1)">{% t "studio.props_title" %}</h6>
     <p style="font-size:11.5px;opacity:0.55;margin:0 0 var(--space-2);line-height:1.6">{% t "studio.props_hint" %}</p>
     <div class="entity-list" data-prop-list="prop">
-      {% for o in props %}<button type="button" class="entity-item" data-prop-item="{{ o.pk }}"
-          draggable="true" title="{% t 'studio.drag_hint' %}">
-          <span class="entity-item-name" data-prop-name>{{ o.name }}</span>
-          <span class="entity-item-sub" data-prop-sub>{{ o.summary }}</span>
-        </button>{% endfor %}
+      {% for o in props %}{% include "books/partials/entity_item.html" with kind="prop" entity=o can_drag=True %}{% endfor %}
     </div>
     <button type="button" class="btn btn-ghost btn-block" data-prop-add="prop">{% t "studio.add_prop" %}</button>
   </aside>
@@ -149,31 +104,7 @@
        {% if props %}hidden{% endif %}>{% if props %}{% t "studio.prop_pick" %}{% else %}{% t "studio.prop_empty" %}{% endif %}</p>
     <div data-prop-forms>
       {% for o in props %}
-      <div class="entity-form" data-prop-form="{{ o.pk }}" hidden style="display:grid;gap:var(--space-4);max-width:720px">
-        <div class="field">
-          <label data-name-label for="prop-{{ o.pk }}-name">{% t "studio.prop_name" %}</label>
-          <input class="input" data-field="name" id="prop-{{ o.pk }}-name" maxlength="60" value="{{ o.name }}"
-                 placeholder="{% t 'studio.prop_name_ph' %}"
-                 style="font-family:var(--font-heading);font-size:17px;font-weight:var(--font-heading-weight);padding:7px 10px">
-        </div>
-        <div class="field">
-          <label for="prop-{{ o.pk }}-summary">{% t "studio.prop_summary" %}</label>
-          <input class="input" data-field="summary" id="prop-{{ o.pk }}-summary" maxlength="200" value="{{ o.summary }}"
-                 placeholder="{% t 'studio.prop_summary_ph' %}">
-        </div>
-        {% include "partials/chapter_picks.html" with chapters=chapters selected=o.chapter_ids label_key="studio.prop_chapters" hint_key="studio.prop_chapters_hint" %}
-        {% include "partials/prompt_details.html" with scope="prop" rows=o.detail_rows ai_label=prop_suggest_label %}
-        <div class="field">
-          <label class="field-label" for="prop-{{ o.pk }}-profile">{% t "studio.prop_profile" %}</label>
-          <textarea class="input" data-field="profile" id="prop-{{ o.pk }}-profile" rows="8"
-                    style="font-size:13.5px;line-height:1.9;min-height:min(24vh, 220px)"
-                    placeholder="{% t 'studio.prop_profile_ph' %}">{{ o.profile }}</textarea>
-          <p class="entity-note" data-prop-note role="status" hidden style="margin:var(--space-2) 0 0;line-height:1.7"></p>
-        </div>
-        <div>
-          <button type="button" class="btn btn-danger" style="font-size:12.5px;padding:2px 8px" data-prop-delete>{% t "studio.prop_delete" %}</button>
-        </div>
-      </div>
+      {% include "books/partials/prop_form.html" with selected=o.chapter_ids rows=o.detail_rows %}
       {% endfor %}
     </div>
   </section>
@@ -311,7 +242,7 @@
     <div style="max-width:720px;margin:0 auto">
       <div class="studio-book-toolbar">
         <div class="studio-book-heading">
-          <div class="kicker">{{ book.title }}</div>
+          <div class="kicker" data-book-title>{{ book.title }}</div>
           <div id="book-meta" class="tnum"></div>
         </div>
         <div class="reading-controls" role="group" aria-label="{% t 'ui.reader_controls' %}" hidden data-reading-controls>
@@ -472,22 +403,7 @@
   </div>
 </div>
 
-<div class="dialog-backdrop workspace-dialog" id="book-duplicate-dialog" hidden
-     data-body-text="{% t 'book.duplicate_body' %}"
-     data-busy-text="{% t 'book.duplicate_busy' %}"
-     data-error-text="{% t 'book.duplicate_error' %}"
-     data-save-error-text="{% t 'book.duplicate_save_error' %}"
-     data-generating-text="{% t 'book.duplicate_generating' %}">
-  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="book-duplicate-title" aria-describedby="book-duplicate-body" tabindex="-1">
-    <div class="dialog-title" id="book-duplicate-title">{% t "book.duplicate" %}</div>
-    <div class="dialog-body" id="book-duplicate-body"></div>
-    <p data-duplicate-error role="alert" hidden style="color:var(--color-danger);margin:0"></p>
-    <div class="dialog-actions">
-      <button type="button" class="btn btn-ghost" data-duplicate-cancel>{% t "dialog.cancel" %}</button>
-      <button type="button" class="btn btn-primary" data-duplicate-confirm>{% t "book.duplicate_confirm" %}</button>
-    </div>
-  </div>
-</div>
+{% include "partials/book_duplicate_dialog.html" with dialog_class="workspace-dialog" %}
 
 <div class="dialog-backdrop workspace-dialog" id="character-delete-dialog" hidden>
   <div class="dialog" role="dialog" aria-modal="true" aria-label="{% t 'dialog.character_delete_title' %}">
@@ -640,78 +556,19 @@
 </div>
 
 <template id="character-item-template">
-  <button type="button" class="entity-item" data-character-item="">
-    <span class="entity-item-name" data-character-name></span>
-    <span class="entity-item-sub" data-character-sub></span>
-  </button>
+  {% include "books/partials/entity_item.html" with kind="character" entity=None %}
 </template>
 
 <template id="character-form-template">
-  <div class="entity-form" data-character-form="" hidden style="display:grid;gap:var(--space-4);max-width:720px">
-    <div class="field">
-      <label data-name-label></label>
-      <input class="input" data-field="name" maxlength="60"
-             placeholder="{% t 'studio.character_name_ph' %}"
-             style="font-family:var(--font-heading);font-size:17px;font-weight:var(--font-heading-weight);padding:7px 10px">
-    </div>
-    <div class="field">
-      <label>{% t "studio.character_summary" %}</label>
-      <input class="input" data-field="summary" maxlength="200" placeholder="{% t 'studio.character_summary_ph' %}">
-    </div>
-    {% include "partials/chapter_picks.html" with chapters=chapters selected=None label_key="studio.character_chapters" hint_key="studio.character_chapters_hint" %}
-    {% include "partials/prompt_details.html" with scope="character" rows=None ai_label=character_suggest_label %}
-    <div class="field">
-      <label class="field-label">{% t "studio.character_profile" %}</label>
-      <textarea class="input" data-field="profile" rows="8"
-                style="font-size:13.5px;line-height:1.9;min-height:min(24vh, 220px)"
-                placeholder="{% t 'studio.character_profile_ph' %}"></textarea>
-    </div>
-    <div class="field">
-      <label class="field-label">{% t "studio.character_ai_notes" %}</label>
-      <p style="font-size:11.5px;opacity:0.58;line-height:1.65;margin:0 0 var(--space-2)">{% t "studio.character_ai_notes_hint" %}</p>
-      <textarea class="input" data-field="ai_notes" rows="6"
-                style="font-size:13.5px;line-height:1.9;min-height:min(20vh, 180px)"
-                placeholder="{% t 'studio.character_ai_notes_ph' %}"></textarea>
-      <p class="entity-note" data-character-note role="status" hidden style="margin:var(--space-2) 0 0;line-height:1.7"></p>
-    </div>
-    <div>
-      <button type="button" class="btn btn-danger" style="font-size:12.5px;padding:2px 8px" data-character-delete>{% t "studio.character_delete" %}</button>
-    </div>
-  </div>
+  {% include "books/partials/character_form.html" with c=None selected=None rows=None %}
 </template>
 
 <template id="prop-item-template">
-  <button type="button" class="entity-item" data-prop-item="">
-    <span class="entity-item-name" data-prop-name></span>
-    <span class="entity-item-sub" data-prop-sub></span>
-  </button>
+  {% include "books/partials/entity_item.html" with kind="prop" entity=None %}
 </template>
 
 <template id="prop-form-template">
-  <div class="entity-form" data-prop-form="" hidden style="display:grid;gap:var(--space-4);max-width:720px">
-    <div class="field">
-      <label data-name-label>{% t "studio.prop_name" %}</label>
-      <input class="input" data-field="name" maxlength="60"
-             placeholder="{% t 'studio.prop_name_ph' %}"
-             style="font-family:var(--font-heading);font-size:17px;font-weight:var(--font-heading-weight);padding:7px 10px">
-    </div>
-    <div class="field">
-      <label>{% t "studio.prop_summary" %}</label>
-      <input class="input" data-field="summary" maxlength="200" placeholder="{% t 'studio.prop_summary_ph' %}">
-    </div>
-    {% include "partials/chapter_picks.html" with chapters=chapters selected=None label_key="studio.prop_chapters" hint_key="studio.prop_chapters_hint" %}
-    {% include "partials/prompt_details.html" with scope="prop" rows=None ai_label=prop_suggest_label %}
-    <div class="field">
-      <label class="field-label">{% t "studio.prop_profile" %}</label>
-      <textarea class="input" data-field="profile" rows="8"
-                style="font-size:13.5px;line-height:1.9;min-height:min(24vh, 220px)"
-                placeholder="{% t 'studio.prop_profile_ph' %}"></textarea>
-      <p class="entity-note" data-prop-note role="status" hidden style="margin:var(--space-2) 0 0;line-height:1.7"></p>
-    </div>
-    <div>
-      <button type="button" class="btn btn-danger" style="font-size:12.5px;padding:2px 8px" data-prop-delete>{% t "studio.prop_delete" %}</button>
-    </div>
-  </div>
+  {% include "books/partials/prop_form.html" with o=None selected=None rows=None %}
 </template>
 
 {{ studio_cfg|json_script:"studio-data" }}
@@ -733,5 +590,6 @@
 <script src="{% static_v 'js/task-return.js' %}" nonce="{{ csp_nonce }}"></script>
 <script src="{% static_v 'js/chapter-publication.js' %}" nonce="{{ csp_nonce }}"></script>
 <script src="{% static_v 'js/book-export.js' %}" nonce="{{ csp_nonce }}"></script>
+<script src="{% static_v 'js/book-duplicate.js' %}" nonce="{{ csp_nonce }}"></script>
 <script src="{% static_v 'js/studio.js' %}"></script>
 {% endblock %}

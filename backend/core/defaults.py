@@ -270,17 +270,9 @@ DEFAULT_SITE_TEXTS = {
         "工作台：擬提示完成訊息（{cost} 為費用）",
         "已依全局設定與前章摘要擬出提示（−{cost} credits），可直接編修。",
     ),
-    "studio.suggest_note_free": (
-        "工作台：擬提示完成訊息（本次費用為零）",
-        "已依全局設定與前章摘要擬出提示（本次不扣 credit），可直接編修。",
-    ),
     "studio.expand_note": (
         "工作台：補完提示完成訊息（{cost} 為費用）",
         "已依你寫下的方向補完提示（−{cost} credits），可直接編修。",
-    ),
-    "studio.expand_note_free": (
-        "工作台：補完提示完成訊息（本次費用為零）",
-        "已依你寫下的方向補完提示（本次不扣 credit），可直接編修。",
     ),
     "studio.cost_title": ("工作台：費用區標題", "費用"),
     "studio.cost_length": ("工作台：本章預估篇幅", "本章預估篇幅"),
@@ -324,10 +316,6 @@ DEFAULT_SITE_TEXTS = {
         "工作台：補完角色設定完成訊息（{cost} 為費用）",
         "已依你寫下的方向補完角色設定（−{cost} credits），可直接編修。",
     ),
-    "studio.character_suggest_note_free": (
-        "工作台：補完角色設定完成訊息（本次費用為零）",
-        "已依你寫下的方向補完角色設定（本次不扣 credit），可直接編修。",
-    ),
     "studio.character_profile_ph": (
         "工作台：角色詳細設定提示文字",
         "年齡外貌、性格、來歷、說話方式、人際關係、禁忌…",
@@ -336,10 +324,6 @@ DEFAULT_SITE_TEXTS = {
         "工作台：角色 AI 註記欄位",
         "AI 註記",
     ),
-    "studio.character_ai_notes_hint": (
-        "工作台：角色 AI 註記說明",
-        "每次成功生成章節後，AI 會評估並補記角色在故事中的變化；你也可以隨時編修。AI 補完提示不會更動這裡。",
-    ),
     "studio.character_ai_notes_ph": (
         "工作台：角色 AI 註記提示文字",
         "角色隨劇情發生的狀態、關係、認知或目標變化…",
@@ -347,10 +331,6 @@ DEFAULT_SITE_TEXTS = {
     "studio.character_ai_notes_updating": (
         "工作台：正在更新角色 AI 註記",
         "正在依本章內容更新角色 AI 註記…",
-    ),
-    "studio.character_ai_notes_warning": (
-        "工作台：角色 AI 註記更新失敗",
-        "章節已生成，但角色 AI 註記未能更新；你可以直接手動補記。",
     ),
     "studio.character_delete": ("工作台：刪除角色按鈕", "刪除角色"),
     "studio.character_saving": ("工作台：角色儲存中", "儲存中…"),
@@ -391,19 +371,11 @@ DEFAULT_SITE_TEXTS = {
         "工作台：補完物件設定完成訊息（{cost} 為費用）",
         "已依你寫下的方向補完物件設定（−{cost} credits），可直接編修。",
     ),
-    "studio.prop_suggest_note_free": (
-        "工作台：補完物件設定完成訊息（本次費用為零）",
-        "已依你寫下的方向補完物件設定（本次不扣 credit），可直接編修。",
-    ),
     "studio.global_suggest_btn": ("工作台：AI 補完全局提示按鈕（{cost} 為費用）", "AI 補完提示 −{cost}"),
     "studio.global_suggest_btn_free": ("工作台：AI 補完全局提示按鈕（不顯示固定費用，依實際字數計費）", "AI 補完提示"),
     "studio.global_suggest_note": (
         "工作台：補完全局提示完成訊息（{cost} 為費用）",
         "已依你寫下的方向補完全局提示（−{cost} credits），可直接編修。",
-    ),
-    "studio.global_suggest_note_free": (
-        "工作台：補完全局提示完成訊息（本次費用為零）",
-        "已依你寫下的方向補完全局提示（本次不扣 credit），可直接編修。",
     ),
     "studio.title_label": ("工作台：書名欄位", "書名"),
     "studio.genre_label": ("工作台：分類欄位", "分類"),
@@ -443,7 +415,6 @@ DEFAULT_SITE_TEXTS = {
     "plans.rates_model": ("credit 禮包頁：費率表－模型", "模型"),
     "plans.rates_vendor": ("credit 禮包頁：費率表－供應商", "供應商"),
     "plans.rates_per_k": ("credit 禮包頁：費率表－每千字", "每千字"),
-    "plans.rates_per_ch": ("credit 禮包頁：費率表－每章約（{n} 為字數）", "每章約（{n} 字）"),
     "plans.rates_empty": ("credit 禮包頁：沒有模型費率", "目前沒有可用的模型費率。"),
     "plans.packs_title": ("credit 禮包頁：禮包標題", "credit 禮包"),
     "plans.pack_unit": ("credit 禮包頁：credit 單位", "credits"),
@@ -760,7 +731,6 @@ DEFAULT_SITE_TEXTS = {
     "plans.per_month": ("credit 禮包卡片：一次性售價單位", "一次性"),
     "plans.monthly_line": ("credit 禮包卡片：一次性 credit（{n} 為點數）", "一次獲得 {n} credits"),
     "plans.rate_cell": ("費率表：每千字（{n} 為費率）", "{n} cr"),
-    "plans.rate_est_cell": ("費率表：每章約（{n} 為費用）", "≈ {n} cr"),
     "plans.current_until": (
         "credit 禮包卡片：再次購買時間（{date} 為可購買日）", "已購買 · {date} 後可再次購買",
     ),
@@ -836,7 +806,6 @@ DEFAULT_SITE_TEXTS = {
 
     # ── 前台文案完整性補齊 ──
     "common.credit_unit": ("全站：獨立顯示的點數單位（會員摘要、書櫃用量、工作台餘額）", "credits"),
-    "studio.estimate_value": ("工作台：預估扣點數值（{n} 為預估點數）", "≈ {n} credits"),
     "form.required": ("會員表單：必填錯誤（可用 {field}）", "這個欄位是必須的。"),
     "form.max_length": (
         "會員表單：長度上限錯誤（{limit_value}、{show_value}、{field}）",
@@ -981,7 +950,6 @@ DEFAULT_SITE_TEXTS = {
     'ui.studio_save_failed': ('創作工作台：儲存失敗提示', '部分修改尚未儲存，請重試'),
     'ui.studio_save_retry': ('創作工作台：重試未儲存修改按鈕', '重試儲存'),
     'ui.studio_model': ('創作工作台：目前模型捷徑（{model}）', '模型：{model}'),
-    'ui.studio_generation_hint': ('創作工作台：生成操作說明', '先整理本章提示，再生成或改寫內文。'),
     'ui.studio_cost_details': ('創作工作台：生成費用明細收合標題', '費用明細'),
     'ui.studio_danger': ('創作工作台：作品管理區標題', '副本與刪除'),
     'ui.studio_detail_name': ('創作工作台：提示細項名稱欄位標籤', '設定項目'),
@@ -999,7 +967,6 @@ DEFAULT_SITE_TEXTS = {
     'ui.plans_choose_step': ('禮包與付款：步驟一', '選擇禮包'),
     'ui.plans_pay_step': ('禮包與付款：步驟二', '完成付款'),
     'ui.plans_credit_step': ('禮包與付款：步驟三', '點數入帳'),
-    'ui.plans_rates_note': ('禮包：費率表說明', '先比較模型費率，再選擇適合你的點數禮包。實際扣點依生成字數計算。'),
     'ui.payment_summary': ('付款訂單：明細區標題', '訂單明細'),
     'ui.payment_auto_refresh': ('付款訂單：自動更新提示（{n} 為秒數）', '此頁每 {n} 秒更新付款狀態，也可以按下方按鈕立即更新。'),
     'ui.payment_open_library': ('付款完成：主要操作', '回書櫃繼續創作'),
@@ -1223,7 +1190,6 @@ PROMPT_COMPOSER_SITE_TEXTS = {
     "dialog.ai_fill_draft_empty": ("AI 補完：空白草稿", "可留白，讓 AI 依現有設定構思"),
     "dialog.ai_fill_too_long": ("AI 補完：超過字數上限（{limit}）", "補完要求最多 {limit} 字，請精簡後再送出；輸入內容仍會保留。"),
     "dialog.ai_fill_busy": ("AI 補完：處理中提示", "AI 正在整理設定，請稍候。草稿會保留到補完成功。"),
-    "dialog.ai_fill_cost": ("AI 補完：費用說明", "補完會使用所選模型並消耗 credit，依實際產出計費。"),
     "dialog.ai_fill_reload": ("AI 補完：成功後畫面恢復提示", "補完已完成並儲存，但畫面未能更新。請重新整理讀取結果，無須再次補完。"),
     "dialog.ai_fill_target_global": ("AI 補完：全局對象（{title}）", "全局設定 · {title}"),
     "dialog.ai_fill_target_chapter": ("AI 補完：章節對象（{number}、{title}）", "{number} · {title}"),

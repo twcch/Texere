@@ -5,6 +5,8 @@ from django.urls import reverse
 from core.api import api_error, clean_id
 from core.texts import site_text
 
+from ..utils import clean_prompt_details, replace_prompt_details
+
 
 def _busy() -> JsonResponse:
     """章節正在生成中的統一回應。
@@ -45,6 +47,47 @@ def _clean_order_ids(raw) -> list[int] | None:
     if len(ids) != len(set(ids)):
         return None
     return ids
+
+def _part_json(part, *fields: str) -> dict:
+    """角色或物件在 API 裡的形狀：指定的欄位，加上細項與出場章節。"""
+    return {
+        "id": part.pk,
+        **{field: getattr(part, field) for field in fields},
+        "prompt_details": [{"label": d.label, "value": d.value} for d in part.prompt_details.all()],
+        "chapter_ids": list(part.chapters.values_list("pk", flat=True)),
+    }
+
+def _set_part_fields(data: dict, part, max_profile: int) -> list[str]:
+    """把送來的名字、簡介與補充內容寫進角色或物件，回傳實際更動的欄位名。"""
+    fields = []
+    if "name" in data:
+        name = str(data["name"]).strip()[:60]
+        if name:   # 名字不能清空
+            part.name = name
+            fields.append("name")
+    if "summary" in data:
+        part.summary = str(data["summary"]).strip()[:200]
+        fields.append("summary")
+    if "profile" in data:
+        part.profile = str(data["profile"])[:max_profile]
+        fields.append("profile")
+    return fields
+
+def _save_part_relations(data: dict, part, *, chapters: bool = True) -> list[str]:
+    """細項與出場章節不能走 update_fields，另外存；回傳這次動到的部分。
+
+    只認得同一本書的章節，其餘一律忽略；chapters=False 表示不接受指定（主角每一章都會帶）。
+    """
+    changed = []
+    details = clean_prompt_details(data.get("prompt_details"))
+    if details is not None:
+        replace_prompt_details(part.prompt_details, details)
+        changed.append("prompt_details")
+    wanted = _clean_chapter_ids(data.get("chapter_ids")) if chapters else None
+    if wanted is not None:
+        part.chapters.set(part.book.chapters.filter(pk__in=wanted).values_list("pk", flat=True))
+        changed.append("chapters")
+    return changed
 
 def _update_order(queryset, ids: list[int], *, field: str = "sort_order") -> None:
     """依已驗證的完整清單批次寫入 1..n，保留 QuerySet 的擁有者／作品範圍。

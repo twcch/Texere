@@ -23,7 +23,7 @@ from django.db import DatabaseError
 from django.utils import timezone
 
 from .models import AiCallLog
-from .services import ensure_request_id
+from .services import ensure_request_id, storable_text
 
 logger = logging.getLogger(__name__)
 
@@ -63,7 +63,7 @@ def _clip(text: str, limit: int) -> tuple[str, bool]:
 
     截斷處留一行明說，看紀錄的人才不會把「被切掉」誤判成「模型只吐了這麼多」。
     """
-    text = str(text or "")
+    text = storable_text(text or "")
     if len(text) <= limit:
         return text, False
     return text[:limit] + "\n…〔已達保存上限，內容截斷〕", True
@@ -168,6 +168,10 @@ class AiCallRecorder:
                 fields.append("streaming")
             if fields:
                 self.log.save(update_fields=fields)
+            if payload is not None:
+                # 提示已經落地就從實例拿掉：Django 會當成延遲欄位，結案的 save() 不再把數萬字重寫一次。
+                # 上面若沒寫成功就走不到這裡，結案時仍會整份補存。
+                del self.log.request_messages
 
         self._safe(apply)
 
@@ -233,7 +237,7 @@ class AiCallRecorder:
             if error_type:
                 self.log.error_type = error_type[:80]
             if error_message:
-                self.log.error_message = str(error_message)[:2000]
+                self.log.error_message = storable_text(error_message, 2000)
             code = http_status if http_status is not None else self._http_status
             if code is not None:
                 self.log.http_status = code

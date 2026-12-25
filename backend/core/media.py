@@ -11,6 +11,9 @@ from django.db import DatabaseError, transaction
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 MAX_UPLOAD_BYTES = 3 * 1024 * 1024
+# 不到 100 KB 的圖解開後仍可能有上億像素；解碼前就依檔頭宣告的尺寸擋下，免得一次上傳吃光主機記憶體。
+# 正式主機只有約 1 GB：5,000 萬像素的 WebP 要 0.8–1.3 GB 才解得開，2,600 萬像素（6240×4160）約減半。
+MAX_PIXELS = 26_000_000
 ALLOWED_FORMATS = {"JPEG", "PNG", "WEBP"}
 COVER_SIZE = (600, 900)
 COVER_MIN_SIZE = (300, 450)
@@ -35,23 +38,26 @@ def process_image(uploaded, *, size: tuple, min_size: tuple) -> ContentFile:
     try:
         uploaded.seek(0)
         probe = Image.open(uploaded)
+        if probe.width * probe.height > MAX_PIXELS:
+            raise MediaError("invalid_image")
         probe.verify()
         uploaded.seek(0)
         image = Image.open(uploaded)
         image.load()
-    except (UnidentifiedImageError, OSError, ValueError, SyntaxError) as exc:
+    except (Image.DecompressionBombError, UnidentifiedImageError, OSError, ValueError, SyntaxError) as exc:
         raise MediaError("invalid_image") from exc
     if (image.format or "").upper() not in ALLOWED_FORMATS:
         raise MediaError("invalid_image")
-    image = ImageOps.exif_transpose(image)
+    ImageOps.exif_transpose(image, in_place=True)
     if image.width < min_size[0] or image.height < min_size[1]:
         raise MediaError("too_small")
     if image.mode in ("RGBA", "LA", "P"):
         # 透明區域鋪白底，WebP 輸出一律不透明。
         background = Image.new("RGB", image.size, (255, 255, 255))
-        background.paste(image.convert("RGBA"), mask=image.convert("RGBA").split()[-1])
+        rgba = image.convert("RGBA")
+        background.paste(rgba, mask=rgba.getchannel("A"))
         image = background
-    else:
+    elif image.mode != "RGB":
         image = image.convert("RGB")
     fitted = ImageOps.fit(image, size, Image.Resampling.LANCZOS, centering=(0.5, 0.5))
     buffer = BytesIO()

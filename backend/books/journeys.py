@@ -2,7 +2,7 @@
 from urllib.parse import urlencode
 
 from django.contrib.auth.decorators import login_required
-from django.db.models import Count, F, Q
+from django.db.models import Count, F
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404
 from django.urls import reverse
@@ -20,7 +20,7 @@ TABS = {"write", "settings", "characters", "props", "book"}
 
 def workspace_destination(book, chapters=None):
     visit = WorkspaceVisit.objects.filter(book=book).first()
-    chapters = chapters if chapters is not None else book.chapters.only("pk", "updated_at")
+    chapters = chapters if chapters is not None else book.chapters.only("book", "updated_at")
     by_id = {row.pk: row for row in chapters}
     chapter = by_id.get(visit.chapter_id) if visit else None
     if chapter is None:
@@ -40,7 +40,7 @@ def workspace_visit(request, book_id):
     tab = data.get("tab")
     if chapter_id is None or not isinstance(tab, str) or tab not in TABS:
         return api_error("invalid_visit", "無法保存續寫位置。", 400)
-    chapter = get_object_or_404(book.chapters.only("pk"), pk=chapter_id)
+    chapter = get_object_or_404(book.chapters.only("book"), pk=chapter_id)
     WorkspaceVisit.objects.update_or_create(book=book, defaults={"chapter": chapter, "tab": tab})
     return JsonResponse({"saved": True})
 
@@ -48,7 +48,7 @@ def workspace_visit(request, book_id):
 def resume_reading(user):
     if not user.is_authenticated or not user.is_active:
         return None
-    visible = Book.objects.for_age(user).filter(owner__is_active=True).filter(Q(is_public=True) | Q(owner=user))
+    visible = Book.objects.for_age(user).readable_by(user)
     progress = ReadingProgress.objects.filter(
         user=user, book__in=visible, chapter__book_id=F("book_id"), chapter__published_at__isnull=False,
     ).select_related("book").only("book__title", "book_id", "chapter_id").order_by("-updated_at", "-pk").first()

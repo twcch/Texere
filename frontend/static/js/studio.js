@@ -1,6 +1,6 @@
 /* 綴章 — 創作工作台前端邏輯。
 
-   整頁只載入一次：六個分頁（全局設定、角色、物件、收益、內文撰寫、瀏覽全文）都在同一份
+   整頁只載入一次：五個分頁（全局設定、角色、物件、內文撰寫、瀏覽全文）都在同一份
    HTML 裡，切換只是顯示與隱藏，之後的所有互動都走 API，不再重新載入頁面。
    伺服器把這一頁要用的東西一次組成 #studio-data 交過來（見 books.views.studio），
    文案也在裡面——營運端在後台改了字，這裡的按鈕與提示跟著變。
@@ -25,8 +25,8 @@
   }
   function num(n) { return Number(n).toLocaleString(); }
 
-  /* 共用編輯輔助（form-assist.js）。測試替身或舊頁面沒有時照常運作，只少了計數與焦點圈限。 */
-  var assist = window.Texere.formAssist || null;
+  /* 共用編輯輔助（form-assist.js）由 base.html 在每一頁先載入。 */
+  var assist = window.Texere.formAssist;
   // 每次載入一個編修工作階段：同一分頁 10 分鐘內的連續修改在伺服器合併成一筆版本。
   var editSession = (function () {
     try {
@@ -38,12 +38,8 @@
     return payload;
   }
   /* 長度上限與伺服器同單位（code point）；字數與計費規則相同，不計空白。 */
-  function charCount(value) {
-    return assist ? assist.countChars(value) : Array.from(String(value || '')).length;
-  }
-  function wordCount(value) {
-    return assist ? assist.countWords(value) : String(value || '').replace(/\s+/g, '').length;
-  }
+  var charCount = assist.countChars;
+  var wordCount = assist.countWords;
   function sessionStore() {
     try { return window.sessionStorage || null; } catch (_) { return null; }
   }
@@ -98,7 +94,7 @@
       if (url === cfg.urls.book) applyBookState(data);
       if (url === cfg.urls.chapterOrder && data.chapters) applyChapterOrder(data.chapters);
       entityRetryHandlers.forEach(function (handle) { handle(url, data); });
-      bookLoaded = false;
+      refreshBook();
     });
   }
 
@@ -170,18 +166,10 @@
   /* 同一資源的設定、正文與重試依序寫入，避免較慢的舊請求覆蓋新值。
      不同資源保留並行；角色 AI 註記的合併佇列也透過此入口送出。 */
   var send = window.Texere.http.createClient({ csrf: cfg.csrf });
-  var resourceWriteChains = new Map();
+  var write = window.Texere.autosave.inOrder(send);
   function sendStudioRequest(method, url, data, init) {
-    if (method !== 'PATCH' && method !== 'PUT') {
-      return init === undefined ? send(method, url, data) : send(method, url, data, init);
-    }
-    var writing = (resourceWriteChains.get(url) || Promise.resolve()).catch(function () {}).then(function () {
-      return send(method, url, data);
-    });
-    resourceWriteChains.set(url, writing);
-    function clear() { if (resourceWriteChains.get(url) === writing) resourceWriteChains.delete(url); }
-    writing.then(clear, clear);
-    return writing;
+    if (method === 'PATCH' || method === 'PUT') return write(method, url, data);
+    return init === undefined ? send(method, url, data) : send(method, url, data, init);
   }
 
   /* Coordinator 即時追蹤包含排隊等待的 HTTP Promise，匯出／導航會等最新正文。 */
@@ -322,7 +310,6 @@
   })();
 
   function setBalance(balance) {
-    cfg.balance = balance;
     document.querySelectorAll('[data-credit-balance]').forEach(function (el) {
       el.textContent = num(balance);
     });
@@ -414,36 +401,7 @@
 
   /* 對話框：開啟時聚焦安全的按鈕、Tab 圈限、Escape 關閉並回到觸發的按鈕（form-assist.js）。 */
   function dialogController(dialog, options) {
-    if (!dialog) return null;
-    options = options || {};
-    if (assist) return assist.trapDialog(dialog, Object.assign({ document: document }, options));
-    var opened = false, back = null;
-    function target() {
-      return typeof options.initialFocus === 'function' ? options.initialFocus() : options.initialFocus;
-    }
-    function open(trigger) {
-      back = trigger || document.activeElement;
-      dialog.hidden = false;
-      opened = true;
-      if (options.onOpen) options.onOpen();
-      var focus = target();
-      if (focus && typeof focus.focus === 'function') focus.focus();
-    }
-    function close(force) {
-      if (!opened) return true;
-      if (force !== true && options.canClose && !options.canClose()) return false;
-      dialog.hidden = true;
-      opened = false;
-      if (options.onClose) options.onClose();
-      if (back && typeof back.focus === 'function') back.focus();
-      back = null;
-      return true;
-    }
-    dialog.addEventListener('click', function (event) { if (event.target === dialog) close(); });
-    dialog.addEventListener('keydown', function (event) {
-      if (event.key === 'Escape') { event.preventDefault(); close(); }
-    });
-    return { open: open, close: close, isOpen: function () { return opened; } };
+    return dialog ? assist.trapDialog(dialog, Object.assign({ document: document }, options)) : null;
   }
 
   /* 浮動錯誤提示只保留一個：可關閉、不自動消失，避免使用者來不及讀完。 */
@@ -565,7 +523,7 @@
         merged = appendAiNote(localValue, update.appended);
         needsPatch = true;
       }
-      field.value = merged;
+      setFieldValue(field, merged);
 
       if (needsPatch) {
         setCharacterSaveNote(id, T.characterSaving);
@@ -583,16 +541,23 @@
   }
 
   /* 長文欄位下方的「已用／上限」；hideWhenOk 只在接近上限時出現，避免細項欄位滿是數字。 */
-  var assistTexts = assist ? assist.readTexts(document) : null;
+  var assistTexts = assist.readTexts(document);
+  var announceLimit = assist.createAnnouncer(document, window);   // 整頁共用一個播報函式，不必每欄各查一次播報區
   function attachLimitCounter(field, limit, options) {
-    if (!assist || !field || !limit || typeof field.insertAdjacentElement !== 'function') return null;
+    if (!field || !limit || typeof field.insertAdjacentElement !== 'function') return null;
     options = options || {};
     return assist.attachCounter(field, {
       limit: limit, element: options.element, hideWhenOk: !!options.hideWhenOk,
       template: options.template || assistTexts.count, nearText: assistTexts.near,
       overText: assistTexts.over, withinText: assistTexts.within,
-      announce: assist.createAnnouncer(document, window), document: document, window: window,
+      announce: announceLimit, document: document, window: window,
     });
+  }
+
+  /* 由程式改寫欄位時不會觸發 input，字數與上限狀態要自己跟上。 */
+  function setFieldValue(field, value) {
+    field.value = value;
+    if (field.formAssistCounter) field.formAssistCounter.update();
   }
 
   /* 拖動排序的實作在 js/sortable.js（與我的書櫃共用），由模板先載入 */
@@ -681,7 +646,6 @@
 
   // 構想請求有自己的防重送收據，不能交給自動儲存排程重試，
   // 也不能讓尚在構思的模型阻擋作者送出已寫好的補完要求。
-  var requestIdeas = window.Texere.http.createClient({ csrf: cfg.csrf });
   ideaPanel = window.Texere.ideaPanel.create({
     panel: $('ai-fill-ideas'), userId: cfg.userId, bookId: cfg.bookId,
     texts: cfg.ideaTexts,
@@ -701,7 +665,7 @@
         };
         if (attempt.contextVersion) payload.context_version = attempt.contextVersion;
         if (attempt.attemptKey) payload.attempt_key = attempt.attemptKey;
-        return requestIdeas('POST', cfg.urls.promptIdeas, payload).then(readJSON).then(function (result) {
+        return send('POST', cfg.urls.promptIdeas, payload).then(readJSON).then(function (result) {
           if (!result.ok) {
             var error = result.data && result.data.error || {};
             if (error.code === 'insufficient_credits') {
@@ -749,7 +713,7 @@
     rows.textContent = '';
     prepared.forEach(function (el) { rows.appendChild(el); });
     regrowDetails(target.block);
-    target.supplement.value = data.supplement || '';
+    setFieldValue(target.supplement, data.supplement || '');
     // 細項之外的欄位（章名、角色名…）由各自的編輯區決定怎麼套
     if (target.extras) target.extras(data);
     if (target.note) {
@@ -763,7 +727,6 @@
       }
       target.note.hidden = false;
     }
-    if (target.after) target.after();
   }
 
   function bindAiButton(target) {
@@ -906,7 +869,20 @@
     renderPublicationState();
   }
 
-  /* 章名出現在標題、左欄清單、瀏覽全文的目錄裡，改了要一起同步 */
+  /* 「出現的章節」的勾選標籤：畫面上的每一份，以及新增角色、物件時複製的範本，都要跟上新的章次與章名。 */
+  function relabelChapterPicks(labels) {
+    [document].concat(['character-form-template', 'prop-form-template'].map(function (id) {
+      return ($(id) || {}).content;
+    })).forEach(function (root) {
+      if (!root) return;
+      root.querySelectorAll('[data-chapter-pick]').forEach(function (box) {
+        var label = labels[box.value] && box.closest('label').querySelector('.chapter-pick-label');
+        if (label) label.textContent = labels[box.value];
+      });
+    });
+  }
+
+  /* 章名出現在標題、左欄清單、瀏覽全文的目錄與出場章節的勾選標籤裡，改了要一起同步 */
   function applyChapterTitle(title) {
     if (!title) return;
     $('chapter-title').textContent = title;
@@ -914,9 +890,12 @@
     if (item) item.textContent = title;
     var tocTitle = document.querySelector('[data-book-toc-item="' + cfg.chapterId + '"] [data-toc-title]');
     if (tocTitle) tocTitle.textContent = title;
+    var labels = {};
+    labels[cfg.chapterId] = cfg.chapterDisplayNo + '〈' + title + '〉';
     var option = document.querySelector('[data-chapter-option="' + cfg.chapterId + '"]');
-    if (option) option.textContent = cfg.chapterDisplayNo + '〈' + title + '〉';
-    bookLoaded = false;   // 全文內的章名也要跟上，下次切過去重抓
+    if (option) option.textContent = labels[cfg.chapterId];
+    relabelChapterPicks(labels);
+    refreshBook();
   }
 
   /* ── 章名編輯 ── */
@@ -985,6 +964,7 @@
     var list = document.querySelector('[data-chapter-list]');
     if (!list) return;
     var ids = chapters.map(function (chapter) { return chapter.id; });
+    var labels = {};
     chapters.forEach(function (c) {
       var item = list.querySelector('[data-chapter-item="' + c.id + '"]');
       var no = item && item.querySelector('[data-ch-no]');
@@ -995,21 +975,17 @@
         var heading = document.querySelector('[data-current-ch-no]');
         if (heading) heading.textContent = c.display_no;
       }
-      // 角色分頁「出現的章節」的勾選標籤也要跟上新章次
       var title = item && item.querySelector('[data-ch-title]');
+      if (!title) return;
+      labels[c.id] = c.display_no + '〈' + title.textContent + '〉';
       var option = document.querySelector('[data-chapter-option="' + c.id + '"]');
-      if (option && title) {
-        option.textContent = c.display_no + '〈' + title.textContent + '〉';
+      if (option) {
+        option.textContent = labels[c.id];
         option.parentElement.appendChild(option);
       }
-      document.querySelectorAll(
-        '[data-chapter-pick][value="' + c.id + '"]'
-      ).forEach(function (box) {
-        var label = box.closest('label').querySelector('.chapter-pick-label');
-        if (label && title) label.textContent = c.display_no + '〈' + title.textContent + '〉';
-      });
     });
-    // 瀏覽全文的目錄照新順序重排、章次跟著換；內文快取失效，下次切過去重抓
+    relabelChapterPicks(labels);
+    // 瀏覽全文的目錄照新順序重排、章次跟著換
     var toc = document.querySelector('[data-book-toc]');
     if (toc) {
       chapters.forEach(function (c) {
@@ -1019,7 +995,7 @@
         toc.appendChild(entry);
       });
     }
-    bookLoaded = false;
+    refreshBook();
     // 「續寫下一章」照畫面上的新順序走
     cfg.chapters.sort(function (a, b) { return ids.indexOf(a.id) - ids.indexOf(b.id); });
   }
@@ -1116,17 +1092,21 @@
     if (renderFrame === null) renderFrame = window.requestAnimationFrame(function () { renderFrame = null; flushRender(); });
   }
 
+  /* 只動有變的段落：串流時每個影格幾乎都只有最後一段變長，前面的段落不必拆掉重建。 */
   function renderContent(buffer) {
     var container = $('chapter-content');
     var paras = buffer.split(/\n+/).filter(function (p) { return p.trim(); });
-    container.innerHTML = '';
     paras.forEach(function (text, index) {
-      var p = document.createElement('p');
-      p.className = 'prose-para';
-      p.dataset.paraIndex = String(index);
-      p.textContent = text;
-      container.appendChild(p);
+      var p = container.children[index];
+      if (!p) {
+        p = document.createElement('p');
+        p.className = 'prose-para';
+        p.dataset.paraIndex = String(index);
+        container.appendChild(p);
+      }
+      if (p.textContent !== text) p.textContent = text;
     });
+    while (container.children.length > paras.length) container.lastElementChild.remove();
     $('content-editor').value = buffer;   // 生成完馬上接手編輯時，編輯器要是最新的稿
   }
 
@@ -1162,6 +1142,7 @@
 
   function setGeneratingUI(on, modelName) {
     generating = on;
+    refreshBook();   // 開始與結束都要：生成途中看過全文的話，抓到的還是舊稿
     var genBtn = $('generate-btn');
     genBtn.disabled = on;
     $('edit-content-btn').disabled = on;
@@ -1229,7 +1210,6 @@
     var costStatus = $('generation-cost-status');
     if (costStatus) costStatus.hidden = true;
     showView('content');        // 生成中要看得到文字一段段長出來
-    bookLoaded = false;         // 全文快取失效，下次切過去重抓
     setGeneratingUI(true, model.name);
     var buffer = '';
     var started = false;   // 收到第一段內容才清空舊稿，生成失敗時舊內容留在畫面上
@@ -1306,74 +1286,53 @@
         fail(T.errGenerate);
         return;
       }
+      /* 完成與中斷共用的收尾：停止鈕、最後一次重繪、餘額與實扣明細。 */
+      function settle(event) {
+        finished = true;
+        endStop();
+        flushRender();
+        // 自動續寫出狀況（例如重複迴圈）時，伺服器只保存刪掉重複後的正文；畫面與編輯器改用它，重複的文字不留下。
+        if (typeof event.content === 'string') {
+          buffer = event.content;
+          renderContent(buffer);
+        }
+        setGeneratingUI(false, model.name);
+        if (typeof event.balance === 'number') setBalance(event.balance);
+        showGenerationCosts(event);
+      }
+      function finishDone(event) {
+        settle(event);
+        cfg.chapterModel = event.model;
+        applyContentState({ status: 'done', word_count: event.words });
+        // 已發布的章節重新生成後，草稿就與發布版本不同；第一次生成完成的章節則要在左欄標上「未發布」。
+        applyPublicationState(cfg.chapterPublished ? { has_unpublished_changes: true } : {});
+      }
+      function finishError(event) {
+        settle(event);
+        showError(event.error);
+        cfg.chapterStatus = event.status || 'draft';
+        if (cfg.chapterStatus === 'done') { restoreChapterUI(snap); return; }   // 伺服器已還原原有內容，畫面同步復原
+        updateSidebarItem(T.statusDraft, T.notGenerated, 'tag tag-neutral');
+        $('chapter-meta').textContent = fmt(T.draftEstimate, { n: num(cfg.defaultChars) });
+        $('empty-state').hidden = !!buffer;
+        refreshCostUI();
+      }
       function handleEvent(event) {
-        if (event.ai_notes_updating) {
-          // 正文已定稿並結算，之後只剩角色註記；這時不再提供停止。
+        if (event.ai_notes_updating || event.recap_updating) {
+          // 正文已定稿並結算，之後只剩角色註記與前情摘要；這時不再提供停止。
           endStop();
           $('gen-status-text').textContent = typeof event.message === 'string'
             ? event.message : fmt(T.generatingNote, { model: model.name });
         }
-        if (event.recap_updating) {
-          // 正文與角色註記都已定案，剩下前情摘要；同樣不再提供停止。
-          endStop();
-          $('gen-status-text').textContent = typeof event.message === 'string'
-            ? event.message : fmt(T.generatingNote, { model: model.name });
-        }
-        if (event.character_ai_note_updates) {
-          applyCharacterAiNoteUpdates(event.character_ai_note_updates);
-        }
+        if (event.character_ai_note_updates) applyCharacterAiNoteUpdates(event.character_ai_note_updates);
         if (event.ai_notes_warning) showError(event.ai_notes_warning);
         if (event.recap_warning) showError(event.recap_warning);
         if (event.delta) {
           if (!started) { started = true; renderContent(''); }
           buffer += event.delta;
           scheduleRender(buffer);
-        } else if (Object.prototype.hasOwnProperty.call(event, 'error')) {
-          finished = true;
-          endStop();
-          flushRender();
-          // 重複迴圈自動停止時，伺服器只保存迴圈前的草稿；畫面與編輯器改用它，重複的文字不留在編輯器裡。
-          if (typeof event.content === 'string') {
-            buffer = event.content;
-            renderContent(buffer);
-          }
-          if (typeof event.balance === 'number') setBalance(event.balance);
-          showGenerationCosts(event);
-          showError(event.error);
-          setGeneratingUI(false, model.name);
-          cfg.chapterStatus = event.status || 'draft';
-          if (cfg.chapterStatus === 'done') {
-            restoreChapterUI(snap);   // 伺服器已還原原有內容，畫面同步復原
-          } else {
-            updateSidebarItem(T.statusDraft, T.notGenerated, 'tag tag-neutral');
-            $('chapter-meta').textContent = fmt(T.draftEstimate, { n: num(cfg.defaultChars) });
-            $('empty-state').hidden = !!buffer;
-            refreshCostUI();
-          }
-        } else if (event.done) {
-          finished = true;
-          endStop();
-          flushRender();
-          // 自動續寫出狀況（例如重複迴圈）時，伺服器只保存刪掉重複後的正文；畫面改用它重繪。
-          if (typeof event.content === 'string') {
-            buffer = event.content;
-            renderContent(buffer);
-          }
-          setGeneratingUI(false, model.name);
-          setBalance(event.balance);
-          showGenerationCosts(event);
-          cfg.chapterStatus = 'done';
-          cfg.chapterWords = event.words;
-          cfg.chapterModel = event.model;
-          var chapterInfo = cfg.chapters.find(function (c) { return c.id === cfg.chapterId; });
-          if (chapterInfo) chapterInfo.status = 'done';
-          $('chapter-meta').textContent = T.statusDone + ' · ' + num(event.words) + ' ' + T.wordsSuffix + ' · ' + event.model;
-          updateSidebarItem(T.statusDone, num(event.words) + ' ' + T.wordsSuffix, 'tag tag-accent');
-          setDoneActionsHidden(false);
-          // 已發布的章節重新生成後，草稿就與發布版本不同。
-          if (cfg.chapterPublished) applyPublicationState({ has_unpublished_changes: true });
-          refreshCostUI();
-        }
+        } else if (Object.prototype.hasOwnProperty.call(event, 'error')) finishError(event);
+        else if (event.done) finishDone(event);
       }
 
       return window.Texere.stream.consumeJSON(resp, handleEvent).then(function () {
@@ -1393,10 +1352,8 @@
 
   /* 向伺服器確認生成結束後的章節狀態（作者限定、不快取的發布預覽 API），結束後重新載入更新餘額與註記。 */
   var noticeKey = 'texere:studio-notice:' + cfg.userId + ':' + cfg.chapterId;
-  var outcomeClient = null;
   function readChapterState() {
-    if (!outcomeClient) outcomeClient = window.Texere.http.createClient({ csrf: cfg.csrf });
-    return outcomeClient('GET', cfg.urls.publication).then(readJSON).catch(function () { return null; });
+    return send('GET', cfg.urls.publication).then(readJSON).catch(function () { return null; });
   }
   function outcomeKind(before, chapter) {
     var content = chapter.content || '';
@@ -1531,7 +1488,7 @@
   // 編輯狀態依會員與章節記在這個分頁；切章、重新整理後回到同一個狀態。
   var editingKey = 'texere:studio-editing:' + cfg.userId + ':' + cfg.chapterId;
   var contentCount = $('content-editor-count');
-  var contentGrower = assist ? assist.autoGrow(contentEditor, { window: window }) : null;
+  var contentGrower = assist.autoGrow(contentEditor, { window: window });
   var contentCounter = attachLimitCounter(contentEditor, limits.content, {
     element: $('content-editor-limit'), hideWhenOk: true, template: T.contentLimit,
   });
@@ -1557,6 +1514,7 @@
 
   /* 手改內文會連帶改變字數與狀態（有字＝可讀，清空＝退回草稿），畫面各處一起同步。 */
   function applyContentState(data) {
+    refreshBook();
     cfg.chapterStatus = data.status;
     cfg.chapterWords = data.word_count;
     var info = cfg.chapters.find(function (c) { return c.id === cfg.chapterId; });
@@ -1610,7 +1568,7 @@
       $('gen-error').hidden = true;
       setDoneActionsHidden(true);
       updateContentCount();
-      if (contentGrower) contentGrower.refresh(true);
+      contentGrower.refresh(true);
       if (contentCounter) contentCounter.update();
       if (options.focus === false) contentEditor.focus({ preventScroll: true });
       else contentEditor.focus();
@@ -1673,19 +1631,23 @@
     setContentEditing(true);
   });
 
+  /* 版本與發布對話框的請求走原始 client，不進自動儲存的重試佇列；失敗時丟出伺服器訊息由對話框顯示。 */
+  function dialogRequest(dialog) {
+    return function (method, url, payload) {
+      return send(method, url, payload).then(readJSON).then(function (result) {
+        if (!result.ok) throw new Error(errorOf(result, dialog.dataset.failed));
+        return result.data;
+      });
+    };
+  }
+
   /* 版本 POST 使用原始 HTTP client，不能讓自動儲存重試舊還原請求。 */
   (function () {
     var dialog = $('chapter-revisions-dialog');
     var button = $('chapter-revisions-btn');
     if (!dialog || !button || !window.Texere.revisions || !cfg.urls.revisions
         || !cfg.urls.revision || !cfg.urls.restoreRevision) return;
-    var send = window.Texere.http.createClient({ csrf: cfg.csrf });
-    function request(method, url, payload) {
-      return send(method, url, payload).then(readJSON).then(function (result) {
-        if (!result.ok) throw new Error(errorOf(result, dialog.dataset.failed));
-        return result.data;
-      });
-    }
+    var request = dialogRequest(dialog);
     window.Texere.revisions.mount(dialog, button, {
       flush: flushEdits,
       isBusy: function () { return generating || cfg.chapterStatus === 'generating'; },
@@ -1702,18 +1664,12 @@
   (function () {
     var dialog = $('chapter-publication-dialog'), button = $('chapter-publication-btn');
     if (!dialog || !button || !cfg.urls.publication || !window.Texere.chapterPublication) return;
-    var send = window.Texere.http.createClient({ csrf: cfg.csrf });
-    function request(method, payload) {
-      return send(method, cfg.urls.publication, payload).then(readJSON).then(function (result) {
-        if (!result.ok) throw new Error(errorOf(result, dialog.dataset.failed));
-        return result.data;
-      });
-    }
+    var request = dialogRequest(dialog);
     window.Texere.chapterPublication.mount(dialog, button, {
       flush: flushEdits,
       isBusy: function () { return generating || cfg.chapterStatus === 'generating'; },
-      get: function () { return request('GET'); },
-      post: function (payload) { return request('POST', payload); },
+      get: function () { return request('GET', cfg.urls.publication); },
+      post: function (payload) { return request('POST', cfg.urls.publication, payload); },
       onPublished: function (data, message) {
         applyPublicationState({ published_at: true, has_unpublished_changes: false, scheduled_publish_at: null });
         showPublicationOutcome(message);
@@ -1768,76 +1724,19 @@
   (function () {
     var button = $('duplicate-book-btn');
     var dialog = $('book-duplicate-dialog');
-    if (!button || !dialog) return;
-    var panel = dialog.querySelector('[role="dialog"]');
-    var confirm = dialog.querySelector('[data-duplicate-confirm]');
-    var cancel = dialog.querySelector('[data-duplicate-cancel]');
-    var error = dialog.querySelector('[data-duplicate-error]');
-    var label = confirm.textContent;
-    var busy = false;
-
-    function close() {
-      if (busy) return;
-      dialog.hidden = true;
-      button.focus();
-    }
-    function setBusy(value) {
-      busy = value;
-      button.disabled = confirm.disabled = cancel.disabled = value;
-      confirm.textContent = value ? dialog.dataset.busyText : label;
-      panel.setAttribute('aria-busy', String(value));
-      if (value) panel.focus();
-    }
-    function isGenerating() { return generating || aiComposer.isBusy(); }
-    function showFailure(message) {
-      error.textContent = message;
-      error.hidden = false;
-      setBusy(false);
-      confirm.focus();
-    }
-
-    button.addEventListener('click', function () {
-      $('book-duplicate-body').textContent = fmt(dialog.dataset.bodyText, { title: $('book-title').value });
-      error.hidden = true;
-      dialog.hidden = false;
-      cancel.focus();
+    // 部署途中或切回上一版時，舊頁面會配到這支新腳本而沒有複製模組：只少了複製，其他編輯與儲存照常。
+    if (!button || !dialog || !window.Texere.bookDuplicate) return;
+    function busyReason() { return generating || aiComposer.isBusy() ? dialog.dataset.generatingText : ''; }
+    var duplicate = window.Texere.bookDuplicate.mount(dialog, {
+      document: document, window: window,
+      onBusy: function (value) { button.disabled = value; },
+      blocked: function () { return busyReason() || ($('book-title').value.trim() ? '' : dialog.dataset.saveErrorText); },
+      prepare: function () {
+        return flushEdits().then(function (saved) { return saved ? busyReason() : dialog.dataset.saveErrorText; });
+      },
+      send: function () { return api('POST', cfg.urls.duplicate_book); },
     });
-    dialog.addEventListener('click', function (event) {
-      if (event.target === dialog || event.target === cancel) close();
-    });
-    document.addEventListener('keydown', function (event) {
-      if (dialog.hidden || !dialog.contains(event.target)) return;
-      if (event.key === 'Escape') { event.preventDefault(); close(); }
-      if (event.key === 'Tab') {
-        event.preventDefault();
-        if (busy) panel.focus();
-        else (document.activeElement === cancel ? confirm : cancel).focus();
-      }
-    });
-    confirm.addEventListener('click', function () {
-      if (busy) return;
-      if (isGenerating() || !$('book-title').value.trim()) {
-        error.textContent = isGenerating() ? dialog.dataset.generatingText : dialog.dataset.saveErrorText;
-        error.hidden = false;
-        return;
-      }
-      setBusy(true);
-      error.hidden = true;
-      flushEdits().then(function (saved) {
-        if (!saved) { showFailure(dialog.dataset.saveErrorText); return null; }
-        if (isGenerating()) { showFailure(dialog.dataset.generatingText); return null; }
-        return api('POST', cfg.urls.duplicate_book).then(readJSON);
-      }).then(function (result) {
-        if (!result) return;
-        if (!result.ok || !result.data.url) {
-          showFailure(errorOf(result, dialog.dataset.errorText));
-          return;
-        }
-        window.location.href = result.data.url;
-      }).catch(function () {
-        showFailure(dialog.dataset.errorText);
-      });
-    });
+    button.addEventListener('click', function () { duplicate.open(button, $('book-title').value); });
   })();
 
   /* ── 刪除整本：確認後直接回我的書櫃 ── */
@@ -1952,11 +1851,7 @@
       var payload = {};
       payload[field] = value === '1';
       return payload;
-    }, { saved: function (data) {
-      var note = $('pub-note');            // 全局設定已拿掉這行說明，沒有就跳過
-      if (note) note.textContent = data.publish_note;
-      applyBookState(data);
-    } });
+    }, { saved: applyBookState });
   }
   bindPublishToggle('pub', 'is_public');
   bindPublishToggle('fin', 'is_finished');
@@ -2178,7 +2073,20 @@
     document.querySelectorAll(sel('item')).forEach(function (b) {
       b.addEventListener('click', function () { select(b.dataset[dataKey('Item')]); });
     });
-    forms.querySelectorAll(sel('form')).forEach(bindForm);
+    /* 每張表單列的章節都相同，只差勾選：伺服器只在新增用的範本裡送一份，這裡複製過來補上勾選，
+       頁面不必重複送「設定筆數 × 章數」份標記。 */
+    function fillPicks(form) {
+      var box = form.querySelector('[data-chapter-picks-selected]');
+      var source = box && formTpl.content.querySelector('.chapter-picks');
+      if (!source) return;
+      var selected = box.dataset.chapterPicksSelected.split(' ');
+      var list = source.cloneNode(true);
+      list.querySelectorAll('[data-chapter-pick]').forEach(function (pick) {
+        pick.defaultChecked = selected.indexOf(pick.value) !== -1;
+      });
+      box.parentNode.replaceChild(list, box);
+    }
+    forms.querySelectorAll(sel('form')).forEach(function (form) { fillPicks(form); bindForm(form); });
 
     /* 拖動排序：放開即存，新順序就是寫進提示的順序（角色的主角固定最前，不參與） */
     var sortable = lists[opts.sortable];
@@ -2287,7 +2195,8 @@
   });
 
   /* ── 內文撰寫的兩個視圖：本章提示詞／瀏覽內文；全文是獨立分頁 ── */
-  var bookLoaded = false;
+  var bookLoaded = false, bookLoads = 0;
+  var jump = { id: '', at: 0 };   // 最近一次從目錄跳章；平滑捲動要一兩秒，途中重抓的話畫完要接著捲到那一章
 
   /* 匯出稿件的面板與下載由 book-export.js 處理；工作台在下載前先完成所有欄位儲存，
      並只採信此分頁正在執行的串流（其他分頁的章節狀態由下載端點即時檢查）。 */
@@ -2302,6 +2211,16 @@
 
   function renderBook(data) {
     var box = $('book-content');
+    // 重抓會整份重畫：記下正在讀的那一章離視窗頂端多遠，畫完捲回去，前面的章節變長變短才不會把眼前的文字推走。
+    // 章名到了視窗上半部就算讀到這一章；前一章還沒有正文時除外（在等它的新稿，下一章的章名就緊接在下面），
+    // 目錄跳章後章名停在距頂 186px，所以那時只看 200 以內。
+    var reading = null;
+    box.querySelectorAll('h3').forEach(function (head) {
+      var top = head.getBoundingClientRect().top;
+      if (top < (reading && reading.empty ? 200 : Math.max(200, (window.innerHeight || 0) / 2))) {
+        reading = { id: head.id, top: top, empty: head.dataset.empty };
+      }
+    });
     box.textContent = '';
     $('book-meta').textContent = fmt(T.bookMeta, { n: data.done_count, words: num(data.total_words) });
     if (!data.done_count) {
@@ -2317,6 +2236,7 @@
       head.textContent = ch.display_no + '　' + ch.title;
       box.appendChild(head);
       if (!ch.paragraphs.length) {
+        head.dataset.empty = '1';
         var note = document.createElement('p');
         note.style.cssText = 'text-align:center;font-size:13px;opacity:0.45';
         note.textContent = T.notGenerated;
@@ -2330,19 +2250,39 @@
         box.appendChild(para);
       });
     });
+    var target = Date.now() - jump.at < 2000 && $(jump.id);
+    if (target) { target.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+    var head = reading && $(reading.id);
+    var moved = head ? head.getBoundingClientRect().top - reading.top : 0;
+    if (Math.abs(moved) >= 1) window.scrollBy({ top: moved, behavior: 'instant' });
   }
 
   function loadBook() {
     if (bookLoaded) return;
     bookLoaded = true;
+    var load = bookLoads += 1;
     $('book-meta').textContent = T.bookLoading;
+    // 之後又重抓過的話，這一份不論成敗都已經舊了，不再動畫面。
     api('GET', cfg.urls.bookContent)
-      .then(function (resp) { return resp.ok ? resp.json() : null; })
-      .then(function (data) {
-        if (!data) { bookLoaded = false; $('book-meta').textContent = T.errNetwork; return; }
-        renderBook(data);
+      .then(function (resp) {
+        if (!resp.ok) throw new Error(String(resp.status));
+        return resp.json();
       })
-      .catch(function () { bookLoaded = false; $('book-meta').textContent = T.errNetwork; });
+      .then(function (data) { if (load === bookLoads) renderBook(data); })
+      .catch(function () {
+        if (load !== bookLoads) return;
+        bookLoaded = false;
+        $('book-meta').textContent = T.errNetwork;
+      });
+  }
+
+  /* 正文、章名或章次一變，抓過的全文就過期：正看著全文就馬上重抓（剛打完字就切過去也看得到最新版），
+     否則等下次切過去。 */
+  function refreshBook() {
+    bookLoaded = false;
+    var grid = document.querySelector('.studio-grid');
+    // 生成完成會連著通知好幾次，排到這一輪最後只抓一次。
+    if (grid && grid.dataset.tab === 'book') Promise.resolve().then(loadBook);
   }
 
   /* ── 瀏覽全文的目錄：點了捲到那一章（內文由 renderBook 掛上錨點） ── */
@@ -2355,7 +2295,13 @@
       e.preventDefault();
       var head = $('book-ch-' + item.dataset.bookTocItem);
       closeWorkspaceNavigation();
-      if (head) head.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      if (!head) return;
+      jump = { id: head.id, at: Date.now() };
+      head.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+    // 停下來了，或使用者自己開始捲：之後的重抓不再幫忙跳章。
+    ['scrollend', 'wheel', 'touchstart'].forEach(function (type) {
+      document.addEventListener(type, function () { jump.at = 0; });
     });
   })();
 
@@ -2431,7 +2377,7 @@
     if (returned) {
       var tabLink = document.querySelector('[data-tab-link="' + returned.tab + '"]');
       if (tabLink) tabLink.click();
-      regenPrompt.value = returned.regen.prompt;
+      setFieldValue(regenPrompt, returned.regen.prompt);
       var modeRadio = regenDialog.querySelector('input[name="regen-mode"][value="' + returned.regen.mode + '"]');
       if (modeRadio) modeRadio.checked = true;
       if (returned.operation === 'composer' && aiTargets[returned.composerKey]) {

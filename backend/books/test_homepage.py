@@ -67,6 +67,13 @@ class HomeCollectionsTests(TestCase):
         Chapter.objects.create(book=self.book, order=2, status=Chapter.Status.DRAFT, word_count=99999)
         self.assertEqual([b.pk for b in home_collections(AnonymousUser())["long_books"]], [self.done.pk, self.book.pk])
 
+    def test_a_published_chapter_without_words_is_listed_but_never_a_long_read(self):
+        book = Book.objects.create(owner=self.author, title="只有空白章節", genre=self.genre, is_public=True)
+        publish_chapters(Chapter.objects.create(book=book, status=Chapter.Status.DONE, word_count=0))
+        context = home_collections(AnonymousUser())
+        self.assertIn(book.pk, [b.pk for b in context["featured"]])
+        self.assertNotIn(book.pk, [b.pk for b in context["long_books"]])
+
     def test_query_count_and_limits_remain_constant_when_catalog_grows(self):
         def capture():
             with CaptureQueriesContext(connection) as queries:

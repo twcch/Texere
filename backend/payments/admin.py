@@ -15,7 +15,12 @@ from accounts.admin import ReadOnlyLedgerAdmin
 
 from . import ecpay
 from .models import PaymentOrder
-from .services import QUERY_GLOBAL_INTERVAL_SECONDS, PaymentRetryLater, reconcile_order
+from .services import (
+    QUERY_GLOBAL_INTERVAL_SECONDS,
+    PaymentRetryLater,
+    query_blocked,
+    reconcile_order,
+)
 
 # 一次動作最多查幾筆：逐筆之間要等全站查詢間隔，查太多張會讓這個後台請求卡很久。
 # 大量補查請用 reconcile_payment_orders 指令。
@@ -117,7 +122,7 @@ class PaymentOrderAdmin(ReadOnlyLedgerAdmin):
         results["skipped"] = queryset.count() - len(open_orders)
         overflow = max(0, len(open_orders) - ADMIN_QUERY_LIMIT)
         for index, order in enumerate(open_orders[:ADMIN_QUERY_LIMIT]):
-            if index:
+            if index and not query_blocked():   # 暫停期內一張都不會送出，不必逐筆空等
                 time.sleep(QUERY_GLOBAL_INTERVAL_SECONDS + 0.2)
             try:
                 outcome = reconcile_order(order, config=config, force=True)

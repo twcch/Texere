@@ -20,18 +20,19 @@ from django.db.models import (
     Value,
     When,
 )
-from django.db.models.functions import Coalesce, Greatest, Least
+from django.db.models.functions import Greatest, Least
 from django.http import Http404
-from django.shortcuts import get_object_or_404, redirect, render
+from django.shortcuts import get_object_or_404, render
 from django.urls import reverse
-from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
 
 from core.api import api_error
 from core.db_errors import is_lock_conflict
+from core.redirects import redirect_back
 from core.texts import site_text
 
+from .chapter_publication import published_number
 from .follow_models import AuthorFollow, BookUpdateSeen
 from .models import Book, Chapter
 from .navigation import journey_context
@@ -41,11 +42,11 @@ from .reader_models import BookBookmark
 def _visible_books(user):
     """只以完成章節時間判斷更新；作品設定、草稿及生成中內容不進清單。"""
     latest = Chapter.objects.published().filter(book_id=OuterRef("pk")).order_by("-published_at", "-pk")
-    return Book.objects.for_age(user).filter(is_public=True, owner__is_active=True).annotate(
+    return Book.objects.listed_for(user).annotate(
         latest_done_at=Subquery(latest.values("published_at")[:1], output_field=DateTimeField()),
         latest_chapter_title=Subquery(latest.values("published_title")[:1]),
         latest_chapter_order=Subquery(latest.values("order")[:1]),
-    ).filter(latest_done_at__isnull=False)
+    )
 
 
 def _book_cards(books):
@@ -74,18 +75,13 @@ def _pagination(queryset, request, size):
     return {"page_obj": page, "page_range": paginator.get_elided_page_range(page.number, on_each_side=1, on_ends=1)}
 
 
-def _destination(request, fallback):
-    destination = request.POST.get("next", "")
-    return destination if url_has_allowed_host_and_scheme(
-        destination, allowed_hosts={request.get_host()}, require_https=request.is_secure(),
-    ) else fallback
-
-
 @never_cache
 @require_GET
 def author_detail(request, author_id):
     author = _public_author(author_id, request.user)
-    books = _book_cards(_visible_books(request.user).filter(owner_id=author.pk)).order_by("-latest_done_at", "-pk")
+    books = _book_cards(_visible_books(request.user).filter(owner_id=author.pk)).with_discovery_date().order_by(
+        "-latest_done_at", "-pk",
+    )
     context = _pagination(books, request, 12)
     # 模板只收到署名、頭像與識別，不把會員物件的電子郵件、生日或帳戶資料放進 context。
     public_author = SimpleNamespace(pk=author.pk, author_name=author.author_name, avatar=author.avatar)
@@ -113,7 +109,7 @@ def set_author_follow(request, author_id):
     else:
         AuthorFollow.objects.filter(user=request.user, author_id=author.pk).delete()
     messages.success(request, site_text("following.followed" if state == "1" else "following.unfollowed"))
-    return redirect(_destination(request, reverse("books:author_detail", args=[author.pk])))
+    return redirect_back(request, reverse("books:author_detail", args=[author.pk]))
 
 
 @login_required
@@ -142,14 +138,19 @@ def _update_books(user):
     bookmarks = BookBookmark.objects.filter(user=user, book_id=OuterRef("pk")).order_by()
     follows = AuthorFollow.objects.filter(user=user, author_id=OuterRef("owner_id")).order_by()
     seen = BookUpdateSeen.objects.filter(user=user, book_id=OuterRef("pk")).order_by()
-    return _visible_books(user).annotate(
+    # 先圈出本人收藏與追蹤作者的作品；否則資料庫要替全站每部公開作品各算一次更新時間。
+    tracked = BookBookmark.objects.filter(user=user).order_by().values("book_id").union(
+        Book.objects.filter(owner__followers__user=user).order_by().values("pk"),
+    )
+    return _visible_books(user).filter(pk__in=tracked).annotate(
         bookmarked_at=Subquery(bookmarks.values("created_at")[:1], output_field=DateTimeField()),
         followed_at=Subquery(follows.values("created_at")[:1], output_field=DateTimeField()),
         checked_at=Subquery(seen.values("checked_at")[:1], output_field=DateTimeField()),
-    ).filter(Q(bookmarked_at__isnull=False) | Q(followed_at__isnull=False)).annotate(
-        tracking_started_at=Least(Coalesce("bookmarked_at", "followed_at"), Coalesce("followed_at", "bookmarked_at")),
     ).annotate(
-        update_threshold=Greatest("tracking_started_at", Coalesce("checked_at", "tracking_started_at")),
+        # PostgreSQL 的 LEAST／GREATEST 會略過 NULL：只收藏、只追蹤或還沒查閱過都不必另外補值。
+        tracking_started_at=Least("bookmarked_at", "followed_at"),
+    ).annotate(
+        update_threshold=Greatest("tracking_started_at", "checked_at"),
     ).annotate(
         has_unseen_update=Case(When(latest_done_at__gt=F("update_threshold"), then=Value(True)),
                               default=Value(False), output_field=BooleanField()),
@@ -167,16 +168,13 @@ def book_updates(request):
     books = _book_cards(books).order_by("-latest_done_at", "-pk")
     context = _pagination(books, request, 20)
     # 閱讀網址使用目前完成章次；不能把章節原始 order 當成公開讀者章次。
-    positions = Q(pk__in=[])
+    # 查出列表後才刪掉的章節在這裡找不到，對應的作品就不列出。
     targets = Q(pk__in=[])
     for book in context["page_obj"].object_list:
-        positions |= Q(book_id=book.pk, order__lte=book.latest_chapter_order)
         targets |= Q(book_id=book.pk, order=book.latest_chapter_order)
-    chapter_numbers = dict(Chapter.objects.published().filter(positions).order_by().values(
-        "book_id",
-    ).annotate(n=Count("pk"), target_count=Count("pk", filter=targets)).filter(
-        target_count__gt=0,
-    ).values_list("book_id", "n"))
+    chapter_numbers = dict(
+        Chapter.objects.published().filter(targets).annotate(n=published_number()).values_list("book_id", "n"),
+    )
     available_books = []
     for book in context["page_obj"].object_list:
         number = chapter_numbers.get(book.pk)
@@ -219,4 +217,4 @@ def mark_update_seen(request, book_id):
                 return api_error("updates_busy", site_text("following.busy"), 409)
             sleep((0.03, 0.06, 0.1)[attempt])
     messages.success(request, site_text("following.checked"))
-    return redirect(_destination(request, reverse("books:book_updates")))
+    return redirect_back(request, reverse("books:book_updates"))

@@ -11,7 +11,7 @@ import math
 
 from django.conf import settings
 from django.db import models, router, transaction
-from django.db.models.functions import Coalesce
+from django.db.models.functions import Coalesce, Greatest
 
 from core.texts import site_text
 
@@ -211,13 +211,11 @@ class LlmModel(models.Model):
         return max(1, math.ceil(chars * self.rate_per_kchars / 1000))
 
     def estimate_cost(self, chars: int) -> int:
-        """預估費用。演算法與 cost_for_chars 完全相同，只是語意不同。
+        """預估費用。與實收共用同一條公式，畫面上的預估才會等於預扣的金額。
 
-        兩邊必須一致，畫面上的預估才會等於預扣的金額；前端也用同一套
-        Math.ceil，避免 .5 這種邊界算出兩個數字。
+        前端也用同一套 Math.ceil，避免 .5 這種邊界算出兩個數字。
         """
-        # 與 cost_for_chars 同為無條件進位，也與前端 Math.ceil 一致，避免 .5 邊界誤判
-        return max(1, math.ceil(chars * self.rate_per_kchars / 1000))
+        return self.cost_for_chars(chars)
 
 
 def cover_upload_to(instance, filename):
@@ -232,6 +230,25 @@ class BookQuerySet(models.QuerySet):
         if meets_age_requirement(user):
             return self
         return self.exclude(genre__in=Genre.objects.age_restricted())
+
+    def with_published_chapter(self):
+        """至少有一章已發布；用 EXISTS 判斷，不為了篩選替每部作品數章節。"""
+        return self.filter(models.Exists(Chapter.objects.published().filter(book_id=models.OuterRef("pk"))))
+
+    def listed_for(self, user):
+        """公開書列的共同條件：年齡資格、公開、作者帳號啟用，且至少有一章已發布。"""
+        return self.for_age(user).filter(is_public=True, owner__is_active=True).with_published_chapter()
+
+    def readable_by(self, user):
+        """公開作品或本人作品，且作者帳號啟用；年齡由呼叫端以 for_age 或 enforce_book_access 判斷。"""
+        return self.filter(models.Q(is_public=True) | models.Q(owner_id=user.pk), owner__is_active=True)
+
+    def with_discovery_date(self):
+        """作品卡的「最近更新」：作品資料與最新發布章節取較晚者（GREATEST 會略過 NULL）。"""
+        latest = Chapter.objects.published().filter(book_id=models.OuterRef("pk")).order_by("-published_at")
+        return self.annotate(
+            discovery_updated_at=Greatest("updated_at", models.Subquery(latest.values("published_at")[:1])),
+        )
 
     def with_chapter_stats(self):
         """書櫃一次取回完成章數與字數，不載入正文。

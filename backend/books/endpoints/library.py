@@ -175,7 +175,7 @@ def book_content(request, book_id):
             "word_count": c.word_count,
             "paragraphs": c.paragraphs,
         }
-        for c in book.chapters.all()
+        for c in book.chapters.defer("prompt", "published_content")
     ]
     return JsonResponse(
         {

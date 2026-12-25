@@ -16,13 +16,11 @@
     <li>{% t "ui.plans_credit_step" %}</li>
   </ol>
   {% if ecpay_is_stage %}<p class="account-hint">{% t "plans.ecpay_stage_notice" %}</p>{% endif %}
-  {% if user.is_authenticated %}
   <div class="credit-wallet-summary account-surface">
     <dl class="account-details tnum">
       <div><dt>{% t "account.balance" %}</dt><dd><strong data-credit-balance>{{ user.credits|kcomma }}</strong> {% t "common.credit_unit" %}</dd></div>
     </dl>
   </div>
-  {% endif %}
   <p class="account-section-note">{% t "plans.purchase_rule" %}</p>
   <section aria-labelledby="packs">
     <h2 id="packs">{% t "plans.packs_title" %}</h2>
@@ -42,8 +40,7 @@
           {% if card.next_eligible_label %}<span>{{ card.next_eligible_label }}</span>{% endif %}
         </div>
         <div class="plan-action">
-          {% if user.is_authenticated %}
-            {% if card.can_purchase %}
+          {% if card.can_purchase %}
             <form method="post" action="{% url 'books:buy_support_pack' %}">
               <input type="hidden" name="pack" value="{{ pack.pk }}">
               <input type="hidden" name="request_key" value="{{ card.purchase_key }}">
@@ -51,15 +48,10 @@
               {% csrf_token %}
               <button type="submit" class="btn {% if pack.is_popular %}btn-primary{% else %}btn-secondary{% endif %}" aria-describedby="pack-title-{{ pack.pk }} pack-availability-{{ pack.pk }}">{% if pack.price_twd %}{% t "plans.buy" %}{% else %}{% t "plans.claim_free" %}{% endif %}</button>
             </form>
-            {% else %}
-            <button type="button" class="btn btn-secondary" disabled aria-describedby="pack-availability-{{ pack.pk }}">
-              {% if card.status == "purchased_once" or card.status == "already_purchased" %}{% t "plans.bought_once" %}{% elif card.status == "cooldown" or card.status == "purchase_cooldown" %}{% t "plans.bought" %}{% elif card.status == "payment_unavailable" %}{% t "plans.payment_unavailable" %}{% else %}{% t "plans.locked" %}{% endif %}
-            </button>
-            {% endif %}
-          {% elif card.can_purchase %}
-            <a class="btn {% if pack.is_popular %}btn-primary{% else %}btn-secondary{% endif %}" href="{% url 'accounts:login' %}?next={% url 'books:support_packs' %}" aria-describedby="pack-title-{{ pack.pk }}">{% if pack.price_twd %}{% t "plans.buy" %}{% else %}{% t "plans.claim_free" %}{% endif %}</a>
           {% else %}
-            <button type="button" class="btn btn-secondary" disabled>{% if card.status == "payment_unavailable" %}{% t "plans.payment_unavailable" %}{% else %}{% t "plans.locked" %}{% endif %}</button>
+            <button type="button" class="btn btn-secondary" disabled aria-describedby="pack-availability-{{ pack.pk }}">
+              {% if card.status == "already_purchased" %}{% t "plans.bought_once" %}{% elif card.status == "purchase_cooldown" %}{% t "plans.bought" %}{% elif card.status == "payment_unavailable" %}{% t "plans.payment_unavailable" %}{% else %}{% t "plans.locked" %}{% endif %}
+            </button>
           {% endif %}
         </div>
       </article>

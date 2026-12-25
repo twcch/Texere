@@ -2,7 +2,8 @@
 from urllib.parse import urlencode
 
 from django.urls import reverse
-from django.utils.http import url_has_allowed_host_and_scheme
+
+from core.redirects import same_site_url
 
 
 def auth_navigation(request, config):
@@ -11,8 +12,7 @@ def auth_navigation(request, config):
     intent = intent if intent in {"read", "write"} else ""
     auth_page = route in {"accounts:login", "accounts:register"}
     destination = (request.POST.get("next") or request.GET.get("next", "")) if auth_page else request.get_full_path()
-    if not url_has_allowed_host_and_scheme(destination, allowed_hosts={request.get_host()}, require_https=request.is_secure()):
-        destination = ""
+    destination = same_site_url(request, destination)
     params = {"next": destination} if destination else {}
     if auth_page and intent:
         params["intent"] = intent

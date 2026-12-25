@@ -5,39 +5,34 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
 from django.db import transaction
-from django.db.models import Count, Exists, F, OuterRef, Q, Subquery
+from django.db.models import F, OuterRef, Subquery
 from django.http import JsonResponse
-from django.shortcuts import get_object_or_404, redirect, render
+from django.shortcuts import get_object_or_404, render
 from django.urls import reverse
-from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
 
 from core.api import api_error, clean_id, json_body
+from core.redirects import redirect_back
 from core.texts import site_text
 
 from .age_access import enforce_book_access
-from .chapter_publication import PUBLISHED_METADATA_FIELDS, as_published_chapter
+from .chapter_publication import PUBLISHED_METADATA_FIELDS, as_published_chapter, published_number
 from .models import Book, Chapter
 from .reader_models import BookBookmark, ReadingProgress
-
-
-def _visible_books(user):
-    return Book.objects.for_age(user).filter(owner__is_active=True).filter(
-        Q(is_public=True) | Q(owner_id=user.pk),
-    ).filter(Exists(Chapter.objects.published().filter(book_id=OuterRef("pk"))))
 
 
 def _book(request, book_id, *, lock=False):
     # 私人作品先判擁有者，避免透過年齡錯誤得知別人的私人作品存在。
     # 先查本人／公開，再檢查年齡；年齡錯誤契約由 enforce_book_access 保持。
-    queryset = Book.objects.select_related("owner", "genre").filter(owner__is_active=True).filter(
-        Exists(Chapter.objects.published().filter(book_id=OuterRef("pk"))),
-    )
+    queryset = Book.objects.readable_by(request.user).with_published_chapter()
     if lock:
-        # 只鎖作品列：分類可為空，PostgreSQL 不允許 FOR UPDATE 套用在外連接可為空的一側。
+        # 與 own_book 相同：鎖定時不連分類一起查，等鎖期間分類若被改掉，鎖到之後才讀得到現在的分類。
+        # 只鎖作品列；篩選會連到作者，不加 of 會把作者的會員列也鎖住。
         queryset = queryset.select_for_update(of=("self",))
-    book = get_object_or_404(queryset.filter(Q(is_public=True) | Q(owner_id=request.user.pk)), pk=book_id)
+    else:
+        queryset = queryset.select_related("owner", "genre")
+    book = get_object_or_404(queryset, pk=book_id)
     enforce_book_access(book, request.user)
     return book
 
@@ -76,12 +71,7 @@ def set_bookmark(request, book_id):
     else:
         BookBookmark.objects.filter(user=request.user, book=book).delete()
     messages.success(request, site_text("reader_library.bookmarked" if state == "1" else "reader_library.unbookmarked"))
-    destination = request.POST.get("next", "")
-    if not url_has_allowed_host_and_scheme(
-        destination, allowed_hosts={request.get_host()}, require_https=request.is_secure(),
-    ):
-        destination = reverse("books:reading_library")
-    return redirect(destination)
+    return redirect_back(request, reverse("books:reading_library"))
 
 
 @login_required
@@ -89,7 +79,10 @@ def set_bookmark(request, book_id):
 @require_GET
 def reading_library(request):
     tab = "recent" if request.GET.get("tab") == "recent" else "bookmarks"
-    books = _visible_books(request.user).with_published_stats().select_related("owner", "genre").defer("global_prompt")
+    books = (
+        Book.objects.for_age(request.user).readable_by(request.user).with_published_chapter()
+        .with_published_stats().select_related("owner", "genre").defer("global_prompt")
+    )
     valid = _readable_progress(request.user)
     if tab == "recent":
         books = books.filter(pk__in=valid.values("book_id")).annotate(
@@ -103,11 +96,8 @@ def reading_library(request):
     ids = [book.pk for book in books]
     # 每部作品只載入實際續讀的章節；章次由所有發布章節計數。
     # 資料回傳量隨本頁作品數有界，不隨各作品的章節總數增加。
-    chapter_number = Chapter.objects.published().filter(
-        book_id=OuterRef("book_id"), order__lte=OuterRef("chapter__order"),
-    ).order_by().values("book_id").annotate(number=Count("pk")).values("number")
     progresses = {row.book_id: row for row in valid.filter(book_id__in=ids).annotate(
-        _chapter_number=Subquery(chapter_number),
+        _chapter_number=published_number("book_id", "chapter__order"),
     ).select_related("chapter").only(
         "book_id", "chapter_id", "ratio", "updated_at", "chapter__book_id", "chapter__order",
         *("chapter__" + field for field in PUBLISHED_METADATA_FIELDS),

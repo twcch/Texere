@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% load sitetext %}
 {% block title %}{% t "recap.title" %} — {{ book.title }}{% endblock %}
-{% block head %}<link rel="stylesheet" href="{% static_v 'css/workspace.css' %}"><link rel="stylesheet" href="{% static_v 'css/studio-platform.css' %}"><link rel="stylesheet" href="{% static_v 'css/account.css' %}"><link rel="stylesheet" href="{% static_v 'css/setting-history.css' %}">{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static_v 'css/workspace.css' %}"><link rel="stylesheet" href="{% static_v 'css/studio-platform.css' %}"><link rel="stylesheet" href="{% static_v 'css/account.css' %}">{% endblock %}
 {% block content %}
 {# 與工作台同一個頂列與頁籤列；由頂列按鈕進入，所以標示頂列按鈕、不亮頁籤。 #}
 {% include "books/partials/studio_chrome.html" with topbar_current="recaps" %}

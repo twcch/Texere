@@ -34,6 +34,21 @@ from .views import ERROR_PAGE_KEYS, page_not_found, server_error
 
 
 class SiteTextReferenceTests(SimpleTestCase):
+    def test_every_key_has_exactly_one_source(self):
+        """分檔的預設文案最後合併成一份；同一個鍵寫在兩處時，改到被蓋掉的那份不會有任何效果。"""
+        sources = {}
+        for path in sorted((settings.BASE_DIR / "core").glob("*defaults.py")):
+            for node in ast.parse(path.read_text(), filename=str(path)).body:
+                value = getattr(node, "value", None)
+                # 「變數 = {...}」與「變數.update({...})」兩種登錄方式。
+                for table in value.args if isinstance(value, ast.Call) else [value]:
+                    if isinstance(table, ast.Dict):
+                        for key in table.keys:
+                            if isinstance(key, ast.Constant):
+                                sources.setdefault(key.value, []).append(f"{path.name}:{key.lineno}")
+        self.assertEqual(DEFAULT_SITE_TEXTS.keys() - sources.keys(), set())
+        self.assertEqual({key: places for key, places in sources.items() if len(places) > 1}, {})
+
     def test_runtime_literal_keys_are_registered(self):
         """掃描呼叫位置，不把測試、舊 migration 或動態字串誤當完整使用清單。"""
         references = []
@@ -112,7 +127,7 @@ class SiteTextReferenceTests(SimpleTestCase):
             if key in quoted or key in LEGACY_SITE_TEXT_KEYS:
                 return True
             if key.endswith("_free") and is_read(key.removesuffix("_free")):
-                return True  # 費用為 0 時改讀同名的 _free 版本
+                return True  # 舊制零費用的完成訊息：已經沒有程式讀取，資料列仍留著，要不要刪由站方決定
             return any(
                 key.startswith(prefix) and key.endswith(suffix)
                 and key[len(prefix):len(key) - len(suffix)] in literals

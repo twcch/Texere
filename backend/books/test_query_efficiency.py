@@ -1,4 +1,5 @@
 """讀取成本回歸：書櫃查詢不隨作品增加，目錄與 AI 設定不載入全書正文。"""
+import json
 import re
 
 from django.contrib.auth import get_user_model
@@ -11,8 +12,10 @@ from django.urls import reverse
 from accounts.models import CreditTransaction
 from books.testing import publish_chapters
 
+from .duplication import duplicate_book
 from .llm.context import book_chat_context, book_context, chapters_context
 from .models import Book, Chapter, Character, LlmModel, PromptPresetField, Prop
+from .samples import style_sample_context
 from .utils import prompt_rows
 
 
@@ -155,14 +158,14 @@ class BookReadEfficiencyTests(TestCase):
         self.assertIn("作者的設定", chat)
         self.assertIn("設定 4", chat)
         self.assertNotIn("正文 1", chat)
-        self.assertTrue(all('"books_chapter"."content"' not in q["sql"] for q in queries))
+        self.assertTrue(all(not re.search(r'"(?:published_)?content"', q["sql"]) for q in queries))
         with self.assertNumQueries(2), CaptureQueriesContext(connection) as queries:
             outline = chapters_context(self.book, exclude=self.chapters[1])
         self.assertIn("（目前這一章）", outline)
         self.assertNotIn("設定 2", outline)
         self.assertIn("〔前面〕第一章", outline)
         self.assertIn("〔後面〕第三章", outline)
-        self.assertTrue(all('"books_chapter"."content"' not in q["sql"] for q in queries))
+        self.assertTrue(all(not re.search(r'"(?:published_)?content"', q["sql"]) for q in queries))
 
     def test_generation_keeps_exact_previous_tail_and_only_loads_its_body(self):
         self.book.characters.get(name="角色 0").chapters.add(self.chapters[3])
@@ -179,3 +182,87 @@ class BookReadEfficiencyTests(TestCase):
                         if '"books_chapter"."content"' in q["sql"].split(" FROM ", 1)[0]]
         self.assertEqual(len(body_queries), 1)
         self.assertIn(f'"books_chapter"."id" = {self.chapters[2].pk}', body_queries[0])
+
+
+class LongBookQueryTests(TestCase):
+    """章節、角色與物件變多時，查詢次數不變。
+
+    從 book.chapters 這類關聯只取部分欄位卻漏掉外鍵時，Django 會替每一列各補查一次；
+    結果完全正確，只是章節越多越慢，所以要用數量不同的作品比對才看得出來。
+    """
+
+    def setUp(self):
+        cache.clear()
+        self.addCleanup(cache.clear)
+        self.author = get_user_model().objects.create_superuser("long-author", birth_date="1980-01-01")
+        self.client.force_login(self.author)
+        self.book = Book.objects.create(owner=self.author, title="長篇作品")
+        self.grow(2)
+
+    def grow(self, count):
+        start = self.book.chapters.count() + 1
+        for number in range(start, start + count):
+            chapter = Chapter.objects.create(
+                book=self.book, order=number, title=f"第 {number} 回", content=f"正文 {number}",
+                status=Chapter.Status.DONE, word_count=3,
+            )
+            character = Character.objects.create(
+                book=self.book, name=f"角色 {number}", ai_notes="【第一章〈第 1 回〉】\n已經登場。",
+            )
+            prop = Prop.objects.create(book=self.book, name=f"物件 {number}")
+            for row in (chapter, character, prop):
+                row.prompt_details.create(label="設定", value="內容")
+            character.chapters.add(chapter)
+            prop.chapters.add(chapter)
+            self.book.style_samples.create(title=f"範文 {number}", content=f"範文內容 {number}")
+
+    def reorder(self):
+        ids = list(self.book.chapters.order_by("-order").values_list("pk", flat=True))
+        return self.client.put(
+            reverse("api:chapter_order", args=[self.book.pk]), json.dumps({"ids": ids}),
+            content_type="application/json",
+        )
+
+    def test_queries_stay_constant_as_chapters_characters_and_props_grow(self):
+        def last_chapter():
+            return self.book.chapters.order_by("order").last()
+
+        pages = {
+            "工作台": lambda: self.client.get(
+                reverse("books:studio_chapter", args=[self.book.pk, self.book.chapters.first().pk]),
+            ),
+            "續寫入口": lambda: self.client.get(reverse("books:studio", args=[self.book.pk])),
+            "匯出": lambda: self.client.get(reverse("books:export_book", args=[self.book.pk])),
+            "調整章節順序": self.reorder,
+            "後台作品頁": lambda: self.client.get(reverse("admin:books_book_change", args=[self.book.pk])),
+        }
+        services = {
+            "複製作品": lambda: duplicate_book(self.book),
+            "章節生成脈絡": lambda: book_context(self.book, last_chapter()),
+            "參考範文": lambda: style_sample_context(self.book),
+        }
+
+        def measure():
+            counts = {}
+            for name, run in (pages | services).items():
+                run()   # 先暖好文案與站台設定，只比較資料量造成的差異
+                with CaptureQueriesContext(connection) as queries:
+                    result = run()
+                if name in pages:
+                    self.assertIn(result.status_code, (200, 302), name)
+                counts[name] = len(queries)
+            return counts
+
+        before = measure()
+        self.grow(3)
+        self.assertEqual(measure(), before)
+
+    def test_admin_book_page_lists_parts_without_loading_long_text(self):
+        with CaptureQueriesContext(connection) as queries:
+            response = self.client.get(reverse("admin:books_book_change", args=[self.book.pk]))
+        self.assertContains(response, "長篇作品・第一章〈第 1 回〉")
+        self.assertContains(response, "角色 2")
+        self.assertContains(response, "物件 2")
+        for query in queries:
+            self.assertNotRegex(query["sql"], r'"books_chapter"\."(?:published_)?content"')
+            self.assertNotRegex(query["sql"], r'"books_(?:character|prop)"\."profile"')

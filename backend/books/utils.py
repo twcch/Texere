@@ -113,7 +113,7 @@ def count_chars(text: str) -> int:
 
     段落之間的空行是排版，不是作品；算進去等於向作者收排版的錢。
     """
-    return sum(1 for ch in text if not ch.isspace())
+    return sum(map(len, text.split()))   # 不帶參數的 split() 正好在 isspace() 為真的字元切開
 
 
 # 延伸加長時，原文至少要再長多少（1.25 = 至少加四分之一）
@@ -139,41 +139,35 @@ def suggest_model_for(book):
     return active_models().first()
 
 
-def own_book(request, book_id) -> Book:
-    """非本人作品一律 404，不洩漏作品是否存在。"""
-    book = get_object_or_404(Book.objects.select_related("genre"), pk=book_id, owner=request.user)
+def own_book(request, book_id, *, lock=False) -> Book:
+    """非本人作品一律 404，不洩漏作品是否存在；lock 在交易內鎖住作品列，並讀到等鎖之後的最新內容。"""
+    # 鎖定時不連分類一起查：等鎖期間分類若被改掉，PostgreSQL 只重讀作品列、JOIN 仍拿著舊的分類列，
+    # book.genre 會變成 None 而略過年齡檢查。鎖到之後才讀，拿到的就是現在的分類。
+    books = Book.objects.select_for_update() if lock else Book.objects.select_related("genre")
+    book = get_object_or_404(books, pk=book_id, owner=request.user)
     enforce_book_access(book, request.user)
     return book
 
 
-def own_chapter(request, book_id, chapter_id) -> Chapter:
-    """非本人作品的章節一律 404。book_id 也要對得上，不能只憑章節編號。"""
-    chapter = get_object_or_404(
-        Chapter.objects.select_related("book__genre"),
-        pk=chapter_id, book_id=book_id, book__owner=request.user,
+def _own_part(model, request, book_id, pk):
+    """非本人作品的章節、角色與物件一律 404。book_id 也要對得上，不能只憑編號。"""
+    part = get_object_or_404(
+        model.objects.select_related("book__genre"), pk=pk, book_id=book_id, book__owner=request.user,
     )
-    enforce_book_access(chapter.book, request.user)
-    return chapter
+    enforce_book_access(part.book, request.user)
+    return part
+
+
+def own_chapter(request, book_id, chapter_id) -> Chapter:
+    return _own_part(Chapter, request, book_id, chapter_id)
 
 
 def own_character(request, book_id, character_id) -> Character:
-    """非本人作品的角色一律 404。"""
-    character = get_object_or_404(
-        Character.objects.select_related("book__genre"),
-        pk=character_id, book_id=book_id, book__owner=request.user,
-    )
-    enforce_book_access(character.book, request.user)
-    return character
+    return _own_part(Character, request, book_id, character_id)
 
 
 def own_prop(request, book_id, prop_id) -> Prop:
-    """非本人作品的物件一律 404。"""
-    prop = get_object_or_404(
-        Prop.objects.select_related("book__genre"),
-        pk=prop_id, book_id=book_id, book__owner=request.user,
-    )
-    enforce_book_access(prop.book, request.user)
-    return prop
+    return _own_part(Prop, request, book_id, prop_id)
 
 
 def reset_stale_generating(book):

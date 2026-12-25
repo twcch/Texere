@@ -17,11 +17,12 @@ import time
 from urllib.parse import urlparse
 
 from django.conf import settings
+from django.core.exceptions import BadRequest, SuspiciousOperation
 from django.core.signing import salted_hmac
 from django.urls import Resolver404, resolve
 
 from .models import ActivityLog
-from .services import ensure_request_id, log_event, session_fingerprint
+from .services import ensure_request_id, log_event, session_fingerprint, storable_text
 
 # (分類, 穩定事件代碼, 後台中文說明, 主要對象類型)
 ROUTE_EVENTS = {
@@ -103,6 +104,11 @@ TARGET_LABELS = {
     "payment_order": "付款訂單",
 }
 
+# 路由參數只記這些：都是編號與列舉值，不含會員輸入的文字。
+LOGGED_ROUTE_PARAMETERS = {
+    "book_id", "chapter_id", "character_id", "entry_id", "support_pack_id", "order", "kind", "merchant_trade_no",
+}
+
 # 綠界的付款回呼永遠是匿名請求（伺服器對伺服器，或不帶 cookie 的跨站導回），
 # 但它們是金流稽核的核心——關掉匿名紀錄時也要照記，偽造的通知尤其要留下來。
 ALWAYS_LOGGED_ROUTES = {
@@ -127,7 +133,7 @@ def _identifier_fingerprint(value: str) -> str:
     登入失敗也要能追「同一個識別字被試了幾次」，但資料庫不該保存這個原值——
     它常常就是某個真實存在的帳號或信箱。
     """
-    value = str(value or "").strip().casefold()
+    value = storable_text(value or "").strip().casefold()
     if not value:
         return ""
     # salt 沿用舊站名，理由同 audit.services.session_fingerprint
@@ -179,9 +185,7 @@ def _default_success(request, response, *, after_actor_id=None) -> bool:
     if status >= 400:
         return False
     route_name = getattr(getattr(request, "resolver_match", None), "view_name", "")
-    if route_name == "accounts:login" and request.method == "POST":
-        return after_actor_id is not None and 300 <= status < 400
-    if route_name == "accounts:register" and request.method == "POST":
+    if route_name in ("accounts:login", "accounts:register") and request.method == "POST":
         return after_actor_id is not None and 300 <= status < 400
     if request.method not in ("GET", "HEAD", "OPTIONS"):
         content_type = response.get("Content-Type", "")
@@ -194,23 +198,88 @@ def _default_success(request, response, *, after_actor_id=None) -> bool:
 def _admin_event(route_name: str, method: str):
     """後台路由沒有一張對應表可查，只能從網址結尾推事件。
 
-    GET 打開新增／修改／刪除的表單只是「看了一眼」，要和真的送出區分開來，
+    打開新增／修改／刪除的頁面只是「看了一眼」，要和真的送出區分開來，
     否則後台紀錄會被一堆沒有實際異動的事件灌滿。
     """
     suffixes = {
-        "_changelist": ("admin.list_viewed", "查看後台資料列表"),
-        "_add": ("admin.add", "在後台新增資料"),
-        "_change": ("admin.change", "在後台查看或修改資料"),
-        "_delete": ("admin.delete", "在後台刪除資料"),
-        "_history": ("admin.history_viewed", "查看後台異動歷史"),
+        # 網址結尾: (只是打開來看, 真的送出)。清單頁的 POST 是批次動作或列表編輯，不是瀏覽。
+        "_changelist": (
+            ("admin.list_viewed", "查看後台資料列表"),
+            ("admin.list_submitted", "在後台送出資料列表（批次動作或列表編輯）"),
+        ),
+        "_add": (("admin.add_form_viewed", "在後台查看新增資料"), ("admin.add", "在後台新增資料")),
+        "_change": (("admin.change_form_viewed", "在後台查看或修改資料"), ("admin.change", "在後台查看或修改資料")),
+        "_delete": (("admin.delete_form_viewed", "在後台查看刪除確認頁"), ("admin.delete", "在後台刪除資料")),
+        "_history": (("admin.history_viewed", "查看後台異動歷史"),) * 2,
     }
-    for suffix, (action, description) in suffixes.items():
+    for suffix, events in suffixes.items():
         if route_name.endswith(suffix):
-            if method == "GET" and suffix in ("_add", "_change", "_delete"):
-                action += "_form_viewed"
-                description = description.replace("新增", "查看新增").replace("修改", "修改")
+            action, description = events[method not in ("GET", "HEAD")]
             return ActivityLog.Category.ADMIN, action, description, ""
     return ActivityLog.Category.ADMIN, "admin.page_viewed", "使用 Django 後台", ""
+
+
+def _parameters(request, source: str):
+    """request.GET 或 request.POST；讀不出來就當成沒有參數。
+
+    參數過多或表單不是 UTF-8 時，Django 每讀一次都擲例外；這時該做的事可能已經做完，不能連紀錄都留不下。
+    """
+    try:
+        return getattr(request, source)
+    except (BadRequest, SuspiciousOperation):
+        return {}
+
+
+def _request_details(request, response, response_data, action, kwargs) -> dict:
+    """每種請求都記的白名單明細：錯誤代碼、查詢參數的名稱（不含值）與路由參數。"""
+    details = {}
+    error = response_data.get("error")
+    if isinstance(error, dict) and error.get("code"):
+        details["error_code"] = str(error["code"])[:80]
+    query = _parameters(request, "GET")
+    if query:
+        details["query_keys"] = sorted(str(key)[:80] for key in query)[:30]
+    route_parameters = {key: value for key, value in kwargs.items() if key in LOGGED_ROUTE_PARAMETERS}
+    if route_parameters:
+        details["route_parameters"] = route_parameters
+    if action == "admin.list_submitted" and response.status_code < 400:
+        details["admin_action"] = _parameters(request, "POST").get("action", "")[:80]   # 執行了哪個批次動作
+    return details
+
+
+def _account_form_event(request, route_name, succeeded):
+    """登入、註冊與會員資料表單：同一個網址依結果或表單種類分成不同事件；其他請求回 None。"""
+    if request.method != "POST":
+        return None
+    if route_name == "accounts:login":
+        fingerprint = _identifier_fingerprint(_parameters(request, "POST").get("username", ""))
+        return (
+            "auth.login_succeeded" if succeeded else "auth.login_failed",
+            "登入成功" if succeeded else "登入失敗",
+            {"identifier_fingerprint": fingerprint} if fingerprint else {},
+        )
+    if route_name == "accounts:register":
+        return ("auth.registered", "註冊會員", {}) if succeeded else ("auth.registration_failed", "註冊失敗", {})
+    if route_name == "accounts:account":
+        form_type = _parameters(request, "POST").get("form_type", "")
+        if form_type == "password":
+            return "account.password_changed", "修改密碼", {"form_type": form_type}
+        return "account.profile_updated", "更新會員資料", {"form_type": form_type[:30]}
+    return None
+
+
+def _target_id(request, response, response_data, target_type, action, kwargs, actor_id):
+    """這次請求的對象：先看路由參數，新建的資源再從回應內容或轉址目的地取得 id。"""
+    if target_type == "user":
+        target_id = actor_id or ""
+    elif target_type == "support_pack" and request.method == "POST":
+        posted = _parameters(request, "POST")
+        target_id = posted.get("support_pack", "") or posted.get("pack", "")
+    else:
+        target_id = kwargs.get(TARGET_KWARGS.get(target_type, ""), "")
+    if not target_id and action.endswith(".created"):
+        target_id = response_data.get("id", "") or _redirect_kwargs(response).get(TARGET_KWARGS.get(target_type, ""), "")
+    return target_id
 
 
 def _event_context(request, response, *, before_actor_id, after_actor_id) -> dict:
@@ -226,97 +295,33 @@ def _event_context(request, response, *, before_actor_id, after_actor_id) -> dic
     if route_name.startswith("admin:"):
         category, action, description, target_type = _admin_event(route_name, method)
     else:
-        category, action, description, target_type = ROUTE_EVENTS.get(
-            (route_name, method),
-            (
-                ActivityLog.Category.HTTP,
-                "http.request",
-                "瀏覽頁面" if method in ("GET", "HEAD") else "送出請求",
-                "",
-            ),
-        )
+        category, action, description, target_type = ROUTE_EVENTS.get((route_name, method), (
+            ActivityLog.Category.HTTP, "http.request",
+            "瀏覽頁面" if method in ("GET", "HEAD") else "送出請求", "",
+        ))
 
     succeeded = _default_success(request, response, after_actor_id=after_actor_id)
-    details = {}
     response_data = _response_json(response)
-    error = response_data.get("error")
-    if isinstance(error, dict) and error.get("code"):
-        details["error_code"] = str(error["code"])[:80]
-    if request.GET:
-        details["query_keys"] = sorted(str(key)[:80] for key in request.GET.keys())[:30]
-    safe_kwargs = {
-        key: value
-        for key, value in kwargs.items()
-        if key in {
-            "book_id",
-            "chapter_id",
-            "character_id",
-            "entry_id",
-            "support_pack_id",
-            "order",
-            "kind",
-            "merchant_trade_no",
-        }
+    details = _request_details(request, response, response_data, action, kwargs)
+    form_event = _account_form_event(request, route_name, succeeded)
+    if form_event:
+        action, description, extra = form_event
+        details.update(extra)
+    event = {
+        "category": category, "action": action, "description": description, "succeeded": succeeded,
+        "target_type": target_type, "target_repr": "",
+        "target_id": _target_id(
+            request, response, response_data, target_type, action, kwargs, after_actor_id or before_actor_id,
+        ),
     }
-    if safe_kwargs:
-        details["route_parameters"] = safe_kwargs
-
-    if route_name == "accounts:login" and method == "POST":
-        succeeded = after_actor_id is not None and 300 <= response.status_code < 400
-        action = "auth.login_succeeded" if succeeded else "auth.login_failed"
-        description = "登入成功" if succeeded else "登入失敗"
-        fingerprint = _identifier_fingerprint(request.POST.get("username", ""))
-        if fingerprint:
-            details["identifier_fingerprint"] = fingerprint
-    elif route_name == "accounts:register" and method == "POST":
-        action = "auth.registered" if succeeded else "auth.registration_failed"
-        description = "註冊會員" if succeeded else "註冊失敗"
-    elif route_name == "accounts:account" and method == "POST":
-        form_type = request.POST.get("form_type", "")
-        if form_type == "password":
-            action, description = "account.password_changed", "修改密碼"
-        else:
-            action, description = "account.profile_updated", "更新會員資料"
-        details["form_type"] = form_type[:30]
-
-    if target_type == "user":
-        target_id = after_actor_id or before_actor_id or ""
-    elif target_type == "support_pack":
-        if method == "POST":
-            target_id = request.POST.get("support_pack", "") or request.POST.get("pack", "")
-        else:
-            target_id = kwargs.get("support_pack_id", "")
-    else:
-        target_id = kwargs.get(TARGET_KWARGS.get(target_type, ""), "")
-
-    if not target_id and action.endswith(".created"):
-        target_id = response_data.get("id", "")
-        if not target_id:
-            redirect_kwargs = _redirect_kwargs(response)
-            target_id = redirect_kwargs.get(TARGET_KWARGS.get(target_type, ""), "")
 
     context = getattr(request, "activity_context", {}) or {}
     details.update(context.get("details") or {})
-    category = context.get("category", category)
-    action = context.get("action", action)
-    description = context.get("description", description)
-    target_type = context.get("target_type", target_type)
-    target_id = context.get("target_id", target_id)
-    succeeded = context.get("succeeded", succeeded)
-    target_repr = context.get("target_repr", "")
-    if not target_repr and target_type and target_id:
-        target_repr = f"{TARGET_LABELS.get(target_type, target_type)} #{target_id}"
-
-    return {
-        "category": category,
-        "action": action,
-        "description": description,
-        "succeeded": succeeded,
-        "target_type": target_type,
-        "target_id": target_id,
-        "target_repr": target_repr,
-        "details": details,
-    }
+    event.update({key: context[key] for key in event if key in context})
+    if not event["target_repr"] and event["target_type"] and event["target_id"]:
+        label = TARGET_LABELS.get(event["target_type"], event["target_type"])
+        event["target_repr"] = f"{label} #{event['target_id']}"
+    return {**event, "details": details}
 
 
 class ActivityLogMiddleware:

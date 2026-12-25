@@ -1,11 +1,13 @@
 """首頁集合的版本化快取：命中不重算、寫入即失效、重讀仍重套公開與年齡權限。"""
+from datetime import timedelta
 from unittest.mock import patch
 
-from django.contrib.auth.models import AnonymousUser
+from django.contrib.auth.models import AnonymousUser, update_last_login
 from django.core.cache import cache
 from django.db import connection, transaction
 from django.test import TransactionTestCase, override_settings
 from django.test.utils import CaptureQueriesContext
+from django.utils import timezone
 
 from accounts.models import User
 from books.catalog_cache import (
@@ -53,6 +55,32 @@ class CatalogCacheTests(TransactionTestCase):
         version = catalog_version()
         self.books[0].title = "改名後的作品"
         self.books[0].save(update_fields=["title"])
+        self.assertGreater(catalog_version(), version)
+
+    def test_cards_show_the_same_update_date_with_and_without_the_cache(self):
+        """作品卡的「最近更新」是作品資料與最新發布章節取較晚者；命中快取時不能退回作品設定的修改日期。"""
+        published = timezone.now() - timedelta(days=3)
+        Book.objects.filter(pk=self.books[0].pk).update(updated_at=published - timedelta(days=90))
+        Chapter.objects.filter(book=self.books[0]).update(published_at=published)
+        with override_settings(CATALOG_CACHE_SECONDS=0):
+            uncached = home_collections(self.reader)["featured"]
+        home_collections(self.reader)
+        cached = home_collections(self.reader)["featured"]
+        dates = {book.pk: book.discovery_updated_at for book in uncached}
+        self.assertEqual(dates[self.books[0].pk], published)
+        self.assertEqual({book.pk: book.discovery_updated_at for book in cached}, dates)
+
+    def test_logging_in_keeps_the_snapshot_but_deactivating_an_author_does_not(self):
+        version = catalog_version()
+        update_last_login(User, self.reader)
+        self.author.set_password("Replacement-Password-2026!")
+        self.author.save(update_fields=["password"])
+        self.assertEqual(catalog_version(), version)
+        self.author.is_active = False
+        self.author.save(update_fields=["is_active"])
+        self.assertGreater(catalog_version(), version)
+        version = catalog_version()
+        self.author.save()
         self.assertGreater(catalog_version(), version)
 
     def test_home_collections_show_new_publications_after_the_bump(self):

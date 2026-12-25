@@ -6,12 +6,12 @@ from django.http import HttpResponse, JsonResponse
 from django.shortcuts import render
 from django.template.loader import render_to_string
 from django.urls import reverse
-from django.utils.http import url_has_allowed_host_and_scheme
 from django.views import defaults as error_views
 from django.views.decorators.http import require_GET
 
 from .defaults import DEFAULT_SITE_TEXTS
 from .models import SiteText
+from .redirects import same_site_url
 from .texts import site_text
 
 ERROR_PAGE_KEYS = {
@@ -107,15 +107,11 @@ def csrf_failure(request, reason=""):
     """
     # 回到原本那張表單：優先用 referer（表單本身可能是 POST-only 的送出端點），
     # 但只接受同站網址，免得這顆按鈕變成外站跳板。
-    referer = request.META.get("HTTP_REFERER") or ""
-    same_site = url_has_allowed_host_and_scheme(
-        referer, allowed_hosts={request.get_host()}, require_https=request.is_secure()
-    )
     return render(
         request,
         "csrf_failure.html",
         {
-            "retry_url": referer if same_site else request.path,
+            "retry_url": same_site_url(request, request.META.get("HTTP_REFERER")) or request.path,
             # 內部細節只在開發模式露出，正式站不對外洩漏
             "reason": _csrf_debug(request, reason) if settings.DEBUG else "",
         },

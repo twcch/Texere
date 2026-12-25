@@ -7,6 +7,7 @@
 快取鍵集中定義在這裡：任何會改動這三張表的地方都必須 delete 對應的鍵，
 否則後台改了字，前台要等到快取自然過期才看得到。
 """
+from uuid import uuid4
 
 from django.core.cache import cache
 from django.core.exceptions import ValidationError
@@ -18,6 +19,34 @@ from .hosts import openrouter_url_problem
 SITE_CONFIG_CACHE_KEY = "core.site_configuration"
 SITE_TEXT_CACHE_KEY = "core.site_texts"
 SYSTEM_PROMPT_CACHE_KEY = "core.system_prompts"
+TEXT_CACHE_SECONDS = 300
+
+# 快取鍵 → （版本代號, 已經解好的 {key: text}）；每個行程各留一份，見 _text_snapshot。
+_text_snapshots: dict[str, tuple[str, dict]] = {}
+
+
+def _text_snapshot(key: str, load) -> dict:
+    """整張表的 {key: text}；內容沒變就沿用行程裡已經解好的那一份。
+
+    快取後端每取一次值都會把整份資料重新反序列化。文案有一千多則，一次約 0.1 毫秒，
+    而工作台一頁會讀上萬次，光是解開資料就要一秒。所以快取裡只放一個短代號：
+    代號和手上這一份相同就直接用，不同或不見了才查資料庫。
+
+    寫入端照舊 delete 同一個快取鍵，下次讀取就會換代號並重新載入。
+    回傳的是全行程共用的那一份，呼叫端只能讀，不能改。
+    """
+    token = cache.get(key)
+    held = _text_snapshots.get(key)
+    if token is not None and held is not None and held[0] == token:
+        return held[1]
+    if token is None:
+        # 先立代號再查資料庫：查詢途中若有人改了內容並刪掉代號，這一份就對不上，不會被當成最新的。
+        token = uuid4().hex
+        if not cache.add(key, token, TEXT_CACHE_SECONDS):
+            token = cache.get(key) or token
+    values = load()
+    _text_snapshots[key] = (token, values)
+    return values
 
 
 class SiteConfiguration(models.Model):
@@ -215,11 +244,7 @@ class SiteText(models.Model):
 
         一頁動輒讀幾十則文案，逐則查資料庫等於逐則往返；整份撈起來反而最省。
         """
-        texts = cache.get(SITE_TEXT_CACHE_KEY)
-        if texts is None:
-            texts = dict(cls.objects.values_list("key", "text"))
-            cache.set(SITE_TEXT_CACHE_KEY, texts, 300)
-        return texts
+        return _text_snapshot(SITE_TEXT_CACHE_KEY, lambda: dict(cls.objects.values_list("key", "text")))
 
     @classmethod
     @transaction.atomic
@@ -301,11 +326,7 @@ class SystemPrompt(models.Model):
     @classmethod
     def all_prompts(cls) -> dict:
         """整張表一次撈成 {key: text} 並快取，理由同 SiteText.all_texts()。"""
-        prompts = cache.get(SYSTEM_PROMPT_CACHE_KEY)
-        if prompts is None:
-            prompts = dict(cls.objects.values_list("key", "text"))
-            cache.set(SYSTEM_PROMPT_CACHE_KEY, prompts, 300)
-        return prompts
+        return _text_snapshot(SYSTEM_PROMPT_CACHE_KEY, lambda: dict(cls.objects.values_list("key", "text")))
 
     @classmethod
     def sync_defaults(cls) -> int:

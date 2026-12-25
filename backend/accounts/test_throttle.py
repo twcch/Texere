@@ -14,7 +14,7 @@ from core.models import SiteConfiguration
 from core.texts import site_text
 
 from .models import InviteCode, User
-from .throttle import LIMITS, is_blocked, request_network
+from .throttle import LIMITS, is_blocked, record_failure, request_network
 
 PASSWORD = "correct-horse-battery-staple"
 ATTACKER_IP = "185.199.108.7"
@@ -81,6 +81,13 @@ class LoginThrottleTests(TestCase):
         for index in range(LIMITS["login"]["id"]):
             self.attempt("victim", "wrong", ip=f"185.{index % 250}.10.7")
         self.assert_blocked(self.attempt("victim", PASSWORD, ip=OTHER_IP))
+
+    def test_random_usernames_cannot_push_out_a_locked_account(self):
+        for _ in range(LIMITS["login"]["id"]):
+            record_failure("login", identifier="victim")
+        for number in range(1000):
+            record_failure("login", identifier=f"noise-{number}")
+        self.assertTrue(is_blocked("login", identifier="victim"))
 
     def test_password_spraying_from_one_network_hits_the_network_limit(self):
         User.objects.create_user("target", password=PASSWORD, birth_date="1990-01-01")

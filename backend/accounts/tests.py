@@ -14,7 +14,6 @@ from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 from django.contrib import admin as django_admin
-from django.contrib.auth.models import AnonymousUser
 from django.contrib.messages import get_messages
 from django.core.cache import cache
 from django.core.exceptions import ValidationError
@@ -356,9 +355,6 @@ class SupportPackPurchaseTests(TestCase):
                     (True, "available") if payable else (False, "payment_unavailable"),
                 )
                 self.assertTrue(_support_pack_card(free, self.user, now, payable)["can_purchase"])
-        visitor = _support_pack_card(paid, AnonymousUser(), now, False)
-        self.assertEqual((visitor["can_purchase"], visitor["status"]), (False, "payment_unavailable"))
-        self.assertTrue(_support_pack_card(paid, AnonymousUser(), now, True)["can_purchase"])
 
         settle(self.user, paid, at=now)
         cooling = _support_pack_card(paid, self.user, now, False)

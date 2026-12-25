@@ -106,6 +106,25 @@ test('sessionStorage cache survives reload, remains target-specific, and isolate
   assert.equal(next.calls.length, 1); assert.ok(first.state.has(key())); assert.ok(first.state.has(key('character:11')));
 });
 
+test('a long settings snapshot is stored as a short fingerprint that still detects changes', async () => {
+  const settings = JSON.stringify({ chapter: '正文'.repeat(60000) }), page = harness();
+  const target = { ...page.descriptor, snapshotKey: settings };
+  page.start(target); await tick();
+  assert.equal(page.list.children.length, 5);
+  const saved = page.state.get(key());
+  assert.ok(saved.length < 4000, `分頁暫存只有約 500 萬字，每個目標不能存整份設定（${saved.length} 字）`);
+  const same = harness({ state: page.state }); same.open(target); await tick();
+  assert.equal(same.insertButton().disabled, false, 'the same settings keep the ideas usable after a reload');
+  const changed = harness({ state: page.state }); changed.open({ ...target, snapshotKey: settings + '。' }); await tick();
+  assert.equal(changed.insertButton().disabled, true);
+  // 改版前存下的完整快照也要能比對，升級後才不會讓已付費的構想失效。
+  const legacy = JSON.parse(saved);
+  Object.assign(legacy, { snapshotKey: settings, ideasSnapshot: settings });
+  legacy.descriptor.snapshotKey = settings;
+  const upgraded = harness({ state: new Map([[key(), JSON.stringify(legacy)]]) }); upgraded.open(target); await tick();
+  assert.equal(upgraded.insertButton().disabled, false);
+});
+
 test('changed story/model snapshot displays stale cards with disabled insertion and requires explicit fresh paid batch', async () => {
   const page = harness(); page.start(); await tick();
   const updated = { ...page.descriptor, snapshotKey: 'story-2:model-B' };

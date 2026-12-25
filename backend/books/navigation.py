@@ -40,8 +40,6 @@ def append_journey(url, query):
 
 def journey_context(request, *, seed_book=None, seed_chapter=None):
     """周邊頁只延續白名單探索來源與重新授權的穩定 ID，不保存正文。"""
-    from django.db.models import Q
-
     from core.api import clean_id
     from core.texts import site_text
 
@@ -53,9 +51,7 @@ def journey_context(request, *, seed_book=None, seed_chapter=None):
     chapter_id = clean_id(request.GET.get("return_chapter"))
     back = label = ""
     if book_id:
-        book = Book.objects.for_age(request.user).filter(pk=book_id, owner__is_active=True).filter(
-            Q(is_public=True) | Q(owner_id=request.user.pk),
-        ).only("pk").first()
+        book = Book.objects.for_age(request.user).readable_by(request.user).filter(pk=book_id).only("pk").first()
         if book:
             published = Chapter.objects.published().filter(book_id=book.pk)
             chapter = published.filter(pk=chapter_id).only("pk", "order").first() if chapter_id else None

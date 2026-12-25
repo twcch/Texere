@@ -2,7 +2,6 @@
    封面插畫與白色題簽沿用 catalog.css，這裡只依縮圖寬度調整 --cover-title-size；
    題簽貼在封面左上，所以圖庫的單選圓點放在右上角。 */
 .cover-heading { margin: 12px 0 32px; }
-.cover-heading .page-lede { margin-bottom: 0; }
 .cover-form { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 40px; align-items: start; }
 .cover-errors { grid-column: 1 / -1; padding: 16px 20px; border: 2px solid var(--color-danger-border); border-radius: var(--radius-md); background: var(--color-danger-bg); color: var(--color-danger); font-weight: 700; }
 .cover-errors p { margin: 0; }

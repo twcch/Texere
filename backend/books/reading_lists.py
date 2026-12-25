@@ -4,7 +4,6 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
 from django.db import transaction
-from django.db.models import Exists, F, OuterRef, Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.cache import never_cache
@@ -16,7 +15,7 @@ from core.texts import site_text
 
 from .age_access import enforce_book_access
 from .list_models import ReadingList, ReadingListItem
-from .models import Book, Chapter
+from .models import Book
 
 
 class ReadingListForm(forms.ModelForm):
@@ -40,17 +39,15 @@ class ReadingListForm(forms.ModelForm):
 
 
 def _books(user, *, own=False):
-    query = Book.objects.for_age(user).filter(owner__is_active=True)
-    query = query.filter(Q(is_public=True) | Q(owner_id=user.pk)) if own else query.filter(is_public=True)
-    return query.annotate(_has_done=Exists(Chapter.objects.published().filter(book_id=OuterRef("pk")))).filter(_has_done=True)
+    if own:
+        return Book.objects.for_age(user).readable_by(user).with_published_chapter()
+    return Book.objects.listed_for(user)
 
 
 def _own_list(request, list_id, *, lock=False):
     queryset = ReadingList.objects.filter(user=request.user)
     if lock:
         # 先鎖住書單列，重送／同時加入不會略過品項上限。
-        if not queryset.filter(pk=list_id).update(updated_at=F("updated_at")):
-            raise Http404
         queryset = queryset.select_for_update()
     return get_object_or_404(queryset, pk=list_id)
 
@@ -90,7 +87,7 @@ def reading_list(request, list_id):
         "cover_key", "default_cover_key", "cover_image",
         "owner__id", "owner__username", "owner__pen_name",
         "genre__id", "genre__name", "genre__is_age_restricted",
-    ).with_published_stats().order_by("-reading_list_items__created_at", "-pk")
+    ).with_published_stats().with_discovery_date().order_by("-reading_list_items__created_at", "-pk")
     page = Paginator(books, 12).get_page(request.GET.get("page"))
     unavailable_count = max(reading_list.items.count() - page.paginator.count, 0) if own else 0
     # 加入選單僅查本人可見收藏；不把私人作品或不合資格作品放入其他訪客的表單。
@@ -127,9 +124,7 @@ def edit_reading_list(request, list_id):
 def add_list_book(request, list_id):
     reading_list = _own_list(request, list_id, lock=True)
     book_id = clean_id(request.POST.get("book_id"))
-    book = get_object_or_404(Book.objects.select_related("genre").filter(
-        Q(is_public=True) | Q(owner=request.user), owner__is_active=True,
-    ), pk=book_id)
+    book = get_object_or_404(Book.objects.select_related("genre").readable_by(request.user), pk=book_id)
     enforce_book_access(book, request.user)
     if not book.published_chapters().exists():
         raise Http404

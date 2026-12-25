@@ -86,30 +86,29 @@ def repair_json(text: str) -> str:
     return repaired
 
 
-def _load_character_ai_note_payload(raw: str) -> tuple[dict, str]:
-    """容錯讀取角色 AI 註記 JSON，回傳 payload 與實際使用的修補層級。"""
-    text = strip_code_fence(str(raw or ""))
+def _json_candidates(text: str):
+    """由嚴到寬列出要試讀的版本與層級；前一種讀得出來就不必修補後面的。"""
+    yield text, ""
+    # 模型偶爾在 JSON 前後多寫幾句話：先試只取最外層的大括號區間。
+    # 但被截斷的回應沒有收尾的 }，裁到最後一個 } 會把寫到一半的欄位整個砍掉——
+    # 所以「只去掉開頭贅字」的版本要單獨留一個候選，且排在裁切版前面修補。
     start, end = text.find("{"), text.rfind("}")
-    from_brace = text[start:] if start >= 0 else text
     trimmed = text[start:end + 1] if 0 <= start < end else text
-    candidates = (
-        (text, ""),
-        (trimmed, "trimmed"),
-        (repair_json(from_brace), "repaired"),
-        (repair_json(trimmed), "repaired"),
-    )
-    tried = set()
-    for candidate, mode in candidates:
-        if not candidate or candidate in tried:
-            continue
-        tried.add(candidate)
+    yield trimmed, "trimmed"                                              # 前後有贅字，本體是完整的
+    yield repair_json(text[start:] if start >= 0 else text), "repaired"   # 括號打錯或被截斷
+    yield repair_json(trimmed), "repaired"                                # 前後有贅字、本體又打錯
+
+
+def _load_json_object(text: str) -> tuple[dict, str] | None:
+    """把模型回的東西讀成 dict，並回報用了哪一層才讀得出來；都讀不出來回 None。"""
+    for candidate, mode in _json_candidates(text):
         try:
             payload = json.loads(candidate)
         except (ValueError, TypeError):
             continue
         if isinstance(payload, dict):
             return payload, mode
-    raise LlmError(CHARACTER_AI_NOTE_ERROR)
+    return None
 
 
 def _note_character_id(value) -> int | None:
@@ -133,7 +132,10 @@ def parse_character_ai_note_updates(raw: str, allowed_ids, record=None) -> dict[
     合法的「本章沒有新事實」；未知角色、空 note 與重複 id 直接忽略。模型偶爾把
     updates 回成 ``{"1": "…"}`` 時也接受，其他形狀則視為不可用回應。
     """
-    payload, repair = _load_character_ai_note_payload(raw)
+    loaded = _load_json_object(strip_code_fence(str(raw or "")))
+    if loaded is None:
+        raise LlmError(CHARACTER_AI_NOTE_ERROR)
+    payload, repair = loaded
     if repair:
         logger.warning("character AI notes JSON needed repair (%s)", repair)
         if record is not None:
@@ -197,32 +199,8 @@ def load_prompt_fill(raw: str) -> tuple[dict, str]:
     （那一次呼叫的供應商費用是真的付掉了）。
     """
     text = strip_code_fence(raw)
-    try:
-        payload = json.loads(text)
-        if isinstance(payload, dict):
-            return payload, ""
-    except (ValueError, TypeError):
-        pass
-
-    # 模型偶爾在 JSON 前後多寫幾句話：先試只取最外層的大括號區間。
-    # 但被截斷的回應沒有收尾的 }，裁到最後一個 } 會把寫到一半的欄位整個砍掉——
-    # 所以「只去掉開頭贅字」的版本要單獨留一個候選，且排在裁切版前面修補。
-    start, end = text.find("{"), text.rfind("}")
-    from_brace = text[start:] if start >= 0 else text
-    trimmed = text[start:end + 1] if 0 <= start < end else text
-
-    candidates = (
-        (trimmed, "trimmed"),                  # 前後有贅字，本體是完整的
-        (repair_json(from_brace), "repaired"),  # 括號打錯或被截斷
-        (repair_json(trimmed), "repaired"),     # 前後有贅字、本體又打錯
-    )
-    for candidate, mode in candidates:
-        try:
-            payload = json.loads(candidate)
-        except (ValueError, TypeError):
-            continue
-        if isinstance(payload, dict):
-            return payload, mode
+    if loaded := _load_json_object(text):
+        return loaded
 
     salvaged = _salvage_fill(text)
     if salvaged is not None:

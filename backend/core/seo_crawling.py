@@ -5,12 +5,13 @@ from urllib.parse import urlencode
 from xml.etree import ElementTree
 
 from django.core.paginator import EmptyPage, PageNotAnInteger, Paginator
-from django.db.models import Count, Exists, Max, OuterRef, Subquery
+from django.db.models import Exists, Max, OuterRef, Subquery
 from django.db.models.functions import Coalesce, Greatest
 from django.http import Http404, HttpResponse
 from django.urls import reverse
 from django.views.decorators.http import require_safe
 
+from books.chapter_publication import published_number
 from books.models import Chapter, Genre
 
 from .seo_policy import (
@@ -70,13 +71,8 @@ def _section_items(section):
     if section == "chapters":
         # 閱讀網址使用全部已發布章節的序號，包含舊空章；不能用稀疏的 raw order，
         # 也不能只在有正文的章節內重新編號，否則會指到不同的正文。
-        completed_rank = (
-            Chapter.objects.published().filter(
-                book_id=OuterRef("book_id"), order__lte=OuterRef("order"),
-            ).order_by().values("book_id").annotate(value=Count("pk")).values("value")
-        )
         chapters = (
-            public_chapters().annotate(_seo_order=Subquery(completed_rank))
+            public_chapters().annotate(_seo_order=published_number())
             .order_by("book_id", "order", "pk").values("book_id", "_seo_order", "published_at")
         )
         return _QueryItems(chapters, lambda row: _Entry(

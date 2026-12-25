@@ -8,7 +8,6 @@
     <a class="workspace-back" href="{% url 'books:my_books' %}">
       {% t "studio.back" %}
     </a>
-    <span class="workspace-brand-mark" aria-hidden="true">{% include "partials/icon.html" with name="pen" %}</span>
     <div class="workspace-title-block">
       <span class="workspace-eyebrow">{% t "ui.studio_workspace" %}</span>
       <strong data-book-title title="{{ book.title }}">{{ book.title }}</strong>

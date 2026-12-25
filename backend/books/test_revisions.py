@@ -8,11 +8,13 @@ from django.core.cache import cache
 from django.db import DatabaseError, connection
 from django.http import Http404
 from django.test import RequestFactory, TestCase
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
 from core.models import SiteConfiguration
 from core.testing import keep_database_connection
+from core.texts import site_text
 
 from .api import generations
 from .endpoints.chapters import _update_chapter
@@ -115,6 +117,15 @@ class ChapterRevisionTests(TestCase):
         response = self.client.get(reverse("books:reader", args=[self.book.pk]))
         self.assertContains(response, "目前公開正文")
         self.assertNotContains(response, "不應外洩的歷史原稿")
+
+    def test_the_list_does_not_load_the_text_of_every_revision(self):
+        self.edit("目前正文")
+        with CaptureQueriesContext(connection) as queries:
+            self.assertEqual(self.client.get(self.list_url).status_code, 200)
+        listed = [query["sql"] for query in queries if 'FROM "books_chapterrevision"' in query["sql"]]
+        self.assertTrue(listed)
+        for sql in listed:
+            self.assertNotIn('"books_chapterrevision"."content"', sql)
 
     def test_duplicate_content_does_not_create_duplicate_snapshots(self):
         for _ in range(3):
@@ -299,6 +310,14 @@ class ChapterRevisionTests(TestCase):
                          ("不應外洩的歷史原稿", Chapter.Status.DONE, ""))
         self.assertEqual(self.author.credits, 1000)
         self.assertFalse(self.chapter.revisions.filter(content="版本存不下的新稿").exists())
+
+    def test_a_first_generation_that_cannot_be_versioned_gives_the_reason_once(self):
+        """片段也存不進版本時，保留草稿的說明與失敗原因是同一句，不重複顯示兩遍。"""
+        Chapter.objects.filter(pk=self.chapter.pk).update(content="", word_count=0, status=Chapter.Status.DRAFT)
+        with patch("books.revisions.save_revision", side_effect=RevisionStorageError), \
+                self.assertLogs("books.endpoints.generation", "ERROR"):
+            events = self.generate(iter(["版本存不下的新稿"]))
+        self.assertEqual(events[-1]["error"], site_text("revision.failed"))
 
     def test_failed_ai_rewrite_retains_the_original_and_its_version_without_partial_overwrite(self):
         def broken():

@@ -124,6 +124,14 @@ def _is_sensitive_key(key: str) -> bool:
     return any(part in normalized for part in SENSITIVE_KEY_PARTS)
 
 
+def storable_text(value, limit: int | None = None) -> str:
+    """資料庫收得下的文字：PostgreSQL 不收空字元與落單的 surrogate，夾帶一個就整筆寫不進去，等於可以躲掉稽核。
+
+    直接拿掉而不換成「?」：欄位名稱要拼回原樣，敏感欄位的遮罩才對得上。
+    """
+    return str(value).replace("\x00", "").encode("utf-8", "ignore").decode("utf-8")[:limit]
+
+
 def sanitize_details(value: Any, *, key: str = "", depth: int = 0):
     """把 details 限制成小型 JSON，並對敏感欄位做最後一道遮罩。"""
     if key and _is_sensitive_key(key):
@@ -133,14 +141,14 @@ def sanitize_details(value: Any, *, key: str = "", depth: int = 0):
     if value is None or isinstance(value, (bool, int, float)):
         return value
     if isinstance(value, str):
-        return value[:MAX_DETAIL_STRING]
+        return storable_text(value, MAX_DETAIL_STRING)
     if isinstance(value, Mapping):
         cleaned = {}
         for index, (child_key, child_value) in enumerate(value.items()):
             if index >= MAX_DETAIL_ITEMS:
                 cleaned["_truncated"] = True
                 break
-            child_key = str(child_key)[:80]
+            child_key = storable_text(child_key, 80)
             cleaned[child_key] = sanitize_details(
                 child_value, key=child_key, depth=depth + 1
             )
@@ -151,7 +159,7 @@ def sanitize_details(value: Any, *, key: str = "", depth: int = 0):
         if len(items) > MAX_DETAIL_ITEMS:
             cleaned.append("[TRUNCATED]")
         return cleaned
-    return str(value)[:MAX_DETAIL_STRING]
+    return storable_text(value, MAX_DETAIL_STRING)
 
 
 def _actor_snapshot(actor=None, *, actor_id=None, actor_label="") -> tuple[int | None, str]:
@@ -207,7 +215,7 @@ def log_event(
                 actor = request_user
         session_hash = session_hash or session_fingerprint(request)
         ip = masked_ip(request)
-        user_agent = request.META.get("HTTP_USER_AGENT", "")[:300]
+        user_agent = storable_text(request.META.get("HTTP_USER_AGENT", ""), 300)
     else:
         request_id = request_id or uuid.uuid4()
         route_name = ""
@@ -226,16 +234,16 @@ def log_event(
             actor_id=actor_id,
             actor_label=actor_label,
             category=category,
-            action=str(action)[:80],
-            description=str(description)[:255],
+            action=storable_text(action, 80),
+            description=storable_text(description, 255),
             succeeded=bool(succeeded),
             source=source,
-            target_type=str(target_type or "")[:40],
-            target_id=str(target_id or "")[:64],
-            target_repr=str(target_repr or "")[:200],
+            target_type=storable_text(target_type or "", 40),
+            target_id=storable_text(target_id or "", 64),
+            target_repr=storable_text(target_repr or "", 200),
             route_name=route_name[:150],
             method=method[:10],
-            path=path[:500],
+            path=storable_text(path, 500),
             status_code=status_code,
             duration_ms=max(0, duration_ms) if duration_ms is not None else None,
             session_fingerprint=session_hash[:32],

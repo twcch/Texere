@@ -1,10 +1,12 @@
 """構想參考的正文連續性、長篇預算、固定查詢量與五筆輸出合約。"""
 import json
+from datetime import timedelta
 
 from django.core.cache import cache
 from django.db import connection
 from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
+from django.utils import timezone
 
 from accounts.models import User
 from core.models import SystemPrompt
@@ -119,6 +121,25 @@ class IdeaContextTests(TestCase):
         self.assertNotEqual(original, changed)
         Character.objects.filter(pk=self.lead.pk).update(sort_order=9)
         self.assertNotEqual(changed, idea_story_version(self.book))
+
+    def test_refreshing_a_generation_claim_does_not_change_the_version(self):
+        """另一章生成途中每分鐘只更新時間；開始、寫完、途中改提示與再生成一次仍要讓構想過期。"""
+        chapters = Chapter.objects.filter(pk=self.previous.pk)
+        before = idea_story_version(self.book)
+        chapters.update(status=Chapter.Status.GENERATING, generation_token="first", updated_at=timezone.now())
+        claimed = idea_story_version(self.book)
+        self.assertNotEqual(claimed, before)
+        chapters.update(updated_at=timezone.now() + timedelta(minutes=1))
+        self.assertEqual(idea_story_version(self.book), claimed)
+        for change in ({"prompt": "途中改了提示"}, {"title": "途中改了章名"}, {"generation_token": "second"}):
+            with self.subTest(change=change):
+                current = idea_story_version(self.book)
+                chapters.update(**change)
+                self.assertNotEqual(idea_story_version(self.book), current)
+        chapters.update(status=Chapter.Status.DONE, updated_at=timezone.now() + timedelta(minutes=2))
+        finished = idea_story_version(self.book)
+        self.assertNotEqual(finished, claimed)
+        self.assertNotEqual(finished, before)
 
     def test_system_prompt_can_be_edited_in_backend_and_has_safe_nonempty_fallback(self):
         SystemPrompt.objects.update_or_create(key=PROMPT_IDEAS, defaults={"name": "構想", "text": "自訂五個構想格式"})

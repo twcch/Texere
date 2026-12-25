@@ -146,7 +146,7 @@ def _delete_chapter(request, chapter):
     with transaction.atomic():
         # 擁有權查核後可能已有另一個請求重排章次，補洞必須依交易內的最新位置。
         # 同時鎖住此章，讓生成或排序不能在本次刪除途中換掉它的狀態／位置。
-        chapter = book.chapters.select_for_update().only("pk", "order", "status").filter(pk=chapter.pk).first()
+        chapter = book.chapters.select_for_update().only("book", "order", "status").filter(pk=chapter.pk).first()
         if chapter is None or chapter.status == Chapter.Status.GENERATING:
             return _busy()
         deleted_id = chapter.pk
@@ -171,8 +171,8 @@ def _delete_chapter(request, chapter):
             followers.update(order=F("order") - offset - 1)
         # 刪的通常是眼前這章，要有地方去：優先退回前一章；刪的是第一章就前進到遞補上來的那章
         neighbor = (
-            book.chapters.filter(order__lt=deleted_order).only("pk").order_by("-order").first()
-            or book.chapters.only("pk").order_by("order").first()
+            book.chapters.filter(order__lt=deleted_order).only("book").order_by("-order").first()
+            or book.chapters.only("book").order_by("order").first()
         )
         # 唯一的一章也可以刪；刪完整本沒有章節，退回工作台入口由它補一章空白的第一章
         next_url = _chapter_url(book.pk, neighbor.pk) if neighbor else _studio_url(book.pk)
@@ -202,7 +202,7 @@ def chapter_order(request, book_id):
             offset = max(max(existing.values()), len(ids)) + 1
             book.chapters.update(order=F("order") + offset)
             _update_order(book.chapters.all(), ids, field="order")
-    chapters = book.chapters.only("pk", "order").order_by("order")
+    chapters = book.chapters.only("book", "order").order_by("order")
     set_audit_context(
         request,
         target_type="book",

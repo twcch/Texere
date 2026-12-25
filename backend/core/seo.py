@@ -6,10 +6,12 @@ from urllib.parse import urlencode
 from django.urls import reverse
 from django.utils.html import strip_tags
 
+from .media import COVER_SIZE
 from .seo_policy import book_is_public
 from .seo_urls_helpers import absolute_url, indexing_enabled
 from .texts import site_text
 
+SOCIAL_COVER_SIZE = (1200, 630)   # static/images/social-cover.png
 INDEX_ROBOTS = "index, follow, max-image-preview:large"
 NOINDEX_ROBOTS = "noindex, follow"
 
@@ -131,13 +133,18 @@ def prepare_seo(context):
         page = context.get("page_obj")
         if page is not None and page.number > 1:
             title += "｜" + site_text("seo.page_number", n=page.number)
-        image = absolute_url(request, "/static/images/social-cover.png")
+        image, image_size, image_alt = (
+            absolute_url(request, "/static/images/social-cover.png"), SOCIAL_COVER_SIZE, site_text("seo.image_alt"),
+        )
         book_for_image = context.get("book") if name in {"books:book_detail", "books:reader", "books:reader_chapter"} else None
         if book_for_image is not None and getattr(book_for_image, "cover_image", None):
             # 作者上傳的封面才是作品自己的圖；圖庫插畫與全站分享圖一樣是通用素材。
-            image = absolute_url(request, book_for_image.cover_image.url)
+            image, image_size, image_alt = (
+                absolute_url(request, book_for_image.cover_image.url), COVER_SIZE, book_for_image.title,
+            )
         result.update(title=f"{summary(title, 100)} — {brand}", description=summary(description), canonical=canonical,
-                      public=True, image=image, image_alt=site_text("seo.image_alt"))
+                      public=True, image=image, image_alt=image_alt,
+                      image_width=image_size[0], image_height=image_size[1])
         is_indexable = bool(indexable and indexing_enabled(request) and "ad_preview" not in request.GET)
         result.update(indexable=is_indexable, robots=INDEX_ROBOTS if is_indexable else NOINDEX_ROBOTS)
         if indexable:

@@ -18,6 +18,10 @@ class CoverArt:
         return f"images/editorial/cover-{self.key}-small.webp"
 
     @property
+    def medium_path(self):
+        return f"images/editorial/cover-{self.key}-medium.webp"
+
+    @property
     def text_key(self):
         return f"cover.art_{self.key}"
 

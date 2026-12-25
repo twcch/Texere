@@ -8,7 +8,7 @@ from django.apps import apps
 from django.contrib import admin
 from django.contrib.auth.models import AnonymousUser
 from django.core.cache import cache
-from django.db import connection
+from django.db import connection, transaction
 from django.test import RequestFactory, TestCase
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
@@ -18,6 +18,9 @@ from books.testing import publish_chapters
 
 from .age_access import AgeRestricted, book_access_reason, enforce_book_access
 from .models import Book, Chapter, Character, Genre, Prop
+from .recap_models import ChapterRecap
+from .sample_models import StyleSample
+from .utils import own_book
 
 
 class AgeAccessTestCase(TestCase):
@@ -193,6 +196,33 @@ class RestrictedAuthorTests(AgeAccessTestCase):
         self.assertEqual((Book.objects.count(), Chapter.objects.count()), before)
 
 
+class LockedBookTests(AgeAccessTestCase):
+    def test_locking_a_book_does_not_join_the_genre(self):
+        """等鎖期間分類可能剛被改成限制級。鎖定的查詢若連分類一起 JOIN，PostgreSQL 等到鎖之後只重讀作品列，
+        對不上舊的分類列，book.genre 會變成 None 而略過年齡檢查；所以分類要在鎖到之後才讀。"""
+        request = RequestFactory().get("/")
+        request.user = self.author
+        with transaction.atomic(), CaptureQueriesContext(connection) as queries:
+            book = own_book(request, self.book.pk, lock=True)
+        self.assertEqual(book.genre, self.genre)
+        locking = [query["sql"] for query in queries if "FOR UPDATE" in query["sql"]]
+        self.assertEqual(len(locking), 1)
+        self.assertNotIn("JOIN", locking[0])
+
+    def test_saving_reading_progress_does_not_join_the_genre_while_locking(self):
+        """會員的閱讀進度也會鎖作品列，原因同上；這裡仍會連到作者（要篩選帳號啟用）。"""
+        self.client.force_login(self.adult)
+        with CaptureQueriesContext(connection) as queries:
+            response = self.client.put(
+                reverse("api:reading_progress", args=[self.book.pk]),
+                {"chapterId": str(self.chapter.pk), "ratio": 0.4}, content_type="application/json",
+            )
+        self.assertEqual(response.status_code, 200)
+        locking = [query["sql"] for query in queries if 'FOR UPDATE OF "books_book"' in query["sql"]]
+        self.assertEqual(len(locking), 1)
+        self.assertNotIn("books_genre", locking[0])
+
+
 class RestrictedAdminTests(AgeAccessTestCase):
     def test_staff_or_superuser_status_does_not_bypass_content_filters(self):
         self.young.is_staff = True
@@ -200,7 +230,9 @@ class RestrictedAdminTests(AgeAccessTestCase):
         self.young.save()
         request = RequestFactory().get("/admin/")
         request.user = self.young
-        for obj in (self.book, self.chapter, self.character, self.prop):
+        sample = StyleSample.objects.create(book=self.book, content="RESTRICTED_SAMPLE")
+        recap = ChapterRecap.objects.create(chapter=self.chapter, summary="RESTRICTED_RECAP")
+        for obj in (self.book, self.chapter, self.character, self.prop, sample, recap):
             with self.subTest(model=type(obj).__name__):
                 model_admin = admin.site._registry[type(obj)]
                 self.assertFalse(model_admin.get_queryset(request).filter(pk=obj.pk).exists())

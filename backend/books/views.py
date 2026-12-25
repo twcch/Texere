@@ -13,7 +13,7 @@ from uuid import uuid4
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core import signing
-from django.db.models import Prefetch, Q, Sum
+from django.db.models import Exists, OuterRef, Prefetch, Q, Sum
 from django.http import Http404, HttpResponsePermanentRedirect
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -25,6 +25,7 @@ from accounts.models import SupportPack
 from accounts.services import SupportPackPurchaseError, purchase_support_pack
 from audit.models import ActivityLog
 from audit.services import log_event, set_audit_context
+from core.api import clean_text
 from core.models import SiteConfiguration
 from core.task_return import issue_return_task, resolve_return_task, task_return_context, task_url
 from core.texts import site_text
@@ -96,9 +97,7 @@ def shelf(request):
 @never_cache
 def reader(request, book_id, order=None):
     """/books/<id>/ 與 /books/<id>/chapters/<章次>/：後者可直接分享到某一章。"""
-    book = get_object_or_404(Book.objects.select_related("owner", "genre").filter(owner__is_active=True), pk=book_id)
-    if not book.is_public and book.owner_id != request.user.id:
-        raise Http404
+    book = get_object_or_404(Book.objects.select_related("owner", "genre").readable_by(request.user), pk=book_id)
     enforce_book_access(book, request.user)
     # 目錄只讀章名與章次；長篇作品的正文只取目前正在閱讀的一章。
     chapters = [as_published_chapter(c, include_content=False) for c in
@@ -157,9 +156,11 @@ def my_books(request):
     books = (
         request.user.books.for_age(request.user).select_related("genre")
         .with_chapter_stats()
+        # 閱讀頁只列已發布的章節；只看「已生成」會給出點進去沒有內容的連結。
+        .annotate(has_published_chapter=Exists(Chapter.objects.published().filter(book_id=OuterRef("pk"))))
         .order_by("sort_order", "-updated_at")
     )
-    query = request.GET.get("q", "").strip()[:200]
+    query = clean_text(request.GET, "q").strip()[:200]
     state = request.GET.get("state", "")
     state = state if state in {"serial", "finished"} else ""
     if query:
@@ -210,9 +211,9 @@ def _create_book(request):
     新作品一律從私人開始，寫到想見人再由作者自己在工作台公開。
     """
     data = {
-        "title": request.POST.get("title", "").strip(),
+        "title": clean_text(request.POST, "title").strip(),
         "genre": request.POST.get("genre", ""),
-        "blurb": request.POST.get("blurb", "").strip(),
+        "blurb": clean_text(request.POST, "blurb").strip(),
     }
     if not data["title"]:
         return _render_new_book(request, data, {"title": site_text("newbook.error_title")})
@@ -283,7 +284,7 @@ def _id_url_template(name: str, *args) -> str:
 @login_required
 @never_cache
 def studio(request, book_id, chapter_id=None):
-    """工作台。六個分頁共用同一個頁面，切換由前端處理。
+    """工作台。五個分頁共用同一個頁面，切換由前端處理。
 
     進來時做兩件收拾工作：還原伺服器中斷造成的殭屍「生成中」章節，
     以及在整本沒有章節時補一章空白的第一章（作者把唯一的一章刪掉之後
@@ -349,7 +350,10 @@ def studio(request, book_id, chapter_id=None):
     expand_btn = site_text("studio.expand_btn_free")
     selected = book.default_model if (book.default_model and book.default_model.is_active) else (models[0] if models else None)
     body_estimate = selected.estimate_cost(config.default_chapter_chars) if selected else 0
-    has_chapter_characters = bool(chapter_characters(book, chapter))
+    characters = list(book.characters.prefetch_related(
+        "prompt_details", Prefetch("chapters", queryset=Chapter.objects.only("pk")),
+    ))
+    has_chapter_characters = bool(chapter_characters(book, chapter, characters))
     notes_estimate = selected.estimate_cost(CHARACTER_AI_NOTES_ESTIMATE_CHARS) if selected and has_chapter_characters else 0
     recap_estimate = recap_estimate_for(selected) if selected and book.auto_recap else 0
     estimate = body_estimate + notes_estimate + recap_estimate
@@ -470,7 +474,6 @@ def studio(request, book_id, chapter_id=None):
             "label": MAX_PROMPT_DETAIL_LABEL_CHARS,
             "value": MAX_PROMPT_DETAIL_VALUE_CHARS,
         },
-        "balance": request.user.credits,
         "texts": {
             "saveReady": site_text("ui.studio_save_ready"),
             "savePending": site_text("ui.studio_save_pending"),
@@ -577,9 +580,6 @@ def studio(request, book_id, chapter_id=None):
             "genObserving": site_text("studio.gen_observing"),
         },
     }
-    characters = list(book.characters.prefetch_related(
-        "prompt_details", Prefetch("chapters", queryset=Chapter.objects.only("pk")),
-    ))
     lead = next((c for c in characters if c.is_lead), None)
     mains = [c for c in characters if not c.is_lead]
     # 三個提示詞編輯區各自的細項：後台設定的預設欄位 + 會員自己加的
@@ -592,6 +592,9 @@ def studio(request, book_id, chapter_id=None):
             presets=character_presets,
         )
         character.chapter_ids = {c.pk for c in character.chapters.all()}
+    for row in chapters:
+        # 新增角色與新增物件的兩份範本各列一次全部章節（其他卡片由 studio.js 複製），章名先組好。
+        row.pick_label = f"{row.display_no}〈{row.title}〉"
     props = list(book.props.prefetch_related(
         "prompt_details", Prefetch("chapters", queryset=Chapter.objects.only("pk")),
     ))
@@ -655,13 +658,7 @@ def _support_pack_card(pack, user, now, payable):
     """建立前台顯示狀態；最終購買資格仍由開單與入帳時的服務重新檢查。"""
     purchase_status = pack.purchase_status(user, at=now)
     next_eligible_at = purchase_status["next_eligible_at"]
-    # 匿名訪客在商品可售時會看到登入連結；登入後才會套用個人購買間隔。
-    can_purchase = (
-        pack.is_available_at(now)
-        if not user.is_authenticated
-        else purchase_status["can_purchase"]
-    )
-    status = purchase_status["code"]
+    can_purchase, status = purchase_status["can_purchase"], purchase_status["code"]
     if can_purchase and pack.price_twd and not payable:
         # 付費禮包要經綠界付款；金流未啟用時不給按，免費禮包照常可領。
         can_purchase, status = False, "payment_unavailable"

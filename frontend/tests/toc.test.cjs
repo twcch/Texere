@@ -93,3 +93,13 @@ test('unavailable storage and unrecognized values do not prevent local reading c
     assert.equal(page.toggle.attributes['aria-expanded'], 'false');
   }
 });
+
+test('a collapsed contents card on the workspace has no leftover heading gap around its expand button', () => {
+  // 閱讀頁在 reader-platform.css 另有一份，工作台沒有載入；它的規則放在這兩支，不見時小卡片會多出標題的下方外距。
+  const css = ['texere', 'workspace'].map(name =>
+    fs.readFileSync(path.join(__dirname, '../static/css', name + '.css'), 'utf8')).join('\n');
+  const closed = [...css.matchAll(/([^{}]*)\{([^{}]*)\}/g)]
+    .filter(([, selector]) => /\.is-closed \.toc-head\s*$/.test(selector)).map(([, , body]) => body).join(';');
+  assert.match(closed, /justify-content:\s*center/);
+  assert.match(closed, /margin:\s*0/);
+});

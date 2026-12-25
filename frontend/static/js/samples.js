@@ -42,17 +42,6 @@
     var tokenField = forms[0].querySelector('input[name="csrfmiddlewaretoken"]');
     var send = options.request || http.createClient({ csrf: tokenField ? tokenField.value : '' });
 
-    var chains = new Map();
-    function sendInOrder(method, url, data) {
-      var writing = (chains.get(url) || Promise.resolve()).catch(function () {}).then(function () {
-        return send(method, url, data);
-      });
-      chains.set(url, writing);
-      function clear() { if (chains.get(url) === writing) chains.delete(url); }
-      writing.then(clear, clear);
-      return writing;
-    }
-
     var state = { queued: 0, pending: 0, failed: 0 };
     var touched = false;
     function showState(next) {
@@ -85,7 +74,7 @@
       });
     }
 
-    var saves = autosave.createCoordinator(sendInOrder, {
+    var saves = autosave.createCoordinator(autosave.inOrder(send), {
       onStateChange: showState,
       onRetrySuccess: function (method, url, data, response) { return settle(url, response); },
       setTimeout: options.setTimeout,
@@ -149,7 +138,7 @@
       flushThen(function () { win.location.href = href; });
     });
     // 新增範文、刪除確認等 POST 表單：先存好排程中的修改再送出。在捕獲階段攔下，
-    // form-assist 的重複送出鎖才不會先鎖住表單；匯出稿件是 GET，由 book-export.js 自行處理。
+    // form-assist 的重複送出鎖才不會先鎖住表單。
     doc.addEventListener('submit', function (event) {
       var form = event.target;
       if (event.defaultPrevented || !unsaved() || !form || form.hasAttribute('data-sample-autosave')

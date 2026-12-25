@@ -304,11 +304,11 @@ class ChapterAssignmentInputTests(TestCase):
     def setUpTestData(cls):
         cls.author = get_user_model().objects.create_user(birth_date="1990-01-01", username="chapter-picks-author")
         cls.book = Book.objects.create(owner=cls.author, title="出場章節")
-        # 明確保留 pk=1，確認 JSON true 不會被誤認成第一章。
+        # 明確保留 pk=1，確認 JSON true 不會被誤認成第一章；其餘章節也指定主鍵，資料庫配號才不會撞到 1。
         cls.first = Chapter.objects.create(pk=1, book=cls.book, order=1)
-        cls.second = Chapter.objects.create(book=cls.book, order=2)
+        cls.second = Chapter.objects.create(pk=2, book=cls.book, order=2)
         other = Book.objects.create(owner=cls.author, title="其他作品")
-        cls.outsider = Chapter.objects.create(book=other, order=1)
+        cls.outsider = Chapter.objects.create(pk=3, book=other, order=1)
         cls.character = Character.objects.create(book=cls.book, name="配角", role="main")
         cls.prop = Prop.objects.create(book=cls.book, name="信物")
         cls.lead = Character.objects.create(book=cls.book, name="主角", role="lead")
@@ -374,14 +374,14 @@ class BookSettingInputTests(TestCase):
     @classmethod
     def setUpTestData(cls):
         cls.author = get_user_model().objects.create_user(birth_date="1990-01-01", username="book-setting-author")
-        # 可選項的 pk=1 可揭露 true 被誤認成 ID 的回歸。
+        # 可選項的 pk=1 可揭露 true 被誤認成 ID 的回歸；其餘選項也指定主鍵，資料庫配號才不會撞到 1。
         cls.genre = Genre.objects.create(pk=1, name="可選分類")
         cls.model = LlmModel.objects.create(pk=1, name="可選模型", openrouter_id="test/active")
-        cls.current_genre = Genre.objects.create(name="既有分類", is_active=False)
-        cls.current_model = LlmModel.objects.create(name="既有模型", openrouter_id="test/current")
-        cls.disabled_genre = Genre.objects.create(name="其他停用分類", is_active=False)
+        cls.current_genre = Genre.objects.create(pk=2, name="既有分類", is_active=False)
+        cls.current_model = LlmModel.objects.create(pk=2, name="既有模型", openrouter_id="test/current")
+        cls.disabled_genre = Genre.objects.create(pk=3, name="其他停用分類", is_active=False)
         cls.disabled_model = LlmModel.objects.create(
-            name="停用模型", openrouter_id="test/disabled", is_active=False,
+            pk=3, name="停用模型", openrouter_id="test/disabled", is_active=False,
         )
         cls.book = Book.objects.create(
             owner=cls.author, title="設定輸入", genre=cls.current_genre,

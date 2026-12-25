@@ -164,6 +164,6 @@ class ReaderInterfaceTests(TestCase):
             overview_links = [link for link in markup.links if urlsplit(link).path == reverse("books:book_detail", args=[self.book.pk])]
             self.assertEqual(len(overview_links), 1)
             self.assertEqual(parse_qs(urlsplit(overview_links[0]).query), {"return_to": [return_url]})
-            self.assertGreaterEqual(len(chapter_links), 5)
+            self.assertGreaterEqual(len(chapter_links), 3)   # 目錄逐章一個，加上前後章
             for link in chapter_links + [value for value, _ in markup.options]:
                 self.assertEqual(parse_qs(urlsplit(link).query), expected)

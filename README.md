@@ -377,7 +377,6 @@ node --test frontend/tests/*.test.cjs
 - Django 指令要在 `backend/` 內執行，從根目錄會找不到測試
 - 測試會在同一台 PostgreSQL 建立 `test_texere`，跑完刪除，不會動到原本的資料。連線帳號需要建立資料庫的權限
 - 只跑部分測試：`python manage.py test books.test_generation_lifecycle`
-- `core.test_deploy_rollback` 會執行部署腳本的片段，macOS 內建的 bash 3.2 可能無法通過，以 Linux 結果為準
 
 開發時的幾個約定：
 
@@ -408,7 +407,7 @@ texere-manage createsuperuser
 
 推送 `main` 到 VM 的 bare repo 就會部署。`texere-deploy` 會依序建立新版本目錄、備份資料庫、執行 migration、收集靜態檔、重啟服務並檢查 `/healthz` 與首頁。
 
-檢查失敗時會自動切回上一版程式，**但資料庫不會跟著還原**，需要時請用部署前的備份[手動還原](#備份與還原)。
+檢查失敗時會自動切回上一版的程式與靜態檔，**但資料庫不會跟著還原**，需要時請用部署前的備份[手動還原](#備份與還原)。
 
 ### 檔案位置與指令
 
@@ -435,7 +434,7 @@ journalctl -u texere -f           # 查看日誌
 | --- | --- |
 | 每 2 分鐘 | 發布到期的排程章節 |
 | 每天 03:30 | 備份資料庫 |
-| 每天 04:30 | 清除超過保留天數的 AI 與活動紀錄 |
+| 每天 04:30 | 清除超過保留天數的 AI 與活動紀錄，以及過期的登入工作階段 |
 | 每天 09:00 | 寄送更新摘要信，需設定 SMTP |
 
 ### 備份與還原

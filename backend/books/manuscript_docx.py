@@ -1,4 +1,5 @@
 """純文字稿件的 DOCX 封裝；使用標準函式庫，不解析作者文字為 HTML。"""
+import re
 from io import BytesIO
 from xml.etree.ElementTree import Element, SubElement, tostring
 from zipfile import ZIP_DEFLATED, ZipFile
@@ -20,11 +21,12 @@ def _word(parent, tag, **attrs):
     })
 
 
+# XML 1.0 不接受 NUL、孤立 surrogate 等；明確替換，避免產生損毀的下載。
+_NOT_XML = re.compile("[^\t\n\r\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")
+
+
 def _xml_text(text):
-    # XML 1.0 不接受 NUL、孤立 surrogate 等；明確替換，避免產生損毀的下載。
-    return "".join(char if ord(char) in (9, 10, 13) or 32 <= ord(char) <= 0xD7FF
-                   or 0xE000 <= ord(char) <= 0xFFFD or 0x10000 <= ord(char) <= 0x10FFFF
-                   else "\ufffd" for char in text)
+    return _NOT_XML.sub("\ufffd", text)
 
 
 def _paragraph(body, text, style="Normal", page_break=False):

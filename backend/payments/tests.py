@@ -1187,6 +1187,20 @@ class ReconcileCommandTests(PaymentTestCase):
             [call.args[0].strip() for call in output.write.call_args_list],
         )
 
+    def test_a_provider_pause_does_not_make_the_command_wait_between_orders(self):
+        """綠界限流的暫停期內一張都不會查，就不必逐筆空等。"""
+        from django.core.management import call_command
+
+        self.order()
+        self.order(self.pack())
+        caches["payments"].set(QUERY_BLOCKED_KEY, timezone.now().timestamp() + 600, 600)
+        with patch("payments.ecpay.requests.post") as post, patch(
+            "payments.management.commands.reconcile_payment_orders.time.sleep"
+        ) as sleep:
+            call_command("reconcile_payment_orders", stdout=Mock(), stderr=Mock())
+        post.assert_not_called()
+        sleep.assert_not_called()
+
     def test_a_paid_legacy_topup_found_by_the_command_is_held_for_review_not_reported_as_credited(self):
         """補查到舊制儲值單已付款：轉待人工處理，指令不會宣稱入帳，會員餘額不變。"""
         from django.core.management import call_command
@@ -1304,6 +1318,21 @@ class PaymentAdminTests(PaymentTestCase):
         self.assertEqual(post.call_count, 10)
         self.assertEqual(sleep.call_count, 9)
         self.assertContains(response, "reconcile_payment_orders")
+
+    def test_the_query_action_does_not_wait_while_the_provider_pause_lasts(self):
+        """限流暫停期內全部略過：後台請求立刻回覆，不為了不會送出的查詢等待。"""
+        orders = [self.order(self.pack()) for _ in range(3)]
+        caches["payments"].set(QUERY_BLOCKED_KEY, timezone.now().timestamp() + 600, 600)
+        self.client.force_login(self.admin)
+        with patch("payments.ecpay.requests.post") as post, patch("payments.admin.time.sleep") as sleep:
+            response = self.client.post(
+                reverse("admin:payments_paymentorder_changelist"),
+                {"action": "query_ecpay", "_selected_action": [order.pk for order in orders]},
+                follow=True,
+            )
+        post.assert_not_called()
+        sleep.assert_not_called()
+        self.assertContains(response, "略過 3 筆")
 
     def test_packs_with_orders_cannot_be_deleted(self):
         """有人下過單的禮包不能刪：那張單可能還在等付款通知。"""

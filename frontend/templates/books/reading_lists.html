@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% load sitetext %}
 {% block title %}{% t "lists.title" %} — {{ site_config.site_name }}{% endblock %}
-{% block head %}<link rel="stylesheet" href="{% static_v 'css/reading-lists.css' %}">{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static_v 'css/reader-library.css' %}"><link rel="stylesheet" href="{% static_v 'css/reading-lists.css' %}">{% endblock %}
 {% block content %}
 <main class="page-width page-pad list-page">
   <header class="page-heading"><h1>{% t "lists.title" %}</h1><p class="page-lede">{% t "lists.lede" %}</p></header>

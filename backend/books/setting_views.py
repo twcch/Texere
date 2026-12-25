@@ -3,6 +3,7 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
 from django.db import DatabaseError
+from django.db.models.fields.json import KT
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.cache import never_cache
@@ -37,8 +38,12 @@ def setting_history(request, book_id):
         preview = {"change": current, "diff": changes(current), "token": fingerprint(state) if state else "",
                    "can_undo": bool(resource and not current.undone_at and state == current.after
                                     and not (current.scope in {"chapter", "notes"} and resource.status == "generating"))}
-    page = Paginator(book.setting_changes.all(), 50).get_page(request.GET.get("page"))
-    return render(request, "books/setting_history.html", {"book": book, "changes": [{"row": row, "label": site_text("settings.scope_" + row.scope), "name": row.after.get("fields", {}).get("name") or row.after.get("fields", {}).get("title", "")} for row in page], "preview": preview, "page_obj": page})
+    # 清單只顯示名稱；前後快照含整段設定與註記，留在資料庫，點進單筆才載入。
+    rows = book.setting_changes.defer("before", "after").annotate(
+        entry_name=KT("after__fields__name"), entry_title=KT("after__fields__title"),
+    )
+    page = Paginator(rows, 50).get_page(request.GET.get("page"))
+    return render(request, "books/setting_history.html", {"book": book, "changes": [{"row": row, "label": site_text("settings.scope_" + row.scope), "name": row.entry_name or row.entry_title or ""} for row in page], "preview": preview, "page_obj": page})
 
 
 @login_required

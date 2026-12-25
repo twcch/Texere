@@ -1,0 +1,39 @@
+{% load sitetext %}
+{% comment %}
+角色編輯表單：現有角色逐筆輸出，新增用的 <template> 複製同一份（c、selected、rows 都是 None）。
+欄位的 id 與 label 的 for 由 studio-accessibility.js 統一補上；新增時的姓名標籤由 studio.js 依定位填入。
+{% endcomment %}
+<div class="entity-form" data-character-form="{{ c.pk }}"{% if c %} data-character-role="{{ c.role }}"{% endif %} hidden style="display:grid;gap:var(--space-4);max-width:720px">
+  <div class="field">
+    <label data-name-label>{% if c.is_lead %}{% t "studio.lead_name" %}{% elif c %}{% t "studio.main_name" %}{% endif %}</label>
+    <input class="input" data-field="name" maxlength="60" value="{{ c.name }}"
+           placeholder="{% t 'studio.character_name_ph' %}"
+           style="font-family:var(--font-heading);font-size:17px;font-weight:var(--font-heading-weight);padding:7px 10px">
+  </div>
+  <div class="field">
+    <label>{% t "studio.character_summary" %}</label>
+    <input class="input" data-field="summary" maxlength="200" value="{{ c.summary }}"
+           placeholder="{% t 'studio.character_summary_ph' %}">
+  </div>
+  {% if not c.is_lead %}
+    {% include "partials/chapter_picks.html" with label_key="studio.character_chapters" hint_key="studio.character_chapters_hint" %}
+  {% endif %}
+  {% include "partials/prompt_details.html" with scope="character" ai_label=character_suggest_label %}
+  <div class="field">
+    <label class="field-label">{% t "studio.character_profile" %}</label>
+    <textarea class="input" data-field="profile" rows="8"
+              style="font-size:13.5px;line-height:1.9;min-height:min(24vh, 220px)"
+              placeholder="{% t 'studio.character_profile_ph' %}">{{ c.profile }}</textarea>
+  </div>
+  <div class="field">
+    <label class="field-label">{% t "studio.character_ai_notes" %}</label>
+    <p style="font-size:11.5px;opacity:0.58;line-height:1.65;margin:0 0 var(--space-2)">{% t "studio.character_ai_notes_hint" %}</p>
+    <textarea class="input" data-field="ai_notes" rows="6"
+              style="font-size:13.5px;line-height:1.9;min-height:min(20vh, 180px)"
+              placeholder="{% t 'studio.character_ai_notes_ph' %}">{{ c.ai_notes }}</textarea>
+    <p class="entity-note" data-character-note role="status" hidden style="margin:var(--space-2) 0 0;line-height:1.7"></p>
+  </div>
+  <div>
+    <button type="button" class="btn btn-danger" style="font-size:12.5px;padding:2px 8px" data-character-delete>{% t "studio.character_delete" %}</button>
+  </div>
+</div>

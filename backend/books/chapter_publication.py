@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import timedelta
 
 from django.db import DatabaseError, OperationalError, transaction
-from django.db.models import BooleanField, Case, F, Q, Value, When
+from django.db.models import BooleanField, Case, Count, F, OuterRef, Q, Subquery, Value, When
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 
@@ -81,6 +81,18 @@ def unpublished_changes_annotation():
         & Q(word_count=F("published_word_count")) & same_model
     )
     return Case(When(matches, then=Value(False)), default=Value(True), output_field=BooleanField())
+
+
+def published_number(book="book_id", order="order"):
+    """章次子查詢：同一作品中，順序不晚於指定章節的已發布章數。
+
+    閱讀網址認的是這個數字，不是章節的 order；中間夾著未發布草稿時兩者不同。
+    book、order 是外層查詢裡作品 ID 與章節順序的欄位路徑。
+    """
+    return Subquery(
+        Chapter.objects.published().filter(book_id=OuterRef(book), order__lte=OuterRef(order))
+        .order_by().values("book_id").annotate(number=Count("pk")).values("number"),
+    )
 
 
 def as_published_chapter(chapter, *, include_content=True):

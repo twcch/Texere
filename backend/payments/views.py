@@ -146,11 +146,7 @@ def order_detail(request, merchant_trade_no):
 
     只看得到自己的單，別人的一律 404（不洩漏編號是否存在）。
     """
-    order = get_object_or_404(
-        PaymentOrder.objects.select_related("support_pack", "purchase"),
-        merchant_trade_no=merchant_trade_no,
-        user=request.user,
-    )
+    order = get_object_or_404(PaymentOrder, merchant_trade_no=merchant_trade_no, user=request.user)
     query_error = ""
     if order.is_open and ecpay.is_enabled():
         try:
@@ -165,7 +161,7 @@ def order_detail(request, merchant_trade_no):
                 order = outcome.order
                 if outcome.credited:
                     request.user.refresh_from_db(fields=["credits"])
-    order.refresh_from_db()
+        order.refresh_from_db()   # 等綠界回覆的這段時間，付款通知可能已經先入帳
     set_audit_context(
         request,
         target_type="payment_order",

@@ -14,8 +14,10 @@ from django import forms
 from django.contrib import admin
 from django.contrib.admin.widgets import AdminTextareaWidget
 from django.core.exceptions import ValidationError
-from django.db.models import Count, IntegerField, OuterRef, Q, Subquery, Sum, TextField
+from django.db.models import Count, OuterRef, Subquery, Sum, TextField
 from django.db.models.functions import Coalesce, Length
+
+from core.admin_mixins import SaveChangedFieldsMixin
 
 from . import catalog_admin, follow_admin  # noqa: F401
 from .age_access import meets_age_requirement
@@ -45,13 +47,13 @@ class NoDeleteAdminMixin:
 class AgeRestrictedContentAdminMixin:
     """後台的內容查詢與關聯選單也遵守年齡限制，不以 staff 身分略過。"""
 
+    genre_path = "book__genre"   # 這個模型走到作品分類的關聯路徑
+
     def get_queryset(self, request):
         queryset = super().get_queryset(request)
         if meets_age_requirement(request.user):
             return queryset
-        if self.model is Book:
-            return queryset.for_age(request.user)
-        return queryset.exclude(book__genre__in=Genre.objects.age_restricted())
+        return queryset.exclude(**{f"{self.genre_path}__in": Genre.objects.age_restricted()})
 
     def formfield_for_foreignkey(self, db_field, request, **kwargs):
         if db_field.remote_field.model is Genre:
@@ -62,8 +64,20 @@ class AgeRestrictedContentAdminMixin:
 
     def formfield_for_manytomany(self, db_field, request, **kwargs):
         if db_field.remote_field.model is Chapter:
-            kwargs["queryset"] = Chapter.objects.filter(book__in=Book.objects.for_age(request.user))
+            # 選項文字是「書名・章次〈章名〉」：書名一次帶回、正文不載入，否則每一章都要各查一次作品。
+            kwargs["queryset"] = (
+                Chapter.objects.filter(book__in=Book.objects.for_age(request.user))
+                .select_related("book").only("order", "title", "book__title")
+            )
         return super().formfield_for_manytomany(db_field, request, **kwargs)
+
+    def get_form(self, request, obj=None, **kwargs):
+        """出場章節只能從同一部作品裡選，與工作台的規則一致；新增時還不知道是哪一部作品，維持全部可選。"""
+        form = super().get_form(request, obj, **kwargs)
+        chapters = form.base_fields.get("chapters")
+        if obj is not None and chapters is not None:
+            chapters.queryset = chapters.queryset.filter(book_id=obj.book_id)
+        return form
 
 
 @admin.register(Genre)
@@ -145,52 +159,49 @@ class LlmModelAdmin(admin.ModelAdmin):
     )
 
 
-class ChapterInline(admin.TabularInline):
-    """作品底下的章節一覽，唯讀。要編輯請點進去或回工作台。"""
+class BookPartInline(admin.TabularInline):
+    """作品底下的唯讀一覽。"""
 
-    model = Chapter
     extra = 0
-    fields = ("order", "title", "status", "word_count", "model_used", "updated_at")
-    readonly_fields = fields
     can_delete = False
     show_change_link = True
 
     def get_queryset(self, request):
-        return super().get_queryset(request).select_related("model_used")
+        """只取畫面上的欄位，長篇的正文與設定不載入；書名是每一列的 __str__ 要用的，一併帶回。"""
+        return super().get_queryset(request).select_related("book").only(*self.fields, "book__title")
 
     def has_add_permission(self, request, obj=None):
         """只列出來看，內容一律回工作台編輯。"""
         return False
 
 
-class CharacterInline(admin.TabularInline):
+class ChapterInline(BookPartInline):
+    """作品底下的章節一覽，唯讀。要編輯請點進去或回工作台。"""
+
+    model = Chapter
+    fields = ("order", "title", "status", "word_count", "model_used", "updated_at")
+    readonly_fields = fields
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).select_related("book", "model_used").only(
+            *self.fields, "book__title", "model_used__name",
+        )
+
+
+class CharacterInline(BookPartInline):
     """作品底下的角色一覽，唯讀。"""
 
     model = Character
-    extra = 0
     fields = ("role", "name", "summary", "sort_order", "updated_at")
     readonly_fields = fields
-    can_delete = False
-    show_change_link = True
-
-    def has_add_permission(self, request, obj=None):
-        """只列出來看，內容一律回工作台編輯。"""
-        return False
 
 
-class PropInline(admin.TabularInline):
+class PropInline(BookPartInline):
     """作品底下的物件一覽，唯讀。"""
 
     model = Prop
-    extra = 0
     fields = ("name", "summary", "sort_order", "updated_at")
     readonly_fields = fields
-    can_delete = False
-    show_change_link = True
-
-    def has_add_permission(self, request, obj=None):
-        """只列出來看，內容一律回工作台編輯。"""
-        return False
 
 
 class BookAdminForm(forms.ModelForm):
@@ -204,10 +215,11 @@ class BookAdminForm(forms.ModelForm):
 
 
 @admin.register(Book)
-class BookAdmin(AgeRestrictedContentAdminMixin, NoDeleteAdminMixin, admin.ModelAdmin):
+class BookAdmin(AgeRestrictedContentAdminMixin, NoDeleteAdminMixin, SaveChangedFieldsMixin, admin.ModelAdmin):
     """作品：巡檢用。章節、角色、物件以唯讀 inline 一併列出。"""
 
     form = BookAdminForm
+    genre_path = "genre"
     list_display = (
         "title",
         "owner",
@@ -261,21 +273,12 @@ class BookAdmin(AgeRestrictedContentAdminMixin, NoDeleteAdminMixin, admin.ModelA
     def get_queryset(self, request):
         """清單頁要的章節進度與總字數，一次查完。
 
-        總字數走子查詢而不是 Sum + filter：和另外兩個 Count 併在同一次 join 時，
-        彼此會互相灌大列數，加總出來的字數會是錯的。
+        三個數字都走子查詢，不與章節 JOIN：JOIN 會先把每部作品攤成一章一列再去重，
+        總字數也跟著逐章重算，分頁的筆數與日期階層還會各把它算一遍。
         """
-        total_words = (
-            Chapter.objects.filter(book_id=OuterRef("pk"), status=Chapter.Status.DONE)
-            .values("book_id")
-            .annotate(total=Sum("word_count"))
-            .values("total")
-        )
-        return super().get_queryset(request).annotate(
-            _chapter_count=Count("chapters", distinct=True),
-            _done_count=Count(
-                "chapters", filter=Q(chapters__status=Chapter.Status.DONE), distinct=True
-            ),
-            _total_words=Coalesce(Subquery(total_words, output_field=IntegerField()), 0),
+        chapters = Chapter.objects.filter(book_id=OuterRef("pk")).order_by().values("book_id")
+        return super().get_queryset(request).with_chapter_stats().annotate(
+            _chapter_count=Coalesce(Subquery(chapters.annotate(value=Count("pk")).values("value")), 0),
         )
 
     def get_readonly_fields(self, request, obj=None):
@@ -297,7 +300,7 @@ class BookAdmin(AgeRestrictedContentAdminMixin, NoDeleteAdminMixin, admin.ModelA
 
 
 @admin.register(Character)
-class CharacterAdmin(AgeRestrictedContentAdminMixin, NoDeleteAdminMixin, admin.ModelAdmin):
+class CharacterAdmin(AgeRestrictedContentAdminMixin, NoDeleteAdminMixin, SaveChangedFieldsMixin, admin.ModelAdmin):
     """角色：巡檢用，清單直接提示是否已有 AI 註記。"""
 
     list_display = (
@@ -373,7 +376,7 @@ class CharacterAdmin(AgeRestrictedContentAdminMixin, NoDeleteAdminMixin, admin.M
 
 
 @admin.register(Prop)
-class PropAdmin(AgeRestrictedContentAdminMixin, NoDeleteAdminMixin, admin.ModelAdmin):
+class PropAdmin(AgeRestrictedContentAdminMixin, NoDeleteAdminMixin, SaveChangedFieldsMixin, admin.ModelAdmin):
     """物件：巡檢用。"""
 
     list_display = ("name", "book", "book_owner", "sort_order", "updated_at")
@@ -425,13 +428,14 @@ class ChapterAdminForm(forms.ModelForm):
 
 
 @admin.register(Chapter)
-class ChapterAdmin(AgeRestrictedContentAdminMixin, NoDeleteAdminMixin, admin.ModelAdmin):
+class ChapterAdmin(AgeRestrictedContentAdminMixin, NoDeleteAdminMixin, SaveChangedFieldsMixin, admin.ModelAdmin):
     """章節：巡檢與必要時的人工修文。
 
     生成中的章節整組欄位鎖住——那一刻串流正要整段覆寫內文，這時手改等於白改。
     """
 
     form = ChapterAdminForm
+    linked_fields = {"content": ("word_count", "status")}
     list_display = (
         "book",
         "book_owner",
@@ -508,10 +512,11 @@ class ChapterAdmin(AgeRestrictedContentAdminMixin, NoDeleteAdminMixin, admin.Mod
 
 
 @admin.register(ChapterRecap)
-class ChapterRecapAdmin(NoDeleteAdminMixin, admin.ModelAdmin):
+class ChapterRecapAdmin(AgeRestrictedContentAdminMixin, NoDeleteAdminMixin, admin.ModelAdmin):
     """前情摘要只供巡檢：內容由作者頁與生成流程產生，後台不新增也不改寫。"""
 
     list_display = ("chapter", "model_name", "charged_credits", "source_word_count", "updated_at")
+    genre_path = "chapter__book__genre"
     list_select_related = ("chapter", "chapter__book", "model_used")
     search_fields = ("chapter__title", "chapter__book__title", "chapter__book__owner__username")
     readonly_fields = (
@@ -519,12 +524,6 @@ class ChapterRecapAdmin(NoDeleteAdminMixin, admin.ModelAdmin):
         "model_used", "model_name", "charged_credits", "created_at", "updated_at",
     )
     ordering = ("-updated_at",)
-
-    def get_queryset(self, request):
-        queryset = super().get_queryset(request)
-        if meets_age_requirement(request.user):
-            return queryset
-        return queryset.exclude(chapter__book__genre__in=Genre.objects.age_restricted())
 
     def has_add_permission(self, request):
         return False
@@ -534,7 +533,7 @@ class ChapterRecapAdmin(NoDeleteAdminMixin, admin.ModelAdmin):
 
 
 @admin.register(StyleSample)
-class StyleSampleAdmin(NoDeleteAdminMixin, admin.ModelAdmin):
+class StyleSampleAdmin(AgeRestrictedContentAdminMixin, NoDeleteAdminMixin, admin.ModelAdmin):
     """參考範文只供巡檢：內容由作者頁維護，後台不新增、不改寫。"""
 
     list_display = ("book", "title", "excerpt", "is_active", "updated_at")
@@ -549,12 +548,6 @@ class StyleSampleAdmin(NoDeleteAdminMixin, admin.ModelAdmin):
         """沒有標題的範文靠開頭幾十字分辨；完整內容在明細頁唯讀。"""
         text = obj.content.strip()
         return text[:40] + ("…" if len(text) > 40 else "")
-
-    def get_queryset(self, request):
-        queryset = super().get_queryset(request)
-        if meets_age_requirement(request.user):
-            return queryset
-        return queryset.exclude(book__genre__in=Genre.objects.age_restricted())
 
     def has_add_permission(self, request):
         return False
@@ -598,7 +591,7 @@ class GenreStyleSampleForm(forms.ModelForm):
 
 
 @admin.register(GenreStyleSample)
-class GenreStyleSampleAdmin(admin.ModelAdmin):
+class GenreStyleSampleAdmin(AgeRestrictedContentAdminMixin, admin.ModelAdmin):
     """分類預設範文：營運端替分類準備的文風範例。
 
     作品本身沒有任何啟用中的範文時，章節生成與擴寫改帶作品分類啟用中的這些範文；
@@ -607,6 +600,7 @@ class GenreStyleSampleAdmin(admin.ModelAdmin):
     18 禁等限年分類的範文，未滿 20 歲的管理員看不到也選不到。
     """
 
+    genre_path = "genre"
     form = GenreStyleSampleForm
     list_display = ("genre", "title", "excerpt", "char_count", "is_active", "updated_at")
     list_select_related = ("genre",)
@@ -641,14 +635,3 @@ class GenreStyleSampleAdmin(admin.ModelAdmin):
     @admin.display(description="字數")
     def char_count(self, obj):
         return f"{len(obj.content):,}"
-
-    def get_queryset(self, request):
-        queryset = super().get_queryset(request)
-        if meets_age_requirement(request.user):
-            return queryset
-        return queryset.exclude(genre__in=Genre.objects.age_restricted())
-
-    def formfield_for_foreignkey(self, db_field, request, **kwargs):
-        if db_field.name == "genre":
-            kwargs["queryset"] = Genre.objects.for_age(request.user)
-        return super().formfield_for_foreignkey(db_field, request, **kwargs)

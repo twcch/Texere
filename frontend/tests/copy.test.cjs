@@ -31,6 +31,8 @@ function element() {
     querySelector(selector) { return this.querySelectorAll(selector)[0] || null; },
     querySelectorAll(selector) { return this.children.filter(child => selector === '.' + child.className); },
     appendChild(child) { this.children.push(child); child.parent = this; },
+    get lastElementChild() { return this.children.at(-1) || null; },
+    insertAdjacentElement(position, other) { return other; },
     remove() { if (this.parent) this.parent.children = this.parent.children.filter(child => child !== this); },
   };
 }
@@ -42,10 +44,14 @@ function pageHarness(page, {
   hasChapterCharacters = false, balance = 100, characterRole = 'main', rememberVisits = false,
   titleParts = { bookTitle: '測試作品', chapterDisplayNo: 'Chapter 1', siteName: 'Site' },
   // 編輯體驗測試的選用替身：共用模組、分頁儲存、可中止的請求、手動計時器、額外設定與單選群組。
-  assistModule = false, storage = null, abort = false, manualTimers = false,
+  assistModule = true, duplicateModule = true, storage = null, abort = false, manualTimers = false,
   config = {}, extraUrls = {}, radios = {},
   // 發布對話框：載入真正的 chapter-publication.js，對話框內的控制項以替身元素對應。
   publication = false,
+  // 子選單分頁與瀏覽全文的目錄：由測試提供替身。
+  tabs = [], bookToc = null,
+  // 「出現的章節」：表單只帶已勾選的章節 id，完整清單在新增用的範本裡。
+  pickedChapters = null,
 } = {}) {
   const ids = new Map();
   function node(id) {
@@ -114,6 +120,17 @@ function pageHarness(page, {
     form.querySelectorAll = selector => selector.startsWith('[data-field=') ? Object.values(fields) : [];
     forms.querySelectorAll = selector => selector === '[data-' + kind + '-form]'
       || selector === '[data-' + kind + '-form="1"]' ? forms.children : [];
+    if (pickedChapters !== null) {
+      const source = { querySelectorAll: () => [], cloneNode: () => {
+        const boxes = ['7', '8', '9'].map(value => ({ value, defaultChecked: true }));
+        return { boxes, querySelectorAll: () => boxes };
+      } };
+      const slot = element(), find = form.querySelector;
+      slot.dataset.chapterPicksSelected = pickedChapters;
+      slot.parentNode = { replaceChild(list) { form.filledPicks = list.boxes; } };
+      form.querySelector = selector => selector === '[data-chapter-picks-selected]' ? slot : find(selector);
+      node(kind + '-form-template').content = { querySelector: () => source, querySelectorAll: () => [] };
+    }
     const itemName = element(), itemSummary = element();
     item.querySelector = selector => ({
       ['[data-' + kind + '-name]']: itemName,
@@ -141,7 +158,7 @@ function pageHarness(page, {
   const workspaceGrid = element(), workspaceShell = element();
   const visitTabs = rememberVisits ? ['write', 'characters'].map(tab => {
     const link = element(); link.dataset.tabLink = tab; link.setAttribute('href', '/workspace/?tab=' + tab); return link;
-  }) : [];
+  }) : tabs;
   const exportForm = exportEnabled ? element() : null;
   const exportHooks = { prepare: null };
   const exportButton = element(), exportError = element(), downloads = [], blobs = [];
@@ -238,7 +255,7 @@ function pageHarness(page, {
         '[data-current-ch-no]': node('current-no'),
         '.studio-grid': workspace ? workspaceGrid : null,
         '.workspace-shell': workspace ? workspaceShell : null,
-        '[data-book-export]': exportForm,
+        '[data-book-export]': exportForm, '[data-book-toc]': bookToc,
         '[data-tab-panel="settings"] [data-detail-block="global"]': promptEnabled ? promptGlobal : null,
         '[data-view-panel="prompt"] [data-detail-block="chapter"]': promptEnabled ? promptChapter : null,
       })[selector] || (entity && entity.queryAll(selector)[0]) || null;
@@ -285,6 +302,7 @@ function pageHarness(page, {
     URL: { createObjectURL(blob) { blobs.push(blob); return 'blob:manuscript'; }, revokeObjectURL() {} },
     Texere: {
       bookExport: exportHooks,
+      ...(duplicateModule ? { bookDuplicate: require('../static/js/book-duplicate.js') } : {}),
       // 此整合測試替身只保留排序儲存介面；可存取控制與回滾由獨立行為測試覆蓋。
       studioAccessibility: {
         bindLabels() {},
@@ -315,6 +333,7 @@ function pageHarness(page, {
         }),
       },
       autosave: {
+        inOrder: autosave.inOrder,
         createCoordinator(request, options) {
           coordinatorOptions = options;
           if (entity || realAutosave) {
@@ -343,6 +362,7 @@ function pageHarness(page, {
     },
     makeSortable(container, selector, callback) { container.drop = callback; },
   };
+  if (publication) node('chapter-publication-dialog').ownerDocument = document;
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../static/js', page + '.js'), 'utf8'), {
     window, document, URL, history: undefined,
     setTimeout(callback, delay) { if (manualTimers) pendingTimers.push({ callback, delay }); },
@@ -696,6 +716,21 @@ for (const name of ['library', 'studio']) {
   });
 }
 
+test('an older page that lacks the duplicate module still saves edits and the shelf order', async () => {
+  // 部署途中或切回上一版時，舊頁面會配到新腳本；少一個模組不能讓整頁停擺、修改默默消失。
+  const studio = pageHarness('studio', { duplicateModule: false });
+  studio.node('book-title').value = '改過的書名';
+  studio.node('book-title').dispatch('input');
+  await settled();
+  const write = studio.requests.find(request => request.init.method === 'PATCH');
+  assert.equal(write.url, '/api/books/1/');
+  assert.equal(JSON.parse(write.init.body).title, '改過的書名');
+  const library = pageHarness('library', { duplicateModule: false });
+  library.list.drop([]);
+  await settled();
+  assert.equal(library.hint.textContent, '自訂已儲存');
+});
+
 test('studio blocks duplication when autosave fails and shows the configured save message', async () => {
   const page = pageHarness('studio', { saved: false });
   page.openDuplicate();
@@ -746,6 +781,32 @@ test('a repetition stop replaces the streamed loop with the draft the server kep
   // 畫面與編輯器都要換成伺服器保存的草稿，之後編輯才不會把重複的文字存回去。
   assert.equal(page.node('content-editor').value, '保留的前文嗯啊');
   assert.equal(page.node('generate-btn').disabled, false);
+});
+
+test('streamed paragraphs that did not change keep their elements, and a shorter kept draft drops the rest', async () => {
+  let stream;
+  const page = pageHarness('studio', { transport: () => Promise.resolve(new Response(new ReadableStream({
+    start(controller) { stream = controller; },
+  }), { headers: { 'Content-Type': 'text/event-stream' } })) });
+  const send = event => { stream.enqueue(new TextEncoder().encode('data: ' + JSON.stringify(event) + '\n\n')); };
+  page.window.requestAnimationFrame = callback => { queueMicrotask(callback); return 1; };
+  const content = page.node('chapter-content');
+  page.node('generate-btn').dispatch('click');
+  await settled(); await settled();
+  send({ delta: '第一段\n\n第二' });
+  await settled(); await settled();
+  const [first, second] = content.children;
+  assert.deepEqual(content.children.map(p => p.textContent), ['第一段', '第二']);
+  send({ delta: '段\n第三段' });
+  await settled(); await settled();
+  assert.deepEqual(content.children.map(p => p.textContent), ['第一段', '第二段', '第三段']);
+  assert.equal(content.children[0], first, 'a finished paragraph keeps its element, so a text selection in it survives');
+  assert.equal(content.children[1], second);
+  assert.deepEqual(content.children.map(p => p.dataset.paraIndex), ['0', '1', '2']);
+  send({ error: '已自動停止', status: 'draft', content: '第一段', balance: 99 });
+  await settled(); await settled();
+  assert.deepEqual(content.children.map(p => p.textContent), ['第一段']);
+  assert.equal(page.node('content-editor').value, '第一段');
 });
 
 test('studio status updates distinguish blank copy from a missing message and format the fallback', async () => {
@@ -938,6 +999,31 @@ test('retry updates chapter status, title and book metadata from the saved respo
   assert.equal(page.node('pub-tag').textContent, '已公開');
   assert.equal(page.node('fin-tag').textContent, '連載');
   assert.equal(page.node('genre-tag').textContent, '奇幻');
+});
+
+test('chapter choices are filled in from the shared list with exactly the saved chapters checked', () => {
+  const checked = (kind, picked) => pageHarness('studio', { entityKind: kind, pickedChapters: picked })
+    .entity.form.filledPicks.filter(box => box.defaultChecked).map(box => box.value);
+  for (const kind of ['character', 'prop']) {
+    assert.deepEqual(checked(kind, '7 9'), ['7', '9'], 'a wrong tick would be saved back on the next change');
+    assert.deepEqual(checked(kind, ''), []);
+  }
+});
+
+test('renaming or reordering a chapter relabels its pick boxes, including the form template for new entries', async () => {
+  const pick = value => {
+    const label = { textContent: '舊章名' };
+    return { value, label, closest: () => ({ querySelector: () => label }) };
+  };
+  const shown = [pick('7'), pick('8')], template = [pick('7')], page = pageHarness('studio');
+  const queryAll = page.document.querySelectorAll;
+  page.document.querySelectorAll = selector => selector === '[data-chapter-pick]' ? shown : queryAll(selector);
+  page.node('prop-form-template').content = { querySelectorAll: () => template };
+  await page.retrySuccess('/api/books/1/chapters/7/', { title: '新章名' }, {
+    id: 7, title: '新章名', status: 'done', word_count: 3,
+  });
+  assert.deepEqual([...shown, ...template].map(box => box.label.textContent),
+    ['Chapter 1〈新章名〉', '舊章名', 'Chapter 1〈新章名〉']);
 });
 
 test('an empty book title remains invalid despite other saves and blocks chapter navigation without discarding input', async () => {
@@ -1604,6 +1690,188 @@ test('manuscript saves carry the edit session and refresh the unpublished-change
   assert.deepEqual(body, { content: '改過的正文', edit_session: '11111111-1111-4111-8111-000000000001' });
   assert.equal(state.textContent, '有未發布修改');
   assert.equal(state.dataset.publication, 'changed');
+});
+
+test('the first finished generation marks the chapter as unpublished in the sidebar without a reload', async () => {
+  const page = pageHarness('studio', { texts: EDIT_TEXTS, transport: () => Promise.resolve(eventResponse([
+    { delta: '完成的正文' }, { done: true, words: 5, model: 'Test model', balance: 90 },
+  ])) });
+  const marker = element(), find = page.document.querySelector;
+  page.document.querySelector = selector => selector === '[data-chapter-item="7"] [data-ch-publication]' ? marker : find(selector);
+  page.node('generate-btn').dispatch('click');
+  await settled(); await settled();
+  assert.equal(page.node('chapter-publication-state').textContent, '未發布');
+  assert.equal(marker.textContent, '未發布');
+  assert.equal(marker.hidden, false);
+});
+
+test('the whole-book tab loads again after the text was edited or generated', async () => {
+  const link = element(); link.dataset.tabLink = 'book';
+  const page = pageHarness('studio', { tabs: [link], extraUrls: { bookContent: '/api/books/1/content/' },
+    texts: { ...EDIT_TEXTS, bookMeta: '{n} 章', bookEmpty: '尚無內容' },
+    transport: url => Promise.resolve(url.endsWith('/generations/')
+      ? eventResponse([{ delta: '新內文' }, { done: true, words: 3, model: 'Test model', balance: 90 }])
+      : new Response(JSON.stringify(url.endsWith('/content/') ? { done_count: 0, total_words: 0 }
+        : { id: 7, title: '第一章', status: 'done', word_count: 4 }))) });
+  const loads = () => page.requests.filter(request => request.url.endsWith('/content/')).length;
+  const open = async () => { link.dispatch('click', { preventDefault() {} }); await settled(); };
+  await open(); await open();
+  assert.equal(loads(), 1, 'switching back without a change reuses the loaded text');
+  page.node('generate-btn').dispatch('click');
+  await open();   // 生成途中看過全文，拿到的還是舊稿
+  await settled(); await settled();
+  assert.equal(page.node('content-editor').value, '新內文');
+  const during = loads();
+  await open();
+  assert.equal(loads(), during + 1);
+  page.node('content-editor').value = '改過的正文';
+  page.node('content-editor').dispatch('input');
+  await settled();
+  await open();
+  assert.equal(loads(), during + 2);
+});
+
+test('an open whole-book tab follows edits that are saved after switching to it', async () => {
+  const link = element(); link.dataset.tabLink = 'book';
+  const saved = [], loads = [];
+  const page = pageHarness('studio', { workspace: true, realAutosave: true, manualTimers: true, tabs: [link],
+    extraUrls: { bookContent: '/api/books/1/content/' },
+    texts: { ...EDIT_TEXTS, bookMeta: '{n} 章', bookEmpty: '尚無內容', bookLoading: '載入中' },
+    transport(url, init) {
+      const list = url.endsWith('/content/') ? loads : saved;
+      return new Promise(resolve => list.push({ init, reply: data => resolve(new Response(JSON.stringify(data))) }));
+    } });
+  const chapter = text => ({ done_count: 1, total_words: 4, chapters: [{ id: 7, display_no: '第一章', title: '章', paragraphs: [text] }] });
+  const shown = () => page.node('book-content').children.map(child => child.textContent);
+  page.node('content-editor').value = '剛打完的正文';
+  page.node('content-editor').dispatch('input');
+  link.dispatch('click', { preventDefault() {} });   // 還沒到自動儲存的時間就切過去
+  await settled();
+  assert.equal(loads.length, 1);
+  page.runTimers();
+  await settled();
+  const [edit] = saved.filter(request => JSON.parse(request.init.body).content);
+  edit.reply({ id: 7, title: '章', status: 'done', word_count: 6 });
+  await settled();
+  assert.equal(loads.length, 2, 'the saved edit reloads the open tab');
+  loads[1].reply(chapter('剛打完的正文'));
+  await settled();
+  loads[0].reply(chapter('上一版正文'));   // 較早的回應晚到，不能蓋掉新的
+  await settled();
+  assert.deepEqual(shown(), ['第一章　章', '剛打完的正文']);
+});
+
+test('reloading an open whole-book tab keeps the chapter being read where it was on screen', async () => {
+  const link = element(); link.dataset.tabLink = 'book';
+  const paragraphs = { 1: 8, 2: 8, 3: 8 };
+  const page = pageHarness('studio', { workspace: true, tabs: [link], extraUrls: { bookContent: '/api/books/1/content/' },
+    texts: { ...EDIT_TEXTS, bookMeta: '{n} 章', bookLoading: '載入中' },
+    transport: () => Promise.resolve(new Response(JSON.stringify({ done_count: 3, total_words: 9,
+      chapters: [1, 2, 3].map(id => ({ id, display_no: '', title: '', paragraphs: Array(paragraphs[id]).fill('文') })) }))) });
+  // 版面替身：全文從距頂 400px 開始，章名與段落各高 100px。
+  const box = page.node('book-content'), create = page.document.createElement, find = page.document.getElementById;
+  let scrolled = 0;
+  const heading = id => box.children.find(child => child.id === 'book-ch-' + id);
+  page.document.createElement = tag => Object.assign(create(tag), {
+    getBoundingClientRect() { return { top: 400 + box.children.indexOf(this) * 100 - scrolled }; },
+  });
+  page.document.getElementById = id => box.children.find(child => child.id === id) || find(id);
+  box.querySelectorAll = () => box.children.filter(child => child.id);
+  Object.defineProperty(box, 'textContent', { set() { box.children = []; } });
+  page.window.scrollBy = options => { scrolled += options.top; };
+  const reload = async lengths => {
+    Object.assign(paragraphs, lengths);
+    await page.retrySuccess('/api/books/1/chapters/7/', { title: '章' }, { id: 7, title: '章', status: 'done', word_count: 3 });
+    await settled(); await settled();
+    assert.equal(box.children.length, 3 + [1, 2, 3].reduce((n, id) => n + (paragraphs[id] || 1), 0), 'the new text is shown');
+  };
+  link.dispatch('click', { preventDefault() {} });
+  await settled(); await settled();
+  await reload({ 1: 3 });
+  assert.equal(scrolled, 0, 'a reader at the top of the page stays there');
+  scrolled += heading(3).getBoundingClientRect().top - 186;   // 從目錄跳到第三章：章名停在固定導覽列下方
+  await reload({ 2: 2 });
+  assert.equal(heading(3).getBoundingClientRect().top, 186, 'the previous chapter got shorter');
+  scrolled += 350;
+  await reload({ 1: 20 });
+  assert.equal(heading(3).getBoundingClientRect().top, 186 - 350, 'an earlier chapter got longer');
+  page.window.innerHeight = 900;
+  scrolled += heading(3).getBoundingClientRect().top - 300;   // 自己捲到第三章開頭，章名在視窗上半部
+  await reload({ 2: 6 });
+  assert.equal(heading(3).getBoundingClientRect().top, 300, 'the chapter above the one being started got longer');
+  await reload({ 2: 0 });
+  scrolled += heading(2).getBoundingClientRect().top - 186;   // 跳到還沒有正文的第二章等新稿，第三章章名就在下面
+  await reload({ 2: 6 });
+  assert.equal(heading(2).getBoundingClientRect().top, 186, 'the first text of an empty chapter appears in place');
+});
+
+test('a reload that lands during a contents jump still ends at the chosen chapter', async () => {
+  // 目錄跳章是一兩秒的平滑捲動；重抓剛好在途中畫完時，再捲一次會把它停在半路。
+  const link = element(), bookToc = element(), item = element();
+  link.dataset.tabLink = 'book'; item.dataset.bookTocItem = '3'; item.closest = () => item;
+  let paragraphs = 8;
+  const page = pageHarness('studio', { workspace: true, tabs: [link], bookToc, extraUrls: { bookContent: '/api/books/1/content/' },
+    texts: { ...EDIT_TEXTS, bookMeta: '{n} 章', bookLoading: '載入中' },
+    transport: () => Promise.resolve(new Response(JSON.stringify({ done_count: 3, total_words: 9,
+      chapters: [1, 2, 3].map(id => ({ id, display_no: '', title: '', paragraphs: Array(id === 1 ? paragraphs : 8).fill('文') })) }))) });
+  const box = page.node('book-content'), create = page.document.createElement, find = page.document.getElementById;
+  const jumps = []; let scrolled = 5 * 100, corrections = 0;   // 已捲過第一章的開頭
+  page.document.createElement = tag => Object.assign(create(tag), {
+    getBoundingClientRect() { return { top: 100 + box.children.indexOf(this) * 100 - scrolled }; },
+    scrollIntoView() { jumps.push(this.id); },
+  });
+  page.document.getElementById = id => box.children.find(child => child.id === id) || find(id);
+  box.querySelectorAll = () => box.children.filter(child => child.id);
+  Object.defineProperty(box, 'textContent', { set() { box.children = []; } });
+  page.window.scrollBy = () => { corrections += 1; };
+  const reload = async length => {
+    paragraphs = length;
+    await page.retrySuccess('/api/books/1/chapters/7/', { title: '章' }, { id: 7, title: '章', status: 'done', word_count: 3 });
+    await settled(); await settled();
+  };
+  link.dispatch('click', { preventDefault() {} });
+  await settled(); await settled();
+  bookToc.dispatch('click', { target: item, preventDefault() {} });
+  scrolled = 14 * 100;   // 捲到第二章中間時重抓完成
+  await reload(9);
+  assert.deepEqual([jumps, corrections], [['book-ch-3', 'book-ch-3'], 0], 'the jump goes on to its chapter');
+  page.dispatchDocument('scrollend');
+  await reload(3);
+  assert.deepEqual([jumps.length, corrections], [2, 1], 'once it has stopped, only the position is kept');
+});
+
+test('a whole-book tab that failed to load says so and tries again on the next visit', async () => {
+  const link = element(); link.dataset.tabLink = 'book';
+  const replies = [
+    new Response('', { status: 500 }),
+    new Response('<!doctype html>', { status: 200 }),   // 登入逾時會被導向登入頁
+    new Response(JSON.stringify({ done_count: 1, total_words: 2, chapters: [null] })),   // 畫不出來的內容
+    new Response(JSON.stringify({ done_count: 0, total_words: 0 })),
+  ];
+  const page = pageHarness('studio', { tabs: [link], extraUrls: { bookContent: '/api/books/1/content/' },
+    texts: { ...EDIT_TEXTS, bookMeta: '{n} 章', bookEmpty: '尚無內容', bookLoading: '載入中', errNetwork: '連線失敗' },
+    transport: () => Promise.resolve(replies.shift()) });
+  const shown = [];
+  for (let visit = 0; visit < 4; visit += 1) {
+    link.dispatch('click', { preventDefault() {} });
+    await settled(); await settled();
+    shown.push(page.node('book-meta').textContent);
+  }
+  assert.deepEqual(shown, ['連線失敗', '連線失敗', '連線失敗', '0 章']);
+});
+
+test('text written by an AI fill updates the length counter and its over-limit state', async () => {
+  const page = pageHarness('studio', { promptEnabled: true, texts: EDIT_TEXTS, config: { limits: { chapterPrompt: 5 } },
+    transport: () => Promise.resolve(new Response(JSON.stringify({
+      details: [], supplement: '補完後超過五個字', balance: 90, note: '完成',
+    }), { status: 201 })) });
+  const prompt = page.node('chapter-prompt');
+  assert.equal(prompt.formAssistCounter.count(), 0);
+  page.promptChapterButton.dispatch('click');
+  assert.equal((await page.submitPrompt('補完這一章')).ok, true);
+  assert.equal(prompt.value, '補完後超過五個字');
+  assert.equal(prompt.formAssistCounter.count(), 8);
+  assert.equal(prompt.formAssistCounter.isOver(), true);
 });
 
 test('a finished publication closes the preview and marks the toolbar state as done until the draft changes', async () => {

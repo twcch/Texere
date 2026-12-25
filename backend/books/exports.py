@@ -60,7 +60,7 @@ def export_book(request, book_id):
     if file_format not in ("txt", "md", "docx"):
         return api_error("invalid_format", site_text("book.export_invalid_format"), 400)
     # 一次取回狀態與正文，以同一份查詢快照驗證；不先查狀態再取可能變動的正文。
-    chapters = list(book.chapters.only("order", "title", "content", "status").order_by("order"))
+    chapters = list(book.chapters.only("book", "order", "title", "content", "status").order_by("order"))
     if any(chapter.status == Chapter.Status.GENERATING for chapter in chapters):
         return api_error("generating", site_text("book.export_generating"), 409)
     if file_format == "docx":

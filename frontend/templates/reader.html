@@ -4,12 +4,10 @@
 
 {% block title %}{{ book.title }} — {{ site_config.site_name }}{% endblock %}
 {% block head %}
-<link rel="stylesheet" href="{% static_v 'css/workspace.css' %}">
-<link rel="stylesheet" href="{% static_v 'css/reader-library.css' %}">
 <link rel="stylesheet" href="{% static_v 'css/reader-platform.css' %}">
 {% endblock %}
 
-{% block content %}
+{% block content %}{% reader_links as links %}
 <div class="reader-layout reading-shell reader-platform {% if not chapters %}reading-empty-book{% endif %}" data-toc-root data-reader-settings
      data-reading-progress data-reading-user="{{ user.pk|default:'anonymous' }}" data-reading-book="{{ book.pk }}"
      data-reading-current="{{ chapter.pk|default:'' }}"
@@ -35,11 +33,11 @@
                 data-label-open="{% t 'reader.toc_expand' %}">«</button>
       </div>
       <nav id="reader-chapters" class="toc-list" data-toc-scroll aria-label="{% t 'reader.toc_title' %}">
-        {% for ch in chapters %}
+        {% for ch, chapter_url in links.chapters %}
         <a class="toc-item {% if forloop.counter == current %}is-current{% endif %}"
            data-reading-chapter="{{ ch.pk }}"
            {% if forloop.counter == current %}aria-current="page"{% endif %}
-           href="{% url 'books:reader_chapter' book.pk forloop.counter %}{% if from_mine %}?from=mine{% if reader_return_url %}&amp;return_to={{ reader_return_url|urlencode }}{% endif %}{% elif reader_return_url %}?return_to={{ reader_return_url|urlencode }}{% endif %}">
+           href="{{ chapter_url }}">
           <span class="toc-no tnum">{{ ch.display_no }}</span>
           <span class="toc-title">{{ ch.title }}</span>
         </a>
@@ -121,7 +119,7 @@
     </section>
     {% endif %}
     <header class="reading-book-header reading-book-overview">
-      <div class="reading-cover-stage">{% include "partials/book_cover.html" %}</div>
+      <div class="reading-cover-stage">{% include "partials/book_cover.html" with cover_sizes="(max-width: 600px) 78px, 114px" %}</div>
       <div class="reading-book-copy">
         <div class="reading-book-badges">
           <span class="tag reading-genre-tag">{% if book.genre %}{{ book.genre.name }}{% else %}{% t "book.uncategorized" %}{% endif %}</span>
@@ -150,13 +148,6 @@
     </section>
     {% endif %}
     <div class="reading-paper">
-      <nav class="reader-pills" aria-label="{% t 'reader.toc_title' %}">
-        {% for ch in chapters %}
-        <a href="{% url 'books:reader_chapter' book.pk forloop.counter %}{% if from_mine %}?from=mine{% if reader_return_url %}&amp;return_to={{ reader_return_url|urlencode }}{% endif %}{% elif reader_return_url %}?return_to={{ reader_return_url|urlencode }}{% endif %}"
-           {% if forloop.counter == current %}aria-current="page"{% endif %}
-           aria-label="{{ ch.display_no }}〈{{ ch.title }}〉" class="tnum">{{ forloop.counter|stringformat:"02d" }}</a>
-        {% endfor %}
-      </nav>
       {% if chapter %}
       <article id="reader-prose" class="reading-prose">
         {# 章次已在標題上方；「第 n / N 章」只留在章末導覽，避免同頁重複。 #}
@@ -169,7 +160,7 @@
       </article>
       <nav class="reading-pagination" aria-label="{% t 'reader.jump_label' %}">
         {% if current > 1 %}
-          <a class="btn btn-secondary" data-reader-nav="prev" aria-keyshortcuts="ArrowLeft" href="{% url 'books:reader_chapter' book.pk current|add:'-1' %}{% if from_mine %}?from=mine{% if reader_return_url %}&amp;return_to={{ reader_return_url|urlencode }}{% endif %}{% elif reader_return_url %}?return_to={{ reader_return_url|urlencode }}{% endif %}">{% t "reader.prev" %}</a>
+          <a class="btn btn-secondary" data-reader-nav="prev" aria-keyshortcuts="ArrowLeft" href="{{ links.previous }}">{% t "reader.prev" %}</a>
         {% else %}
           <button type="button" class="btn btn-secondary" disabled>{% t "reader.prev" %}</button>
         {% endif %}
@@ -178,8 +169,8 @@
           <div class="reader-chapter-jump" data-reader-chapter-jump hidden>
             <label class="reader-jump-label" for="reader-chapter-jump">{% t "reader.jump_label" %}</label>
             <select id="reader-chapter-jump" data-reader-jump-select>
-              {% for ch in chapters %}
-              <option value="{% url 'books:reader_chapter' book.pk forloop.counter %}{% if from_mine %}?from=mine{% if reader_return_url %}&amp;return_to={{ reader_return_url|urlencode }}{% endif %}{% elif reader_return_url %}?return_to={{ reader_return_url|urlencode }}{% endif %}"
+              {% for ch, chapter_url in links.chapters %}
+              <option value="{{ chapter_url }}"
                       {% if forloop.counter == current %}selected{% endif %}>{{ ch.display_no }}〈{{ ch.title }}〉</option>
               {% endfor %}
             </select>
@@ -189,7 +180,7 @@
           <p class="reader-keyboard-hint" data-reader-keyboard-hint hidden>{% t "reader.keyboard_hint" %}</p>
         </div>
         {% if current < chapters|length %}
-          <a class="btn btn-primary" data-reader-nav="next" aria-keyshortcuts="ArrowRight" href="{% url 'books:reader_chapter' book.pk current|add:'1' %}{% if from_mine %}?from=mine{% if reader_return_url %}&amp;return_to={{ reader_return_url|urlencode }}{% endif %}{% elif reader_return_url %}?return_to={{ reader_return_url|urlencode }}{% endif %}">{% t "reader.next" %}</a>
+          <a class="btn btn-primary" data-reader-nav="next" aria-keyshortcuts="ArrowRight" href="{{ links.next }}">{% t "reader.next" %}</a>
         {% else %}
           <button type="button" class="btn btn-secondary" disabled>{% t "reader.next" %}</button>
         {% endif %}

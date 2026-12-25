@@ -34,6 +34,21 @@
     unavailable: '目前無法插入或產生構想，請稍後再試。',
   };
 
+  /* 設定快照只用來判斷「設定有沒有變」：長快照存指紋就夠，整份設定與正文不必寫進分頁暫存。
+     短字串原樣保留；舊分頁裡存著的長快照讀回時同樣換成指紋，仍能正確比對。 */
+  function compact(value) {
+    if (value.length <= 64) return value;
+    var a = 0xdeadbeef, b = 0x41c6ce57;
+    for (var i = 0; i < value.length; i += 1) {
+      var code = value.charCodeAt(i);
+      a = Math.imul(a ^ code, 2654435761);
+      b = Math.imul(b ^ code, 1597334677);
+    }
+    a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
+    b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
+    return value.length + ':' + (a >>> 0).toString(16) + (b >>> 0).toString(16);
+  }
+
   function create(options) {
     var panel = options.panel;
     var doc = panel.ownerDocument;
@@ -58,7 +73,7 @@
       });
     }
     function keyOf(descriptor) { return prefix + encodeURIComponent(String(descriptor.key)); }
-    function snapshotOf(descriptor) { return String(descriptor.snapshotKey == null ? '' : descriptor.snapshotKey); }
+    function snapshotOf(descriptor) { return compact(String(descriptor.snapshotKey == null ? '' : descriptor.snapshotKey)); }
     function descriptorRecord(descriptor) {
       return { key: String(descriptor.key), scope: descriptor.scope, resourceId: descriptor.resourceId,
         snapshotKey: snapshotOf(descriptor), context: descriptor.context };
@@ -93,7 +108,8 @@
         if (!ideas) return null;
         var entry = {
           key: key, descriptor: Object.assign({}, descriptor, storedDescriptor, { key: descriptor.key }),
-          snapshotKey: saved.snapshotKey, ideasSnapshot: typeof saved.ideasSnapshot === 'string' ? saved.ideasSnapshot : saved.snapshotKey,
+          snapshotKey: compact(saved.snapshotKey),
+          ideasSnapshot: compact(typeof saved.ideasSnapshot === 'string' ? saved.ideasSnapshot : saved.snapshotKey),
           prompt: saved.prompt, requestKey: saved.requestKey, attemptKey: saved.attemptKey, state: saved.state, ideas: ideas,
           contextVersion: typeof saved.contextVersion === 'string' ? saved.contextVersion : '',
           cost: Number.isFinite(saved.cost) && saved.cost >= 0 ? saved.cost : null,

@@ -1,50 +1,12 @@
 """後台的權限邊界：有「會員」修改權限的一般 staff 不能替自己或別人加權限、不能動 superuser。"""
-from html.parser import HTMLParser
-
 from django.contrib.auth.models import Group, Permission
 from django.core.cache import cache
 from django.test import TestCase
 from django.urls import reverse
 
+from core.testing import FormValues
+
 from .models import User
-
-
-class _FormValues(HTMLParser):
-    """把後台編輯頁的表單欄位抓成 dict，原樣送回去再改幾個欄位（date_joined 之類的必填欄位才齊）。"""
-
-    def __init__(self):
-        super().__init__()
-        self.values = {}
-        self._textarea = None
-        self._select = None
-
-    def handle_starttag(self, tag, attrs):
-        attributes = dict(attrs)
-        name = attributes.get("name")
-        if tag == "input" and name and attributes.get("type") not in ("submit", "button"):
-            if attributes.get("type") == "checkbox":
-                if "checked" in attributes:
-                    self.values[name] = attributes.get("value", "on")
-            else:
-                self.values[name] = attributes.get("value", "")
-        elif tag == "textarea" and name:
-            self._textarea = name
-            self.values[name] = ""
-        elif tag == "select" and name:
-            self._select = name
-            self.values.setdefault(name, "")
-        elif tag == "option" and self._select and "selected" in attributes:
-            self.values[self._select] = attributes.get("value", "")
-
-    def handle_endtag(self, tag):
-        if tag == "textarea":
-            self._textarea = None
-        if tag == "select":
-            self._select = None
-
-    def handle_data(self, data):
-        if self._textarea:
-            self.values[self._textarea] += data
 
 
 def staff_with(*codenames):
@@ -68,7 +30,7 @@ class UserAdminPrivilegeTests(TestCase):
         return reverse("admin:accounts_user_change", args=[user.pk])
 
     def form_values(self, user):
-        parser = _FormValues()
+        parser = FormValues()
         parser.feed(self.client.get(self.change_url(user)).content.decode())
         return parser.values
 

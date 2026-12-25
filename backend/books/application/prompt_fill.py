@@ -90,7 +90,7 @@ def _run_prompt_fill(request, target: PromptFillTarget, fill: dict, config, mode
     if target.include_request_fields:
         details.update(fields=len(fill["labels"]), had_instruction=bool(fill["instruction"].strip()))
     set_audit_context(request, **target.audit_target, details=details)
-    if estimate and not request.user.reserve_credits(estimate):
+    if not request.user.reserve_credits(estimate):
         return api_error(
             "insufficient_credits", site_text("dialog.insufficient_title"), 402,
             balance=request.user.credits,
@@ -125,26 +125,21 @@ def _run_prompt_fill(request, target: PromptFillTarget, fill: dict, config, mode
             rows = target.apply(fields, supplement, extras)
             cost = min(model.cost_for_chars(_fill_chars(fields, supplement, extras)), estimate)
             action = target.action()
-            if estimate:
-                request.user.settle_credits(estimate, cost, action, model.name)
-            elif cost:
-                request.user.add_credits(-cost, action, model.name)
+            request.user.settle_credits(estimate, cost, action, model.name)
             record_change(target, before_settings, cost)
     except services.LlmError as exc:
-        if estimate:
-            request.user.settle_credits(estimate, 0, "")
+        request.user.settle_credits(estimate, 0, "")
         ai_record.failed(exc, charged_credits=0)
         return api_error("llm_error", services.llm_error_message(exc), 502)
     except Exception as exc:
         # 寫入或結算失敗已退出 atomic 並回滾；退預扣後保留原本的錯誤種類。
-        if estimate:
-            request.user.settle_credits(estimate, 0, "")
+        request.user.settle_credits(estimate, 0, "")
         ai_record.failed(exc, charged_credits=0)
         raise
 
     ai_record.finish(charged_credits=cost, meta={"fields": len(fields), **target.record_meta(extras)})
     note_key = target.note_key(fill)
-    note = site_text(note_key, cost=cost) if cost else site_text(note_key + "_free")
+    note = site_text(note_key, cost=cost)
     set_audit_context(
         request,
         **target.audit_target,

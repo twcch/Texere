@@ -1,7 +1,10 @@
 """封面上傳：驗證、裁切成 2:3 的 WebP、取代圖庫封面、可移除；列表查詢不逐本補查封面欄位。"""
 import io
+import struct
 import tempfile
+import zlib
 from pathlib import Path
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
@@ -15,6 +18,7 @@ from books.following import _book_cards
 from books.models import Book, Chapter
 from books.publication import publication_context
 from books.testing import publish_chapters
+from core.media import MAX_PIXELS
 
 User = get_user_model()
 MEDIA = tempfile.mkdtemp(prefix="texere-media-")
@@ -24,6 +28,16 @@ def image_file(width=400, height=600, fmt="PNG", name="cover.png", color=(200, 3
     buffer = io.BytesIO()
     Image.new("RGB", (width, height), color).save(buffer, fmt)
     return SimpleUploadedFile(name, buffer.getvalue(), content_type=f"image/{fmt.lower()}")
+
+
+def png_claiming(width, height):
+    """只在檔頭宣告尺寸的 PNG：不必真的產生上億像素，也不到 100 bytes。"""
+    def chunk(kind, body):
+        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+
+    header = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    content = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(b"")) + chunk(b"IEND", b"")
+    return SimpleUploadedFile("bomb.png", content, content_type="image/png")
 
 
 @override_settings(MEDIA_ROOT=MEDIA)
@@ -53,7 +67,12 @@ class CoverUploadTests(TestCase):
         self.assertContains(page, self.book.cover_image.url)
         detail = self.client.get(reverse("books:book_detail", args=[self.book.pk]))
         self.assertContains(detail, self.book.cover_image.url)
-        self.assertContains(detail, f'property="og:image" content="http://testserver{self.book.cover_image.url}"')
+        # 分享圖換成直式封面，尺寸與替代文字要跟著換，不能沿用全站橫式分享圖的 1200×630。
+        for name, value in (
+            ("image", f"http://testserver{self.book.cover_image.url}"),
+            ("image:width", 600), ("image:height", 900), ("image:alt", "上傳封面作品"),
+        ):
+            self.assertContains(detail, f'<meta property="og:{name}" content="{value}">', html=True)
         self.assertNotContains(detail, "cover-rose.webp")
 
     def test_remove_clears_the_upload_and_falls_back_to_the_gallery(self):
@@ -91,6 +110,18 @@ class CoverUploadTests(TestCase):
         self.book.refresh_from_db()
         self.assertFalse(self.book.cover_image)
         self.assertEqual(self.book.cover_key, "rose")
+
+    def test_small_files_that_unpack_into_huge_images_are_rejected_before_decoding(self):
+        """檔案大小擋不住「幾百 KB 解開後上億像素」的圖；要在解碼之前就依檔頭尺寸拒絕。"""
+        self.assertEqual(self.upload(png_claiming(20_000, 20_000)).status_code, 400)
+        with patch("core.media.MAX_PIXELS", 400 * 600 - 1), patch("PIL.ImageFile.ImageFile.load") as decode:
+            self.assertEqual(self.upload(image_file(400, 600)).status_code, 400)
+            decode.assert_not_called()
+        self.book.refresh_from_db()
+        self.assertFalse(self.book.cover_image)
+
+    def test_full_frame_camera_photos_are_still_within_the_limit(self):
+        self.assertGreaterEqual(MAX_PIXELS, 6240 * 4160)
 
     def test_strangers_cannot_upload_and_duplicates_copy_the_file(self):
         self.client.force_login(self.other)

@@ -18,74 +18,17 @@
   var readJSON = window.Texere.http.readJSON;
   var errorOf = window.Texere.http.errorOf;
 
-  /* 複製完成後直接打開副本；失敗留在確認視窗，書櫃仍保留原樣。 */
-  (function () {
-    var dialog = document.getElementById('book-duplicate-dialog');
-    if (!dialog) return;
-    var panel = dialog.querySelector('[role="dialog"]');
-    var confirm = dialog.querySelector('[data-duplicate-confirm]');
-    var cancel = dialog.querySelector('[data-duplicate-cancel]');
-    var error = dialog.querySelector('[data-duplicate-error]');
-    var label = confirm.textContent;
-    var source = null;
-    var busy = false;
-
-    function close() {
-      if (busy) return;
-      dialog.hidden = true;
-      if (source) source.focus();
-      source = null;
-    }
-    function setBusy(value) {
-      busy = value;
-      confirm.disabled = cancel.disabled = value;
-      confirm.textContent = value ? dialog.dataset.busyText : label;
-      panel.setAttribute('aria-busy', String(value));
-      if (value) panel.focus();
-    }
-    function showFailure(message) {
-      error.textContent = message;
-      error.hidden = false;
-      setBusy(false);
-      confirm.focus();
-    }
+  var duplicateDialog = document.getElementById('book-duplicate-dialog');
+  if (duplicateDialog && window.Texere.bookDuplicate) {   // 舊頁面沒有載入這個模組時只少了複製，排序照常
+    var duplicate = window.Texere.bookDuplicate.mount(duplicateDialog, {
+      document: document, window: window,
+      send: function (button) { return api('POST', button.dataset.duplicateUrl); },
+    });
     list.addEventListener('click', function (event) {
       var button = event.target.closest('[data-book-duplicate]');
-      if (!button || busy) return;
-      source = button;
-      document.getElementById('book-duplicate-body').textContent =
-        dialog.dataset.bodyText.replace(/\{title\}/g, function () { return button.dataset.bookTitle; });
-      error.hidden = true;
-      dialog.hidden = false;
-      cancel.focus();
+      if (button) duplicate.open(button, button.dataset.bookTitle);
     });
-    dialog.addEventListener('click', function (event) {
-      if (event.target === dialog || event.target === cancel) close();
-    });
-    document.addEventListener('keydown', function (event) {
-      if (dialog.hidden || !dialog.contains(event.target)) return;
-      if (event.key === 'Escape') { event.preventDefault(); close(); }
-      if (event.key === 'Tab') {
-        event.preventDefault();
-        if (busy) panel.focus();
-        else (document.activeElement === cancel ? confirm : cancel).focus();
-      }
-    });
-    confirm.addEventListener('click', function () {
-      if (!source || busy) return;
-      setBusy(true);
-      error.hidden = true;
-      api('POST', source.dataset.duplicateUrl).then(readJSON).then(function (result) {
-        if (!result.ok || !result.data.url) {
-          showFailure(errorOf(result, dialog.dataset.errorText));
-          return;
-        }
-        window.location.href = result.data.url;
-      }).catch(function () {
-        showFailure(dialog.dataset.errorText);
-      });
-    });
-  })();
+  }
 
   function items() {
     return Array.prototype.slice.call(list.querySelectorAll(ITEM));

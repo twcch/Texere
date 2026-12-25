@@ -106,3 +106,12 @@ class GenerationContextNoteScopeTests(TestCase):
             # 寫第四章：整段註記都要送，超過上限就兩邊一致地不帶。
             self.assertEqual(chapter_characters(self.book, self.chapters[3]), [])
             self.assertNotIn("林夏", book_context(self.book, self.chapters[3]))
+
+    def test_a_lead_over_the_limit_does_not_push_out_the_other_characters(self):
+        Character.objects.filter(pk=self.lead.pk).update(ai_notes="", profile="主角的長篇設定。" * 60)
+        other = Character.objects.create(book=self.book, name="阿滿", profile="渡船的人。")
+        with patch.object(context, "CHARACTER_CONTEXT_LIMIT", len(other.as_prompt()) + 10):
+            self.assertEqual(chapter_characters(self.book, self.chapters[0]), [other])
+            text = book_context(self.book, self.chapters[0])
+        self.assertIn("阿滿", text)
+        self.assertNotIn("林夏", text)

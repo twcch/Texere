@@ -20,11 +20,11 @@
     {% include "partials/seo.html" %}
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@700;800;900&family=Noto+Sans+TC:wght@400;500;700;900&family=Noto+Serif+TC:wght@400;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@700..900&family=Noto+Sans+TC:wght@400..500;700;900&family=Noto+Serif+TC:wght@400..700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="{% static_v 'css/texere.css' %}">
     <link rel="stylesheet" href="{% static_v 'css/platform.css' %}">
     <link rel="stylesheet" href="{% static_v 'css/catalog.css' %}">
-    <link rel="stylesheet" href="{% static_v 'css/advertising.css' %}">
+    {% if adsense.placements %}<link rel="stylesheet" href="{% static_v 'css/advertising.css' %}">{% endif %}
     {% block head %}
     {% endblock %}
   </head>
@@ -74,10 +74,10 @@
                   <a class="nav-login" href="{{ auth_login_url }}">{% t "nav.login" %}</a>
                   {% if site_config.registration_allowed %}<a class="nav-register" href="{{ auth_register_url }}">{% t "nav.register" %}</a>{% endif %}
                 {% endif %}
-                <details class="nav-menu{% if not user.is_authenticated %} nav-guest-menu{% endif %}" data-nav-menu>
-                  <summary class="nav-icon-button nav-menu-trigger{% if user.is_authenticated %} nav-avatar-trigger{% endif %}" aria-controls="nav-user-menu" aria-label="{% t 'nav.account' %}" title="{% t 'nav.account' %}" data-nav-menu-trigger>{% if user.is_authenticated %}<span class="nav-avatar" aria-hidden="true">{% include "partials/avatar.html" with avatar_user=user avatar_size="40" %}</span>{% else %}{% include "partials/icon.html" with name="settings" %}{% endif %}</summary>
+                {% if user.is_authenticated %}
+                <details class="nav-menu" data-nav-menu>
+                  <summary class="nav-icon-button nav-menu-trigger nav-avatar-trigger" aria-controls="nav-user-menu" aria-label="{% t 'nav.account' %}" title="{% t 'nav.account' %}" data-nav-menu-trigger><span class="nav-avatar" aria-hidden="true">{% include "partials/avatar.html" with avatar_user=user avatar_size="40" %}</span></summary>
                   <span class="nav-menu-panel" id="nav-user-menu" data-nav-menu-panel>
-                    {% if user.is_authenticated %}
                       <span class="nav-menu-name">{{ user.author_name }}</span>
                       <span class="nav-menu-balances">
                         <a class="nav-menu-item" href="{% url 'books:support_packs' %}"><span class="tnum" data-credit-balance>{{ user.credits|kcomma }}</span><span>{% t "common.credit_unit" %}</span></a>
@@ -94,14 +94,9 @@
                         {% csrf_token %}
                         <button type="submit" class="nav-menu-item">{% t "nav.logout" %}</button>
                       </form>
-                    {% else %}
-                      <a class="nav-menu-item" href="{{ auth_login_url }}" {% if url_name == 'login' %}aria-current="page"{% endif %}>{% t "nav.login" %}</a>
-                      {% if site_config.registration_allowed %}
-                        <a class="nav-menu-item" href="{{ auth_register_url }}" {% if url_name == 'register' %}aria-current="page"{% endif %}>{% t "nav.register" %}</a>
-                      {% endif %}
-                    {% endif %}
                   </span>
                 </details>
+                {% endif %}
               </div>
               <button class="nav-icon-button nav-toggle" type="button" data-nav-toggle aria-expanded="false" aria-controls="site-navigation" aria-label="{% t 'ui.nav_menu' %}" title="{% t 'ui.nav_menu' %}" hidden>
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>

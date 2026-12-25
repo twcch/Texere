@@ -38,7 +38,7 @@ def chapter_revisions(request, book_id, chapter_id):
     chapter = own_chapter(request, book_id, chapter_id)
     return JsonResponse({
         "current_version": chapter_version_token(chapter),
-        "revisions": [_metadata(revision) for revision in chapter.revisions.all()[:MAX_REVISIONS]],
+        "revisions": [_metadata(revision) for revision in chapter.revisions.defer("content")[:MAX_REVISIONS]],
     })
 
 

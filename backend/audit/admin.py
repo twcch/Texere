@@ -8,6 +8,7 @@
 所以新增、修改、刪除全部關掉，只留檢視與搜尋。
 """
 import json
+import uuid
 
 from django.apps import apps
 from django.contrib import admin
@@ -15,6 +16,8 @@ from django.contrib.admin.models import LogEntry
 from django.db.models import Exists, OuterRef
 from django.urls import NoReverseMatch, reverse
 from django.utils.html import format_html
+
+from core.admin_mixins import ReadOnlyAdmin
 
 from .models import ActivityLog, AiCallLog
 
@@ -24,8 +27,25 @@ def _llm_model_class():
     return apps.get_model("books", "LlmModel")
 
 
+class RequestIdSearchMixin:
+    """兩張表互相跳轉的連結帶的是完整 request_id：直接走索引，不必對十個欄位各做一次全表模糊搜尋。"""
+
+    def get_search_results(self, request, queryset, search_term):
+        """不是 request_id、或查無相符時退回原本的逐欄搜尋，其他用法的結果不變。"""
+        term = search_term.strip().lower()
+        try:
+            is_request_id = str(uuid.UUID(term)) == term
+        except ValueError:
+            is_request_id = False
+        if is_request_id:
+            matched = queryset.filter(request_id=term)
+            if matched.exists():
+                return matched, False
+        return super().get_search_results(request, queryset, search_term)
+
+
 @admin.register(ActivityLog)
-class ActivityLogAdmin(admin.ModelAdmin):
+class ActivityLogAdmin(RequestIdSearchMixin, ReadOnlyAdmin):
     """活動紀錄：誰、對什麼、做了什麼、成功與否。整頁唯讀。"""
 
     list_display = (
@@ -65,7 +85,6 @@ class ActivityLogAdmin(admin.ModelAdmin):
     list_select_related = ("actor",)
     list_per_page = 50
     show_full_result_count = False
-    actions = None
     readonly_fields = (
         "created_at",
         "request_id",
@@ -165,20 +184,8 @@ class ActivityLogAdmin(admin.ModelAdmin):
             rendered,
         )
 
-    def has_add_permission(self, request):
-        """稽核紀錄由程式寫入，後台不生產。"""
-        return False
 
-    def has_change_permission(self, request, obj=None):
-        """能改的稽核紀錄不叫稽核紀錄。"""
-        return False
-
-    def has_delete_permission(self, request, obj=None):
-        """紀錄只增不減；要控制量請用保留天數與清除指令。"""
-        return False
-
-
-class AdminLogEntryAdmin(admin.ModelAdmin):
+class AdminLogEntryAdmin(ReadOnlyAdmin):
     """把 Django 原本就有的後台增修刪紀錄做成可搜尋的唯讀頁。"""
 
     list_display = (
@@ -195,7 +202,6 @@ class AdminLogEntryAdmin(admin.ModelAdmin):
     ordering = ("-action_time", "-pk")
     list_select_related = ("user", "content_type")
     list_per_page = 50
-    actions = None
     readonly_fields = (
         "action_time",
         "user",
@@ -226,18 +232,6 @@ class AdminLogEntryAdmin(admin.ModelAdmin):
         message = obj.get_change_message()
         return message if len(message) <= 100 else message[:100] + "…"
 
-    def has_add_permission(self, request):
-        """稽核紀錄由程式寫入，後台不生產。"""
-        return False
-
-    def has_change_permission(self, request, obj=None):
-        """能改的稽核紀錄不叫稽核紀錄。"""
-        return False
-
-    def has_delete_permission(self, request, obj=None):
-        """紀錄只增不減；要控制量請用保留天數與清除指令。"""
-        return False
-
 
 # Django 預設不把 LogEntry 掛到 Admin，這裡提供完整唯讀查詢入口。
 if not admin.site.is_registered(LogEntry):
@@ -245,7 +239,7 @@ if not admin.site.is_registered(LogEntry):
 
 
 @admin.register(AiCallLog)
-class AiCallLogAdmin(admin.ModelAdmin):
+class AiCallLogAdmin(RequestIdSearchMixin, ReadOnlyAdmin):
     """AI 呼叫記錄鏈：送了什麼提示、收回什麼輸出，一筆一筆看得到原文。
 
     這裡保存的是會員的創作內容與提示詞，因此整頁唯讀，且只有 superuser
@@ -294,7 +288,6 @@ class AiCallLogAdmin(admin.ModelAdmin):
     list_select_related = ("actor",)
     list_per_page = 30
     show_full_result_count = False
-    actions = None
     readonly_fields = (
         "created_at",
         "finished_at",
@@ -392,7 +385,14 @@ class AiCallLogAdmin(admin.ModelAdmin):
     def get_queryset(self, request):
         """每列順便帶回「後台模型還在不在」，清單與詳情都用同一個子查詢。"""
         exists = Exists(_llm_model_class().objects.filter(pk=OuterRef("model_pk")))
-        return super().get_queryset(request).annotate(model_exists=exists)
+        queryset = super().get_queryset(request).annotate(model_exists=exists)
+        match = request.resolver_match
+        if match and (match.url_name or "").endswith("_changelist"):
+            # 清單只顯示字數，不必把三十列各數萬字的提示與輸出傳回來解析。
+            queryset = queryset.defer(
+                "request_messages", "request_params", "response_text", "response_meta", "error_message",
+            )
+        return queryset
 
     @admin.display(description="使用者", ordering="actor_label")
     def actor_display(self, obj):
@@ -521,15 +521,3 @@ class AiCallLogAdmin(admin.ModelAdmin):
     def has_module_permission(self, request):
         """連選單都不給一般 staff 看到，免得知道有這張表存在。"""
         return bool(request.user.is_superuser)
-
-    def has_add_permission(self, request):
-        """稽核紀錄由程式寫入，後台不生產。"""
-        return False
-
-    def has_change_permission(self, request, obj=None):
-        """能改的稽核紀錄不叫稽核紀錄。"""
-        return False
-
-    def has_delete_permission(self, request, obj=None):
-        """紀錄只增不減；要控制量請用保留天數與清除指令。"""
-        return False

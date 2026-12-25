@@ -121,7 +121,6 @@ class PublicCopyTests(TestCase):
         self.assertEqual(pack.period_label, "每隔 7 天可購買")
         self.assertTrue(pack.availability_label(now).startswith("將於 "))
         self.assertEqual(pack.availability_code(now), "not_started")
-        self.assertFalse(pack.is_available_at(now))
 
     def test_purchase_errors_keep_codes_and_transaction_copy_is_a_snapshot(self):
         self.text("plans.error_inactive", "禮包已關閉")

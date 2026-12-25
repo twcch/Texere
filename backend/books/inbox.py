@@ -10,6 +10,7 @@ from django.urls import reverse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
 
+from core.db_errors import is_lock_conflict
 from core.texts import site_text
 
 from .experience_models import InboxPreference
@@ -91,7 +92,9 @@ def inbox_open(request, kind, source_id):
             _advance_seen(request.user, row.pk, row.latest_done_at)
             number = Chapter.objects.published().filter(book_id=row.pk, order__lte=row.latest_chapter_order).count()
             destination = reverse("books:reader_chapter", args=[row.pk, number]) + "?return_to=/my/inbox/"
-    except OperationalError:
+    except OperationalError as exc:
+        if not is_lock_conflict(exc):
+            raise
         messages.error(request, site_text("inbox.busy"))
         return redirect("books:inbox")
     return redirect(destination)

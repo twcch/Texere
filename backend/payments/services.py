@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from django.core.cache import caches
-from django.db import OperationalError, transaction
+from django.db import OperationalError, connection, transaction
 from django.utils import timezone
 
 from accounts.models import SupportPack
@@ -48,6 +48,7 @@ QUERY_GLOBAL_INTERVAL_SECONDS = 2
 QUERY_BLOCKED_SECONDS = 30 * 60
 QUERY_GLOBAL_KEY = "payments.ecpay.last_query"
 QUERY_BLOCKED_KEY = "payments.ecpay.blocked_until"
+QUERY_SLOT_LOCK = 0x45435041   # 資料庫諮詢鎖的編號（ECPA），只要全站不重複
 # 舊制儲值單付款成功時的待人工處理原因。
 RETIRED_TOPUP_CODE = "coin_topup_retired"
 
@@ -318,10 +319,12 @@ def query_blocked(at=None) -> bool:
 def _claim_query_slot(at) -> bool:
     """佔下全站的查詢時段：距離上一次查詢不到間隔就不給。
 
-    用 cache.add（鍵不存在才寫入、間隔到了自動過期）一次完成判斷與佔位，
-    兩個請求同時搶也只有一個拿得到。
+    cache.add（鍵不存在才寫入、間隔到了自動過期）一次完成判斷與佔位，但檔案快取的 add 是
+    先看再寫、不是原子操作；用跨行程的資料庫諮詢鎖包起來，兩個請求同時搶才真的只有一個拿得到。
     """
-    return _throttle().add(QUERY_GLOBAL_KEY, at.timestamp(), QUERY_GLOBAL_INTERVAL_SECONDS)
+    with transaction.atomic(), connection.cursor() as cursor:
+        cursor.execute("SELECT pg_advisory_xact_lock(%s)", [QUERY_SLOT_LOCK])
+        return _throttle().add(QUERY_GLOBAL_KEY, at.timestamp(), QUERY_GLOBAL_INTERVAL_SECONDS)
 
 
 def query_allowed(order: PaymentOrder, *, at=None) -> bool:

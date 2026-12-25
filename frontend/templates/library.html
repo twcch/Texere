@@ -50,7 +50,7 @@
                   <button class="order-button" type="button" data-book-move="down" aria-label="{% t 'ui.order_down' title=book.title %}" title="{% t 'ui.order_down' title=book.title %}" {% if forloop.last %}disabled{% endif %}>↓</button>
                 </div>
               {% endif %}
-              <div class="library-book-cover">{% include "partials/book_cover.html" with cover_author=user.author_name cover_sizes="104px" %}</div>
+              <div class="library-book-cover">{% include "partials/book_cover.html" with cover_sizes="(max-width: 640px) 76px, 104px" %}</div>
               <div class="book-row-content">
                 <div class="card-kicker">
                   {% if book.genre %}
@@ -78,9 +78,9 @@
                 </div>
                 <div class="book-row-actions">
                   <a class="btn btn-primary" href="{% url 'books:studio' book.pk %}">{% t "library.continue" %}</a>
-                  {% if book.done_count %}
+                  {% if book.has_published_chapter %}
                     <a class="btn btn-secondary" href="{% url 'books:reader' book.pk %}?from=mine">{% t "library.read" %}</a>
-                  {% else %}
+                  {% elif not book.done_count %}
                     <span class="book-read-hint">{% t "ui.read_ready_hint" %}</span>
                   {% endif %}
                   <button type="button" class="btn btn-ghost" data-book-duplicate data-duplicate-url="{% url 'api:book_duplicate' book.pk %}" data-book-title="{{ book.title }}">{% t "book.duplicate" %}</button>
@@ -176,25 +176,10 @@
       </div>
     </details>
   </main>
-  <div class="dialog-backdrop" id="book-duplicate-dialog" hidden
-     data-body-text="{% t 'book.duplicate_body' %}"
-     data-busy-text="{% t 'book.duplicate_busy' %}"
-     data-error-text="{% t 'book.duplicate_error' %}">
-    <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="book-duplicate-title" aria-describedby="book-duplicate-body" tabindex="-1">
-      <div class="dialog-title" id="book-duplicate-title">
-        {% t "book.duplicate" %}
-      </div>
-      <div class="dialog-body" id="book-duplicate-body">
-      </div>
-      <p data-duplicate-error role="alert" hidden style="color:var(--color-danger);margin:0"></p>
-      <div class="dialog-actions">
-        <button type="button" class="btn btn-ghost" data-duplicate-cancel>{% t "dialog.cancel" %}</button>
-        <button type="button" class="btn btn-primary" data-duplicate-confirm>{% t "book.duplicate_confirm" %}</button>
-      </div>
-    </div>
-  </div>
+  {% include "partials/book_duplicate_dialog.html" %}
 {% endblock %}
 {% block scripts %}
   <script src="{% static_v 'js/sortable.js' %}"></script>
+  <script src="{% static_v 'js/book-duplicate.js' %}"></script>
   <script src="{% static_v 'js/library.js' %}"></script>
 {% endblock %}

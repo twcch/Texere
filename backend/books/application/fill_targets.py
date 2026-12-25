@@ -83,7 +83,10 @@ class PromptFillTarget(ABC):
         return rows
 
     def apply_extras(self, extras: dict) -> list[str]:
-        return []
+        """extras 已由 usable_extras 在同一次鎖定後篩選並截斷，這裡只負責寫入。"""
+        for field, value in extras.items():
+            setattr(self.resource, field, value)
+        return list(extras)
 
     def record_meta(self, extras: dict) -> dict:
         return {}
@@ -97,7 +100,7 @@ class PromptFillTarget(ABC):
 
     @abstractmethod
     def note_key(self, fill: dict) -> str:
-        """回傳付費文案 key；免費版本由共用流程追加 _free。"""
+        """完成訊息的文案 key；呼叫一次至少收 1 點，沒有免費的版本。"""
 
 
 class BookPromptFill(PromptFillTarget):
@@ -166,16 +169,6 @@ class NamedProfileFill(PromptFillTarget):
         if not self.resource.summary.strip() and extras.get("summary"):
             usable["summary"] = extras["summary"][:200]
         return usable
-
-    def apply_extras(self, extras: dict) -> list[str]:
-        saved_fields = []
-        if self.resource.name.strip() in ("", site_text(self.untitled_key)) and extras.get("name"):
-            self.resource.name = extras["name"][:60]
-            saved_fields.append("name")
-        if not self.resource.summary.strip() and extras.get("summary"):
-            self.resource.summary = extras["summary"][:200]
-            saved_fields.insert(0, "summary")
-        return saved_fields
 
     def record_meta(self, extras: dict) -> dict:
         return {"named": bool(extras.get("name"))}
@@ -327,12 +320,6 @@ class ChapterPromptFill(PromptFillTarget):
         if self.resource.title.strip() in ("", site_text("book.untitled")) and extras.get("title"):
             return {"title": extras["title"][:100]}
         return {}
-
-    def apply_extras(self, extras: dict) -> list[str]:
-        if self.resource.title.strip() in ("", site_text("book.untitled")) and extras.get("title"):
-            self.resource.title = extras["title"][:100]
-            return ["title"]
-        return []
 
     def record_meta(self, extras: dict) -> dict:
         return {"titled": bool(extras.get("title"))}

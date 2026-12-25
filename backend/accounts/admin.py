@@ -8,18 +8,22 @@
 （要調整請走服務層留下流水），刪除也整個關掉（刪會員會連鎖帶走作品與帳務，
 營運上請改用「停用」）。
 """
-from django import forms
 from django.contrib import admin
 from django.contrib.admin.widgets import AdminTextareaWidget
 from django.contrib.auth.admin import GroupAdmin, UserAdmin
 from django.contrib.auth.models import Group
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
-from django.db.models import Count, Max, TextField
+from django.db.models import Count, Max, OuterRef, Subquery, TextField
+from django.db.models.functions import Coalesce
 from django.urls import reverse
 from django.utils.html import format_html
 from django.utils.http import urlencode
 from django.utils.timezone import localtime
+
+from audit.models import ActivityLog
+from books.models import Book
+from core.admin_mixins import ReadOnlyAdmin, SaveChangedFieldsMixin
 
 from . import support_admin  # noqa: F401
 from .forms import InkAdminPasswordChangeForm
@@ -34,23 +38,10 @@ from .models import (
 )
 
 
-class ReadOnlyLedgerAdmin(admin.ModelAdmin):
+class ReadOnlyLedgerAdmin(ReadOnlyAdmin):
     """帳務事實只能查閱，不能從 Admin 新增、竄改或刪除。"""
 
-    actions = None
     list_per_page = 50
-
-    def has_add_permission(self, request):
-        """帳務由服務層寫入，後台不生產。"""
-        return False
-
-    def has_change_permission(self, request, obj=None):
-        """整頁唯讀。要更正請另外記一筆，不要改舊帳。"""
-        return False
-
-    def has_delete_permission(self, request, obj=None):
-        """帳務事實只增不減。"""
-        return False
 
 
 # 只有 superuser 才能授予或收回的欄位：一般 staff 就算有「會員」的修改權限也不能碰，
@@ -58,8 +49,17 @@ class ReadOnlyLedgerAdmin(admin.ModelAdmin):
 PRIVILEGE_FIELDS = ("is_staff", "is_superuser", "groups", "user_permissions")
 
 
+def _count_of(model, member_field):
+    """會員在某張表裡有幾筆，用子查詢各自計數。
+
+    COUNT(*) 只讀索引就能算；改成數 pk 要逐列回表，活動紀錄一多就慢好幾倍。
+    """
+    rows = model.objects.filter(**{member_field: OuterRef("pk")}).order_by().values(member_field)
+    return Coalesce(Subquery(rows.annotate(total=Count("*")).values("total")), 0)
+
+
 @admin.register(User)
-class InkUserAdmin(UserAdmin):
+class InkUserAdmin(SaveChangedFieldsMixin, UserAdmin):
     """會員：可查可改，但 credits 與帳號刪除鎖住。
 
     清單保留餘額、作品數與最近活動；購買次數與註冊贈額在詳情頁查閱。
@@ -68,6 +68,7 @@ class InkUserAdmin(UserAdmin):
     """
 
     change_password_form = InkAdminPasswordChangeForm
+    linked_fields = {"email": ("email_verified_at",)}
 
     list_display = (
         "username",
@@ -160,13 +161,15 @@ class InkUserAdmin(UserAdmin):
     def get_queryset(self, request):
         """清單頁要的四個統計一次 annotate 完，避免每一列各查一次。
 
-        distinct=True 是必要的：多個 Count 併在同一次查詢會互相灌大彼此的列數。
+        各用一個子查詢，不能把三張表一起 JOIN：列數會相乘（作品 × 購買 × 活動紀錄），
+        活躍的作者一多，光是開清單就要好幾秒。
         """
+        latest = ActivityLog.objects.filter(actor=OuterRef("pk")).order_by().values("actor")
         return super().get_queryset(request).annotate(
-            _book_count=Count("books", distinct=True),
-            _support_pack_purchase_count=Count("support_pack_purchases", distinct=True),
-            _activity_count=Count("activity_logs", distinct=True),
-            _last_activity_at=Max("activity_logs__created_at"),
+            _book_count=_count_of(Book, "owner"),
+            _support_pack_purchase_count=_count_of(SupportPackPurchase, "user"),
+            _activity_count=_count_of(ActivityLog, "actor"),
+            _last_activity_at=Subquery(latest.annotate(latest=Max("created_at")).values("latest")),
         )
 
     @admin.display(description="作品數", ordering="_book_count")
@@ -192,10 +195,11 @@ class InkUserAdmin(UserAdmin):
         return obj._last_activity_at
 
     def save_model(self, request, obj, form, change):
-        """Admin 新增會員也走同一套冪等的一次性基礎 credit 流程。"""
-        is_new = obj._state.adding
+        """新增會員走同一套冪等的一次性基礎 credit 流程；改了信箱就要重新驗證，和會員自己改一樣。"""
+        if change and "email" in form.changed_data:
+            obj.email_verified_at = None
         super().save_model(request, obj, form, change)
-        if is_new:
+        if not change:
             obj.grant_registration_credits()
 
     def has_delete_permission(self, request, obj=None):
@@ -219,7 +223,7 @@ class InviteRedemptionInline(admin.TabularInline):
 
 
 @admin.register(InviteCode)
-class InviteCodeAdmin(admin.ModelAdmin):
+class InviteCodeAdmin(SaveChangedFieldsMixin, admin.ModelAdmin):
     """邀請碼：全站設定切到「僅限邀請註冊」時，註冊必須填一組有效的碼。
 
     代碼在建立時隨機配發（猜不到才有意義），之後不會變動。
@@ -436,11 +440,6 @@ class SupportPackAdmin(admin.ModelAdmin):
         ):
             return False
         return super().has_delete_permission(request, obj)
-
-    @admin.display(description="購買規則", ordering="purchase_interval_days")
-    def purchase_rule(self, obj):
-        """回購冷卻的人話版本（限購一次／每天／每 N 天）。"""
-        return obj.period_label
 
     @admin.display(description="販售狀態")
     def sale_status(self, obj):

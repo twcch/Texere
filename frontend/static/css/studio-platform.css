@@ -1,8 +1,6 @@
 /* 創作工具與作者書櫃的樣式：工作台的欄位是 2px 邊框加底邊的卡片，標題用 Nunito；互動仍由既有 workspace／library 模組處理。 */
 .workspace-platform { background: var(--color-bg); }
 .workspace-platform .workspace-topbar { max-width: 1440px; padding: 20px 32px; gap: 16px 20px; }
-.workspace-brand-mark { display: none; }
-.workspace-brand-mark .ui-icon { width: 23px; height: 23px; }
 .workspace-platform .workspace-identity { gap: 16px; }
 .workspace-platform .workspace-title-block { padding-left: 0; border: 0; }
 .workspace-platform .workspace-eyebrow { color: var(--color-muted); font-size: 13px; font-weight: 700; letter-spacing: 0; }
@@ -26,11 +24,9 @@
 .workspace-platform .studio-grid > .workspace-list, .workspace-platform .workspace-models, .workspace-platform .workspace-book-extras, .workspace-platform .studio-settings-aside { border: 2px solid var(--color-divider) !important; border-radius: var(--radius-xl); background: var(--color-surface); box-shadow: var(--edge); }
 .workspace-platform .workspace-generation { border: 2px solid var(--color-divider) !important; border-radius: var(--radius-xl); background: var(--color-surface); box-shadow: var(--edge); }
 .workspace-platform .workspace-book-card { display: grid; grid-template-columns: 60px minmax(0, 1fr); align-content: start; gap: 4px 12px; margin-bottom: 12px; padding: 4px 4px 16px; border-bottom: 2px dashed var(--color-divider); }
-.workspace-platform .workspace-book-back { display: none; }
 .workspace-cover-stage { display: grid; place-items: start; grid-column: 1; grid-row: 1 / span 3; padding: 0; margin: 0; }
 .workspace-cover-stage .book-cover { width: 60px; border-radius: 8px; }
 .workspace-cover-stage .cover-title { display: none; }
-.workspace-cover-stage .cover-imprint, .workspace-cover-stage .cover-author { display: none; }
 .workspace-platform .workspace-list-title { grid-column: 2; margin-bottom: 0; color: var(--color-muted); font: 700 13px/1.4 var(--font-body); letter-spacing: 0; }
 .workspace-platform .workspace-book-title { grid-column: 2; font: 700 17px/1.45 var(--font-body); }
 .workspace-platform .workspace-book-tags { grid-column: 2; gap: 5px; margin-top: 4px; }
@@ -68,7 +64,6 @@
 .workspace-platform .workspace-generation-status { border-radius: var(--radius-lg); }
 .workspace-platform .workspace-models > h6, .workspace-platform .workspace-book-extras > h6, .workspace-platform .studio-settings-aside h6 { color: var(--color-text); }
 .workspace-platform .workspace-settings-side { gap: 24px; }
-.workspace-platform [data-model-card] { border-radius: var(--radius-md); }
 .workspace-platform [data-model-card]:has(input:focus-visible) { outline: 2px solid var(--color-primary); outline-offset: 2px; }
 .workspace-platform .studio-book-heading > .kicker { min-height: 0; padding: 0; background: none; color: var(--color-text); font: 900 18px/1.4 var(--font-display); }
 .workspace-platform .toc-title { font-family: var(--font-body); font-weight: 500; }
@@ -160,7 +155,6 @@
   .newbook-page .creation-layout { grid-template-columns: 230px minmax(0, 1fr); gap: 28px; }
   .newbook-page .creation-guide { display: block; }
   .workspace-platform .workspace-topbar { padding: 18px 20px; }
-  .workspace-platform .studio-grid { padding: 18px 16px 32px; gap: 16px; }
   .workspace-platform .workspace-settings-side { gap: 16px; }
   .workspace-platform .workspace-generation { padding: 16px !important; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; }
   .workspace-platform .workspace-generation-heading { display: none; }
@@ -189,13 +183,11 @@
   .newbook-page .creation-form { padding: 24px 18px; gap: 22px; }
   .newbook-page .creation-form .action-row .btn-primary { flex: 1; }
   .workspace-platform .workspace-topbar { flex-direction: column; align-items: stretch; padding: 16px; gap: 12px; }
-  .workspace-platform .workspace-identity { display: grid; flex: none; grid-template-columns: 34px minmax(0, 1fr); align-items: center; gap: 8px 10px; }
+  .workspace-platform .workspace-identity { display: grid; flex: none; grid-template-columns: minmax(0, 1fr); align-items: center; gap: 8px 10px; }
   .workspace-platform .workspace-identity > .workspace-back { grid-column: 1 / -1; padding: 0; font-size: var(--text-meta); }
-  .workspace-platform .workspace-brand-mark { width: 34px; height: 34px; border-radius: 6px; }
-  .workspace-platform .workspace-brand-mark .ui-icon { width: 19px; height: 19px; }
   .workspace-platform .workspace-identity strong { font-size: 19px; }
   .workspace-platform .workspace-eyebrow { font-size: var(--text-meta); }
-  /* 四個動作排成 2×2，避免「匯出稿件」被推到下一列靠右；存檔指示在手機是固定定位，不占格。 */
+  /* 兩個動作並排成等寬的兩欄；存檔指示在手機是固定定位，不占格。 */
   .workspace-platform .workspace-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; align-self: stretch; margin-top: 0; }
   .workspace-platform .workspace-actions > .btn { width: 100%; min-width: 0; padding-inline: 10px; }
   .workspace-platform .workspace-export { margin-left: 0; min-width: 0; }
@@ -211,8 +203,6 @@
   .workspace-platform #chapter-revisions-btn { margin-right: 0; }
   .workspace-platform .workspace-manuscript-toolbar .btn { min-height: 44px; }
   .workspace-platform #content-editor { padding: 14px !important; }
-  /* 底部留白：浮動的存檔指示與對話鈕不會蓋住編輯區最後幾行。 */
-  .workspace-platform .studio-grid { padding-bottom: 96px; }
   /* 手機：動作按鈕另成一列等寬；封面縮小，排序鈕移到卡片底部。 */
   .author-library .library-platform-heading .discovery-heading-actions { width: 100%; gap: 10px; }
   .author-library .library-platform-heading .discovery-heading-actions .btn { flex: 1 1 0; min-width: 0; }

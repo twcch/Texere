@@ -40,6 +40,8 @@
     TEXERE_EMAIL_USE_TLS／TEXERE_EMAIL_USE_SSL  STARTTLS 預設 1、SSL 預設 0
     TEXERE_EMAIL_FROM             寄件人地址，預設 SMTP 帳號；DEBUG 且未設定主機時信件印到終端機
     TEXERE_CATALOG_CACHE_SECONDS  首頁集合的快取秒數，正式環境預設 120、開發預設 0（不快取）
+    TEXERE_PUBLIC_BASE_URL        正式網站來源，不含路徑；canonical、sitemap 與信件連結用
+    TEXERE_SEO_INDEXING_ENABLED   是否允許搜尋引擎收錄，預設 1；測試站設 0
     TEXERE_DATABASE_URL           必填，postgres://帳號:密碼@主機:連接埠/資料庫；未設定或空字串時拒絕啟動。
                                   帳號密碼含特殊字元時要用百分號編碼
 """
@@ -100,6 +102,9 @@ if _debug_env is None:
     )
 else:
     DEBUG = _debug_env == "1"
+
+# manage.py test：測試時改用快速的密碼雜湊，並讓日誌安靜下來。
+RUNNING_TESTS = sys.argv[1:2] == ["test"]
 
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "")
 if not SECRET_KEY and not DEBUG:
@@ -189,7 +194,16 @@ TEMPLATES = [
 WSGI_APPLICATION = "config.wsgi.application"
 
 # 資料庫只支援 PostgreSQL。網址漏設或寫錯都直接拒絕啟動，不猜預設值。
-DATABASES = {"default": parse_database_url(os.environ.get("TEXERE_DATABASE_URL", ""))}
+DATABASES = {
+    "default": {
+        **parse_database_url(os.environ.get("TEXERE_DATABASE_URL", "")),
+        # 連線留給同一條執行緒的下一個請求：重連要重做密碼驗證並啟動新的後端行程，比多數頁面的查詢
+        # 加起來還久。開發時用完即關，留著的連線會擋住還原或重建資料庫。
+        "CONN_MAX_AGE": 0 if DEBUG else 60,
+        # 重用前先探測一次：資料庫重啟後的第一個請求會自動重連，不會拿到斷掉的連線。
+        "CONN_HEALTH_CHECKS": True,
+    }
+}
 
 AUTH_USER_MODEL = "accounts.User"
 
@@ -199,6 +213,9 @@ AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},
     {"NAME": "django.contrib.auth.password_validation.NumericPasswordValidator"},
 ]
+if RUNNING_TESTS:
+    # 正式的雜湊刻意算得很慢；測試要反覆建立帳號與登入，換成快的才不會把時間都花在這裡。
+    PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
 
 # CSRF 失效多半是表單頁放太久或在別的分頁重新登入，換成站內樣式的說明頁而非 Django 預設 403
 CSRF_FAILURE_VIEW = "core.views.csrf_failure"
@@ -240,7 +257,11 @@ FILE_UPLOAD_DIRECTORY_PERMISSIONS = 0o755
 # 預設快取維持各行程自己的記憶體（全站設定與文案讀得很頻繁）；綠界查詢的節流與限流封鎖
 # 則必須讓網站與排程指令（另一個行程）看到同一份，所以單獨放一個跨行程的檔案快取。
 CACHES = {
-    "default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"},
+    "default": {
+        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+        # 登入節流的計數也放在這裡；預設上限 300 筆，用一批亂數帳號試登入就能把被鎖住的帳號擠出去。
+        "OPTIONS": {"MAX_ENTRIES": 10_000},
+    },
     "payments": {
         "BACKEND": "django.core.cache.backends.filebased.FileBasedCache",
         "LOCATION": DATA_DIR / "cache" / "payments",
@@ -340,7 +361,7 @@ LOGGING = {
         # 測試會刻意製造 500 與帳本失敗，印出整份 traceback 只會淹沒測試結果；正式與開發環境照常輸出。
         "console": {
             "class": "logging.StreamHandler", "formatter": "texere",
-            "level": "CRITICAL" if sys.argv[1:2] == ["test"] else "DEBUG",
+            "level": "CRITICAL" if RUNNING_TESTS else "DEBUG",
         },
         "mail_admins": {
             "class": "django.utils.log.AdminEmailHandler",

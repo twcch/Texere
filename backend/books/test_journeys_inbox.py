@@ -1,13 +1,17 @@
 """首頁接續與站內收件匣的來源權限、防洩漏及固定查詢量。"""
 from datetime import timedelta
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
-from django.db import connection
+from django.db import OperationalError, connection
 from django.test import Client, TestCase
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
+
+from core.testing import lock_conflict
+from core.texts import site_text
 
 from .experience_models import InboxPreference, WorkspaceVisit
 from .inbox import unread_count
@@ -142,6 +146,18 @@ class JourneyInboxTests(TestCase):
         self.assertContains(self.client.get(response["Location"]), "← 返回更新通知")
         self.assertFalse(ReadingProgress.objects.filter(user=self.reader).exists())
         self.assertFalse(any(item["kind"] == "updates" for item in self.client.get(reverse("books:inbox")).context["entries"]))
+
+    def test_only_lock_conflicts_are_reported_as_busy_when_opening_an_update(self):
+        """和標記已讀相同：鎖定衝突請會員稍後再試，連線中斷或磁碟已滿則照常往上拋，留下錯誤紀錄。"""
+        BookBookmark.objects.create(user=self.reader, book=self.book)
+        url = reverse("books:inbox_open", args=["updates", self.book.pk])
+        with patch("books.inbox._advance_seen", side_effect=lock_conflict()):
+            response = self.client.post(url, follow=True)
+        self.assertRedirects(response, reverse("books:inbox"))
+        self.assertContains(response, site_text("inbox.busy"))
+        with patch("books.inbox._advance_seen", side_effect=OperationalError("could not extend file: No space left on device")):
+            with self.assertRaises(OperationalError):
+                self.client.post(url)
 
     def test_removed_community_comment_and_review_sources_are_rejected(self):
         for kind in ("community", "comments", "reviews", "review_replies"):

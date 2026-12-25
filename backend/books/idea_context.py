@@ -2,8 +2,8 @@
 import hashlib
 import json
 
-from django.db.models import F, Q, Value
-from django.db.models.functions import Abs, Greatest, Length, Substr
+from django.db.models import Case, F, Q, TextField, Value, When
+from django.db.models.functions import Abs, Concat, Greatest, Length, Substr
 
 from .models import Chapter, Character
 
@@ -167,7 +167,15 @@ def idea_story_context(book, resource, scope):
 
 def idea_story_version(book):
     """前端快取失效提示；費用去重仍以伺服器完整訊息指紋為準。"""
-    state = [book.pk, book.updated_at.isoformat(), book.default_model_id]
-    for relation, order in (("chapters", "order"), ("characters", "sort_order"), ("props", "sort_order")):
-        state.append(list(getattr(book, relation).order_by("pk").values_list("pk", "updated_at", order)))
+    # 生成中的章節每分鐘更新一次時間來延長佔用，內容沒有變：不看時間，別讓其他分頁剛付費的構想過期。
+    # 改看是哪一次生成，以及途中仍可修改的章名與提示。
+    text = Concat("generation_token", Value("\n"), "title", Value("\n"), "prompt", output_field=TextField())
+    generating = Case(When(status=Chapter.Status.GENERATING, then=text), default=Value(""), output_field=TextField())
+    chapters = [
+        (pk, in_progress or updated_at, order) for pk, updated_at, order, in_progress
+        in book.chapters.order_by("pk").annotate(in_progress=generating).values_list("pk", "updated_at", "order", "in_progress")
+    ]
+    state = [book.pk, book.updated_at.isoformat(), book.default_model_id, chapters]
+    for relation in ("characters", "props"):
+        state.append(list(getattr(book, relation).order_by("pk").values_list("pk", "updated_at", "sort_order")))
     return hashlib.sha256(json.dumps(state, default=str, ensure_ascii=False).encode()).hexdigest()

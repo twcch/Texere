@@ -1,4 +1,5 @@
 # 依後台「AI 記錄鏈保留天數」與「活動紀錄保留天數」清除過期記錄；保留天數為 0 時不刪任何資料。
+# 最後一步清掉已過期的登入工作階段：Django 不會自己刪，訪客每次打開人工核身頁都會多留一列。
 # oneshot 可以有多個 ExecStart，依序執行；任一步失敗會讓單元標記失敗，journalctl 看得到原因。
 [Unit]
 Description=Texere: purge expired AI call logs and activity logs
@@ -13,6 +14,7 @@ Environment=LANG=C.UTF-8 PYTHONDONTWRITEBYTECODE=1
 WorkingDirectory=/srv/texere/current/backend
 ExecStart=/srv/texere/current/.venv/bin/python manage.py purge_ai_logs
 ExecStart=/srv/texere/current/.venv/bin/python manage.py purge_activity_logs
+ExecStart=/srv/texere/current/.venv/bin/python manage.py clearsessions
 UMask=0027
 NoNewPrivileges=true
 PrivateTmp=true

@@ -185,10 +185,6 @@ class SupportPack(models.Model):
             return "ended"
         return "available"
 
-    def is_available_at(self, at=None) -> bool:
-        """現在買不買得到（不含個人的回購冷卻，那是 SupportPackPurchaseState 的事）。"""
-        return self.availability_code(at) == "available"
-
     def availability_label(self, at=None) -> str:
         """販售狀態的人話版本，直接顯示在卡片上。"""
         code = self.availability_code(at)

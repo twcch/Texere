@@ -44,6 +44,18 @@ class DatabaseUrlGuardTests(SimpleTestCase):
         self.assertEqual((code, value), (0, "django.db.backends.postgresql unused"), stderr)
 
 
+class DatabaseConnectionReuseTests(SimpleTestCase):
+    EXPRESSION = "settings.DATABASES['default']['CONN_MAX_AGE'], settings.DATABASES['default']['CONN_HEALTH_CHECKS']"
+
+    def test_production_keeps_connections_and_checks_them_before_reuse(self):
+        code, value, stderr = _settings_value(self.EXPRESSION, DJANGO_SECRET_KEY="x" * 50)
+        self.assertEqual((code, value), (0, "60 True"), stderr)
+
+    def test_development_closes_them_so_the_database_can_be_rebuilt(self):
+        code, value, stderr = _settings_value(self.EXPRESSION)
+        self.assertEqual((code, value), (0, "0 True"), stderr)
+
+
 class DebugInferenceTests(SimpleTestCase):
     def test_no_environment_at_all_means_local_development(self):
         self.assertEqual(_settings_value("settings.DEBUG")[1], "True")

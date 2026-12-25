@@ -8,6 +8,7 @@ from collections.abc import Iterator
 
 import requests as requests  # 保留既有 HTTP 測試的 patch 入口。
 
+from core.db_errors import drop_lost_connection
 from core.defaults import DEFAULT_SITE_TEXTS
 from core.texts import site_text
 
@@ -20,6 +21,7 @@ from .llm.context import (
     chapter_characters,
     chapters_context,
     characters_context,
+    generation_character_blocks,
     props_context,
 )
 from .llm.contracts import CallRecord, LlmConfiguration, LlmError
@@ -65,10 +67,13 @@ def complete_chat(
     max_tokens: int | None = None, record: CallRecord | None = None,
     response_format: dict | None = None,
 ) -> str:
-    """回傳完整文字，保留所有呼叫端既有的參數與替換入口。"""
-    return OpenRouterClient(config, post=_post).complete_chat(
-        model_id, messages, max_tokens=max_tokens, record=record, response_format=response_format,
-    )
+    """回傳完整文字，保留所有呼叫端既有的參數與替換入口；等待期間斷掉的資料庫連線先丟掉，之後才結算。"""
+    try:
+        return OpenRouterClient(config, post=_post).complete_chat(
+            model_id, messages, max_tokens=max_tokens, record=record, response_format=response_format,
+        )
+    finally:
+        drop_lost_connection()
 
 
 __all__ = [
@@ -80,6 +85,7 @@ __all__ = [
     "PROP_HEADING",
     "REFERENCE_CONTEXT_LIMIT",
     "chapter_characters",
+    "generation_character_blocks",
     "book_identity_context",
     "book_basics_context",
     "characters_context",

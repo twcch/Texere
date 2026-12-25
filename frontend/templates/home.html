@@ -80,12 +80,12 @@
       </div>
     </header>
     <div class="home-book-rail" id="home-updated" data-rail-track>
-      {% for book in featured %}{% include "partials/book_card.html" with compact=True %}{% empty %}<div class="empty-state"><p>{% t "shelf.empty" %}</p></div>{% endfor %}
+      {% for book in featured %}{% include "partials/book_card.html" with compact=True cover_sizes="(max-width: 560px) calc(46vw - 39px), (max-width: 760px) calc(33.4vw - 49px), (max-width: 1000px) calc(25vw - 54px), 180px" %}{% empty %}<div class="empty-state"><p>{% t "shelf.empty" %}</p></div>{% endfor %}
     </div>
   </section>
   {% if featured %}
   <section class="home-feature" aria-labelledby="home-feature-title">
-    <div class="home-feature-cover">{% include "partials/book_cover.html" with book=featured.0 %}</div>
+    <div class="home-feature-cover">{% include "partials/book_cover.html" with book=featured.0 cover_sizes="(max-width: 560px) 112px, 168px" %}</div>
     <div class="home-feature-copy">
       <span class="feature-label">{% t "platform.pick_label" %}</span>
       <h2 id="home-feature-title">{{ featured.0.title }}</h2>
@@ -108,7 +108,7 @@
       </div>
     </header>
     <div class="home-book-rail" id="home-finished" data-rail-track>
-      {% for book in completed_books %}{% include "partials/book_card.html" with compact=True %}{% empty %}<div class="empty-state"><p>{% t "platform.no_finished" %}</p><a href="{% url 'books:shelf' %}">{% t "platform.nav_discover" %}</a></div>{% endfor %}
+      {% for book in completed_books %}{% include "partials/book_card.html" with compact=True cover_sizes="(max-width: 560px) calc(46vw - 39px), (max-width: 760px) calc(33.4vw - 49px), (max-width: 1000px) calc(25vw - 54px), 180px" %}{% empty %}<div class="empty-state"><p>{% t "platform.no_finished" %}</p><a href="{% url 'books:shelf' %}">{% t "platform.nav_discover" %}</a></div>{% endfor %}
     </div>
   </section>
   <div class="home-panels">
@@ -118,7 +118,7 @@
         {% for book in long_books %}
         <li><a href="{% url 'books:reader' book.pk %}">
           <span class="rank-number tnum" aria-hidden="true">{{ forloop.counter|stringformat:'02d' }}</span>
-          <span class="rank-cover">{% include "partials/book_cover.html" %}</span>
+          <span class="rank-cover">{% include "partials/book_cover.html" with cover_sizes="40px" %}</span>
           <span class="rank-copy"><strong>{{ book.title }}</strong><small>{{ book.author_name }}</small></span>
           <span class="rank-words tnum">{% t "catalog.word_count" n=book.total_words|kcomma %}</span>
         </a></li>

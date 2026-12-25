@@ -1,13 +1,13 @@
 """公開作品探索：可組合篩選、穩定排序與有界分頁，不讀取章節正文。"""
 from django.core.paginator import Paginator
-from django.db.models import DateTimeField, Exists, OuterRef, Q, Subquery
-from django.db.models.functions import Coalesce, Greatest
+from django.db.models import Exists, OuterRef, Q
 
+from core.api import clean_text
 from core.texts import site_text
 
 from .catalog import normalize_tag_filter, prefetch_public_tags
 from .catalog_models import BookTagLink
-from .models import Book, Chapter, Genre
+from .models import Book, Genre
 
 PAGE_SIZE = 12
 SORTS = {
@@ -19,24 +19,18 @@ SORTS = {
 
 def discovery_context(request):
     """只接受列明的選項，連結保留篩選；不把任意輸入當作 ORM 排序。"""
-    genre = request.GET.get("genre", "")[:100]
-    query = request.GET.get("q", "").strip()[:200]
+    genre = clean_text(request.GET, "genre")[:100]
+    query = clean_text(request.GET, "q").strip()[:200]
     state = request.GET.get("state", "")
     state = state if state in {"serial", "finished"} else ""
     sort = request.GET.get("sort", "updated")
     sort = sort if sort in SORTS else "updated"
-    tag = normalize_tag_filter(request.GET.get("tag", ""))
-    exclude_tag = normalize_tag_filter(request.GET.get("exclude_tag", ""))
+    tag = normalize_tag_filter(clean_text(request.GET, "tag"))
+    exclude_tag = normalize_tag_filter(clean_text(request.GET, "exclude_tag"))
 
-    latest_chapter = Chapter.objects.filter(
-        book_id=OuterRef("pk"), published_at__isnull=False,
-    ).order_by("-published_at").values("published_at")[:1]
     books = (
-        Book.objects.for_age(request.user).filter(is_public=True, owner__is_active=True)
-        .with_published_stats().filter(_done_count__gt=0).select_related("owner", "genre").defer("global_prompt")
-        .annotate(discovery_updated_at=Greatest(
-            "updated_at", Coalesce(Subquery(latest_chapter, output_field=DateTimeField()), "updated_at"),
-        ))
+        Book.objects.listed_for(request.user).with_published_stats().with_discovery_date()
+        .select_related("owner", "genre").defer("global_prompt")
     )
     if genre:
         books = books.filter(genre__name=genre)
@@ -50,8 +44,6 @@ def discovery_context(request):
         )
     if state:
         books = books.filter(is_finished=state == "finished")
-    if tag or exclude_tag:
-        books = books.filter(_done_count__gt=0, owner__is_active=True)
     if tag:
         books = books.filter(Exists(BookTagLink.objects.filter(book_id=OuterRef("pk"), tag__name=tag)))
     if exclude_tag:

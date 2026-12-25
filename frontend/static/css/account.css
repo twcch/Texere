@@ -33,7 +33,6 @@
 .account-member-name { min-width: 0; }
 .account-member-name .kicker { min-height: 0; margin: 0 0 2px; padding: 0; background: none; color: var(--color-muted); font-size: 13px; }
 .account-page .account-sidebar .account-summary-title { margin: 0; font-size: 22px; line-height: 1.4; }
-.account-summary-title { margin: 0 0 20px; font-size: 22px; overflow-wrap: anywhere; }
 
 /* 區段跳轉：頁首下方的一列膠囊。 */
 .account-jump-nav { display: flex; flex-wrap: wrap; gap: 8px; margin: -12px 0 28px; }
@@ -121,7 +120,6 @@
 /* keep-all：中文標語只在標點換行；過長時才退回任意處斷行 */
 .account-ui .auth-story h2 { max-width: 11em; margin: 8px 0 0; color: var(--color-text); font-size: 32px; line-height: 1.4; text-wrap: balance; word-break: keep-all; overflow-wrap: anywhere; }
 .auth-story > p:not(.auth-story-brand) { max-width: 25em; margin: 0; color: var(--color-text-2); font-size: 17px; line-height: 1.8; text-wrap: pretty; }
-.auth-story-rule { display: none; }
 .auth-story-art { align-self: flex-end; width: 220px; height: auto; margin-top: auto; }
 .auth-panel { grid-column: 2; grid-row: 1; min-width: 0; padding: 36px; border: 2px solid var(--color-divider); border-radius: var(--radius-xl); background: var(--color-surface); box-shadow: var(--edge); }
 .auth-panel .account-intro { margin-bottom: 24px; padding: 0; background: none; }

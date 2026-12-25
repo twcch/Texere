@@ -1,5 +1,54 @@
-/* 閱讀頁：左邊目錄卡、右邊作品資訊與正文紙張。基底（工作台「瀏覽全文」也用）在 workspace.css；
-   這裡是閱讀頁的外觀。目錄收合、續讀與閱讀設定的行為由 toc.js、reading-progress.js、reader-settings.js 控制。 */
+/* 閱讀頁：左邊目錄卡、右邊作品資訊與正文紙張。只在 reader.html 載入。
+   先是版面基底，再是外觀（.reader-platform）；目錄收合、續讀與閱讀設定的行為由
+   toc.js、reading-progress.js、reader-settings.js 控制。
+   工作台的「瀏覽全文」有自己的規則，在 workspace.css。 */
+
+/* — 版面基底 — */
+.reading-shell { --reader-font-size: 18px; max-width: 1320px; width: 100%; gap: 44px; padding: 0 32px; grid-template-columns: 224px minmax(0, 1fr); }
+.reading-shell.reading-empty-book { grid-template-columns: minmax(0, 1fr); }
+.reading-main { width: 100%; max-width: 860px; min-width: 0; margin: 0 auto; padding: 28px 0 64px; }
+.reading-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 20px; font-size: var(--text-sm); }
+.reading-back { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; color: var(--color-muted); text-decoration: none; }
+.reading-back:hover { color: var(--color-primary); }
+.reading-book-meta { font-size: var(--text-sm); line-height: 1.8; color: var(--color-muted); margin: 0; }
+.reading-chapter-header h2 { font-size: 27px; font-weight: 400; line-height: 1.6; margin: 12px 0; overflow-wrap: anywhere; }
+/* 半透明灰在紙色上只有 4.2:1；次要資訊一律用 muted token。 */
+.reading-progress, .reading-model { font-size: var(--text-meta); line-height: 1.7; color: var(--color-muted); margin: 0; }
+.reading-prose .reader-para { font-family: var(--font-reading, var(--font-heading)); font-size: var(--reader-font-size); line-height: 2.05; text-align: start; overflow-wrap: anywhere; margin-bottom: 1.15em; }
+.reading-end { text-align: center; color: var(--color-accent); padding: 30px 0; }
+.reading-pagination { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 24px; border-top: 1px solid var(--color-divider); }
+.reading-pagination .btn { min-height: 44px; }
+.reading-empty { text-align: center; padding: 60px 12px; color: var(--color-text); }
+.reading-toc-book .kicker { font-size: var(--text-meta); }
+.reading-shell .toc-list { display: grid; gap: 5px; }
+@media (min-width: 1025px) {
+  .reading-shell [data-toc].is-closed .reading-toc-title,
+  .reading-shell [data-toc].is-closed .reading-toc-book { display: none; }
+}
+@media (max-width: 1024px) {
+  .reading-shell, .reading-shell.toc-closed { display: flex; flex-direction: column; gap: 0; padding: 0; }
+  .reading-shell .reader-toc { display: block; position: sticky; z-index: 20; top: var(--nav-height, 72px); padding: 0 18px; background: var(--color-bg); border-bottom: 1px solid var(--color-divider); }
+  .reading-shell .toc-sticky { position: static; max-height: none; }
+  .reading-shell .toc-head, .reading-shell [data-toc].is-closed .toc-head { justify-content: space-between; margin: 0; padding: 9px 0; }
+  .reading-shell [data-toc].is-closed .reading-toc-title { display: block; }
+  .reading-shell .toc-list { max-height: 46vh; padding: 0 0 12px; overscroll-behavior: contain; }
+  .reading-shell [data-toc].is-closed .toc-list { display: none; }
+}
+@media (max-width: 560px) {
+  .reading-paper { padding-inline: 18px; }
+}
+@media (max-width: 420px) {
+  .reading-pagination .reading-progress { order: -1; width: 100%; text-align: center; margin-bottom: 5px; }
+}
+/* 同瀏覽器的閱讀進度：入口固定在正文前，手機操作可自然換行。 */
+.reading-resume-title > span { display: block; font-weight: 400; overflow-wrap: anywhere; }
+.reading-resume-actions .btn { margin-top: 12px; min-height: 44px; white-space: normal; }
+.reader-bookmark { gap: 8px; white-space: normal; }
+.reader-bookmark .ui-icon, .reader-bookmark-login .ui-icon { flex: none; width: 18px; height: 18px; }
+.reading-sync-status[data-state="failed"] { color: var(--color-warning); font-weight: 700; }
+.reading-sync-status[data-state="saved"], .reading-sync-status[data-state="cleared"] { color: var(--color-success); }
+
+/* — 外觀 — */
 .reading-shell.reader-platform { max-width: 1184px; grid-template-columns: 300px minmax(0, 1fr); gap: 32px; padding-inline: 32px; }
 .reading-shell.reader-platform.reading-empty-book { grid-template-columns: minmax(0, 1fr); max-width: 1000px; }
 .reader-platform .reading-main { max-width: none; padding-top: 24px; }
@@ -65,7 +114,7 @@ html[data-color-scheme="dark"] .reader-settings-fields select, html[data-color-s
 .reader-platform .reading-resume-actions:not(:has(> :not([hidden]))) { display: none; }
 .reader-platform .reading-resume-actions .btn { min-height: 44px; margin: 0; padding: 0 16px; font-size: 15px; }
 
-/* — 正文紙張：文章、留言入口與換章都在同一張紙上，以虛線分段 — */
+/* — 正文紙張：文章與換章都在同一張紙上，以虛線分段 — */
 .reader-platform .reading-paper { padding: 8px clamp(20px, 6%, 72px) 32px; border: 2px solid var(--color-divider); border-radius: var(--radius-panel); background: var(--color-paper); box-shadow: var(--edge); }
 .reader-platform .reading-chapter-header { margin-bottom: 32px; padding: 40px 0 28px; border-bottom: 2px dashed var(--color-divider); text-align: left; }
 .reader-platform .reading-chapter-header h2 { margin: 0; font: 900 34px/1.35 var(--font-display); letter-spacing: .01em; }

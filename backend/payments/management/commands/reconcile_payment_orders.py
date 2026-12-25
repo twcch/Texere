@@ -20,7 +20,12 @@ from django.utils import timezone
 
 from payments import ecpay
 from payments.models import PaymentOrder
-from payments.services import QUERY_GLOBAL_INTERVAL_SECONDS, PaymentRetryLater, reconcile_order
+from payments.services import (
+    QUERY_GLOBAL_INTERVAL_SECONDS,
+    PaymentRetryLater,
+    query_blocked,
+    reconcile_order,
+)
 
 # 同一張單兩次補查之間至少隔這麼久（綠界建議付款後約 10 分鐘再查）
 REQUERY_AFTER = timedelta(minutes=10)
@@ -63,7 +68,7 @@ class Command(BaseCommand):
 
         counts = {"paid": 0, "unchanged": 0, "errors": 0}
         for index, order in enumerate(orders):
-            if index:
+            if index and not query_blocked():   # 暫停期內一張都不會送出，不必逐筆空等
                 time.sleep(QUERY_GLOBAL_INTERVAL_SECONDS + 0.5)
             try:
                 outcome = reconcile_order(order, config=config, force=True)

@@ -4,8 +4,8 @@ API 負責認證與輸入選擇；本模組擁有預扣及回覆權，包含尚�
 關閉 response 的情況。串流期間不持有長交易，只在準備與結算時使用 atomic。
 """
 import logging
-from collections.abc import Callable, Generator
-from dataclasses import dataclass, field
+from collections.abc import Generator
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
@@ -21,6 +21,7 @@ from books.age_access import enforce_book_access
 from books.models import Book, LlmModel
 from books.utils import count_chars
 from core.models import SiteConfiguration
+from core.streaming import OwnedEventStream, closing_upstream
 from core.streaming import sse_event as sse
 from core.texts import site_text
 
@@ -80,8 +81,8 @@ def prepare_reply(
 
 
 @dataclass
-class ChatReply:
-    """擁有回覆權的 iterator；Django 呼叫 close 時處理尚未送出的回覆。"""
+class ChatReply(OwnedEventStream):
+    """一次對話回覆的串流，擁有回覆權與預扣；並行名額由 API 層取得後放進 release_slot。"""
 
     request: HttpRequest
     conversation: Conversation
@@ -93,54 +94,22 @@ class ChatReply:
     estimate: int
     ai_record: Any
     claimed_at: datetime
-    # API 層取得的並行名額；回覆結束或關閉時釋放（冪等）。
-    release_slot: Callable[[], None] | None = field(default=None, init=False, repr=False)
-    _started: bool = field(default=False, init=False)
-    _closed: bool = field(default=False, init=False)
-    _iterator: Generator[str, None, None] | None = field(default=None, init=False, repr=False)
 
-    def __iter__(self):
-        return self
+    def __post_init__(self):
+        super().__init__(self._reply, self._withdraw)
 
-    def __next__(self):
-        if self._closed:
-            raise StopIteration
-        if not self._started:
-            self._started = True
-            self._iterator = self._stream()
-        try:
-            return next(self._iterator)
-        except StopIteration:
-            self._closed = True
-            self._release_slot()
-            raise
+    def _withdraw(self):
+        """還沒開始串流就關閉：退款、刪除無回覆訊息及釋放回覆權。"""
+        with transaction.atomic():
+            self.user_message.delete()
+            self.request.user.settle_credits(self.estimate, 0, "")
+            Conversation.release_response(self.conversation.pk, expected_timestamp=self.claimed_at)
+        self.ai_record.disconnected(
+            charged_credits=0, error_type="ClientDisconnected",
+            error_message="回覆開始前連線已關閉，已退還預扣。",
+        )
 
-    def _release_slot(self):
-        if self.release_slot is not None:
-            self.release_slot()
-
-    def close(self):
-        """可重複關閉；未開始串流時也須退款、刪除無回覆訊息及釋放回覆權。"""
-        if self._closed:
-            self._release_slot()
-            return
-        try:
-            if self._started:
-                self._iterator.close()
-            else:
-                with transaction.atomic():
-                    self.user_message.delete()
-                    self.request.user.settle_credits(self.estimate, 0, "")
-                    Conversation.release_response(self.conversation.pk, expected_timestamp=self.claimed_at)
-                self.ai_record.disconnected(
-                    charged_credits=0, error_type="ClientDisconnected",
-                    error_message="回覆開始前連線已關閉，已退還預扣。",
-                )
-        finally:
-            self._closed = True
-            self._release_slot()
-
-    def _stream(self) -> Generator[str, None, None]:
+    def _reply(self) -> Generator[str, None, None]:
         # 這些依賴只屬於本次回覆；相鄰對話無法共享訊息或計費狀態。
         request, conversation = self.request, self.conversation
         user, model, config = request.user, self.model, self.config
@@ -209,39 +178,37 @@ class ChatReply:
                         user.settle_credits(estimate, 0, "")
                     return None, 0, exc
 
-            try:
-                upstream = llm.stream_chat(model.openrouter_id, messages, config, record=ai_record)
-                try:
-                    for delta in upstream:
-                        pieces.append(delta)
-                        yield sse({"delta": delta})
-                finally:
-                    # for 不會轉送 GeneratorExit；明確關閉才不依賴 GC 釋放 HTTP 連線。
-                    # 清理失敗只記 log，不能蓋掉模型錯誤或中止下方的斷線結算。
-                    try:
-                        close = getattr(upstream, "close", None)
-                        if close is not None:
-                            close()
-                    except Exception:
-                        logger.exception("Unable to close upstream chat stream")
-            except llm.LlmError as exc:
-                message, cost, storage_error = keep_reply()
-                ai_record.failed(storage_error or exc, charged_credits=cost)
+            def reply_failed(saved, exc, reason, description, error=None, **details) -> str:
+                """失敗的共同收場：結案 AI 記錄、寫活動紀錄，回傳要推給前端的事件。
+
+                saved 是 keep_reply() 的結果；連收到的內容都存不下來時，改以保存失敗為原因。
+                """
+                message, cost, storage_error = saved
+                if storage_error:
+                    exc, reason, error = storage_error, "reply_save_failed", None
+                ai_record.failed(exc, charged_credits=cost)
                 chat_event(
-                    "ai.chat_failed", "AI 對話失敗", succeeded=False,
-                    details={
-                        "reason": "reply_save_failed" if storage_error else "llm_error",
-                        "error_type": type(storage_error or exc).__name__,
-                        "partial_chars": count_chars("".join(pieces)),
-                        "charged_credits": cost,
-                    },
+                    "ai.chat_failed", description, succeeded=False,
+                    details={"reason": reason, "error_type": type(exc).__name__, "charged_credits": cost, **details},
                 )
-                yield sse({
-                    "error": site_text("gen.error_unexpected") if storage_error else llm.llm_error_message(exc),
+                return sse({
+                    "error": error or site_text("gen.error_unexpected"),
                     "restore": None if message else question,
                     "message": _message_json(message) if message else None,
                     "balance": user.credits,
                 })
+
+            try:
+                upstream = llm.stream_chat(model.openrouter_id, messages, config, record=ai_record)
+                with closing_upstream(upstream, logger, "chat"):
+                    for delta in upstream:
+                        pieces.append(delta)
+                        yield sse({"delta": delta})
+            except llm.LlmError as exc:
+                yield reply_failed(
+                    keep_reply(), exc, "llm_error", "AI 對話失敗", llm.llm_error_message(exc),
+                    partial_chars=count_chars("".join(pieces)),
+                )
                 return
             except GeneratorExit:
                 # 使用者關掉視窗或離開頁面：OpenRouter 的額度已經花掉，照收到的字數計費
@@ -261,39 +228,13 @@ class ChatReply:
                 )
                 raise
             except Exception as exc:
-                message, cost, storage_error = keep_reply()
-                ai_record.failed(storage_error or exc, charged_credits=cost)
-                chat_event(
-                    "ai.chat_failed", "AI 對話發生未預期錯誤", succeeded=False,
-                    details={
-                        "reason": "reply_save_failed" if storage_error else "unexpected_error",
-                        "error_type": type(storage_error or exc).__name__,
-                        "charged_credits": cost,
-                    },
-                )
-                yield sse({
-                    "error": site_text("gen.error_unexpected"),
-                    "restore": None if message else question,
-                    "message": _message_json(message) if message else None,
-                    "balance": user.credits,
-                })
+                yield reply_failed(keep_reply(), exc, "unexpected_error", "AI 對話發生未預期錯誤")
                 return
 
-            message, cost, storage_error = keep_reply()
+            saved = keep_reply()
+            message, cost, storage_error = saved
             if storage_error:
-                ai_record.failed(storage_error, charged_credits=0)
-                chat_event(
-                    "ai.chat_failed", "AI 對話保存失敗", succeeded=False,
-                    details={
-                        "reason": "reply_save_failed",
-                        "error_type": type(storage_error).__name__,
-                        "charged_credits": 0,
-                    },
-                )
-                yield sse({
-                    "error": site_text("gen.error_unexpected"), "restore": question,
-                    "message": None, "balance": user.credits,
-                })
+                yield reply_failed(saved, storage_error, "reply_save_failed", "AI 對話保存失敗")
                 return
             if message is None:
                 ai_record.finish(

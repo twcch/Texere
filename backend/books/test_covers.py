@@ -245,6 +245,7 @@ class BookCoverTests(TestCase):
             with self.subTest(key=art.key):
                 self.assertIsNotNone(finders.find(art.static_path))
                 self.assertIsNotNone(finders.find(art.thumbnail_path))
+                self.assertIsNotNone(finders.find(art.medium_path))
                 self.assertIn(art.text_key, DEFAULT_SITE_TEXTS)
 
     def test_upgrade_assigns_each_legacy_book_independently_without_reassigning_existing_keys(self):

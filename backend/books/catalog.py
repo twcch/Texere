@@ -6,7 +6,7 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ValidationError
 from django.db import OperationalError, transaction
-from django.db.models import F, Prefetch, prefetch_related_objects
+from django.db.models import Prefetch, prefetch_related_objects
 from django.shortcuts import redirect, render
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
@@ -84,9 +84,7 @@ def edit_tags(request, book_id):
         try:
             with transaction.atomic():
                 # 先鎖住作品列再替換標籤，避免兩筆替換交錯。
-                Book.objects.filter(pk=book.pk, owner=request.user).update(sort_order=F("sort_order"))
-                book = own_book(request, book_id)
-                Book.objects.select_for_update().get(pk=book.pk)
+                book = own_book(request, book_id, lock=True)
                 tags = [BookTag.objects.get_or_create(name=name)[0] for name in form.cleaned_data["tags"]]
                 book.tag_links.all().delete()
                 BookTagLink.objects.bulk_create([BookTagLink(book=book, tag=tag) for tag in tags])

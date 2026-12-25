@@ -22,12 +22,13 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
-from accounts.models import CreditTransaction, SupportPackPurchase, User
+from accounts.models import CreditTransaction, InviteCode, SupportPackPurchase, User
 from books import services
-from books.models import Book, Chapter, Character, LlmModel
+from books.models import AuthorFollow, Book, BookUpdateSeen, Chapter, Character, LlmModel
 from core.models import SiteConfiguration
 from core.testing import keep_database_connection
 
+from .ai_log import start_call
 from .models import ActivityLog, AiCallLog
 from .services import log_event
 
@@ -102,6 +103,66 @@ class AuthenticationActivityTests(TestCase):
         serialized = json.dumps(activity.details, ensure_ascii=False)
         self.assertNotIn(wrong_password, serialized)
         self.assertNotIn(self.user.username, serialized)
+
+
+class UnreadableRequestTests(TestCase):
+    """讀不出來的參數、資料庫不收的字元，都不能讓整筆紀錄消失——那等於可以躲掉稽核。"""
+
+    def setUp(self):
+        cache.clear()
+        self.addCleanup(cache.clear)
+
+    def test_actions_done_with_an_unreadable_query_string_are_recorded(self):
+        """參數多到 Django 拒讀，或用別的編碼夾帶落單的 surrogate：作品照樣刪掉了，要查得到是誰刪的。"""
+        author = User.objects.create_user("query-author", birth_date="1990-01-01")
+        self.client.force_login(author)
+        for query, content_type in (("a&" * 1001, "application/json"), ("%2B2AA-=1", "application/json; charset=utf-7")):
+            with self.subTest(content_type=content_type), self.assertNoLogs("audit", level="ERROR"):
+                book = Book.objects.create(owner=author, title="要刪的作品")
+                response = self.client.delete(f"{reverse('api:book', args=[book.pk])}?{query}", "{}", content_type=content_type)
+                self.assertFalse(Book.objects.filter(pk=book.pk).exists())
+                row = ActivityLog.objects.get(request_id=response["X-Request-ID"])
+                self.assertEqual((row.action, row.actor, row.target_id), ("book.deleted", author, str(book.pk)))
+
+    def test_forms_the_server_refuses_to_read_still_leave_a_record(self):
+        """欄位過多，或宣告了非 UTF-8 編碼的表單，讀取時會擲例外。"""
+        self.client.force_login(User.objects.create_superuser("form-admin", birth_date="1990-01-01"))
+        form = "application/x-www-form-urlencoded"
+        names = ("accounts:login", "accounts:account", "books:buy_support_pack", "admin:accounts_invitecode_changelist")
+        with self.assertLogs("django.security", level="ERROR"):   # 欄位過多時 Django 自己會記一筆
+            for body, content_type in (("a=1&" * 1001, form), ("a=1", f"{form}; charset=latin-1")):
+                for name in names:
+                    with self.subTest(name=name, content_type=content_type):
+                        response = self.client.post(reverse(name), body, content_type=content_type)
+                        self.assertEqual(response.status_code, 400)
+                        self.assertFalse(ActivityLog.objects.get(request_id=response["X-Request-ID"]).succeeded)
+
+    def test_requests_carrying_a_nul_character_still_leave_a_record(self):
+        login, notification = reverse("accounts:login"), reverse("payments:ecpay_notification")
+        self.client.force_login(User.objects.create_superuser("nul-admin", birth_date="1990-01-01"))
+        for action, url, data in (
+            ("page.home_viewed", "/?%00=1", None),
+            ("auth.login_failed", f"{login}?%00=1", {"username": "nobody", "password": "wrong"}),
+            ("billing.ecpay_notification_rejected", f"{notification}?%00=1", {"MerchantTradeNo": "TX1"}),
+            ("billing.ecpay_notification_rejected", notification, {"MerchantTradeNo": "TX\x001"}),
+            ("admin.list_submitted", reverse("admin:accounts_invitecode_changelist"), {"action": "\x00"}),
+        ):
+            with self.subTest(action=action, url=url):
+                if action == "auth.login_failed":
+                    self.client.logout()
+                response = self.client.get(url) if data is None else self.client.post(url, data)
+                row = ActivityLog.objects.get(request_id=response["X-Request-ID"])
+                self.assertEqual(row.action, action)
+                self.assertNotIn("\x00", row.target_id)
+
+    def test_numeric_detail_keys_are_kept(self):
+        row = log_event(action="test.event", description="測試", category="system", details={0: "a\x00b", "c\x00": [1]})
+        self.assertEqual(row.details, {"0": "ab", "c": [1]})
+
+    def test_removing_characters_does_not_defeat_redaction(self):
+        details = {"pass\x00word": "絕不能存", "pass\ud800word": "絕不能存"}
+        row = log_event(action="test.event", description="測試", category="system", details=details)
+        self.assertEqual(row.details, {"password": "[REDACTED]"})
 
 
 class SensitiveDetailsTests(TestCase):
@@ -226,7 +287,9 @@ class ReadOnlyAdminTests(TestCase):
 
     def test_audit_and_accounting_admins_allow_view_but_forbid_mutation(self):
         """看得到，但新增、修改、刪除全部要擋——連 superuser 也一樣。"""
-        for model in (ActivityLog, LogEntry, CreditTransaction, SupportPackPurchase):
+        for model in (
+            ActivityLog, LogEntry, AiCallLog, CreditTransaction, SupportPackPurchase, AuthorFollow, BookUpdateSeen,
+        ):
             with self.subTest(model=model._meta.label):
                 model_admin = admin.site._registry[model]
                 self.assertTrue(model_admin.has_view_permission(self.request))
@@ -390,6 +453,46 @@ class AdminRenderingTests(TestCase):
         self.assertNotIn("deletelink", activity_page)
 
 
+class AdminActivityTests(TestCase):
+    """後台操作在活動紀錄裡要分得出「打開來看」與「真的送出」，批次動作也要認得出是哪一個。"""
+
+    def setUp(self):
+        cache.clear()
+        self.addCleanup(cache.clear)
+        self.client.force_login(User.objects.create_superuser("event-admin", birth_date="1990-01-01"))
+        self.codes = [InviteCode.objects.create(note=f"第 {number} 組") for number in range(3)]
+        self.list_url = reverse("admin:accounts_invitecode_changelist")
+
+    def event(self, response):
+        """這次請求留下的那一筆：(事件, 是否成功, 執行的批次動作)。"""
+        row = ActivityLog.objects.get(request_id=response["X-Request-ID"])
+        self.assertEqual(row.category, ActivityLog.Category.ADMIN)
+        return row.action, row.succeeded, row.details.get("admin_action")
+
+    def test_opening_a_page_is_told_apart_from_submitting_it(self):
+        code = self.codes[0]
+        pages = {name: reverse(f"admin:accounts_invitecode_{name}", args=[code.pk]) for name in ("change", "delete", "history")}
+        for action, response in (
+            ("admin.list_viewed", self.client.get(self.list_url)),
+            ("admin.list_viewed", self.client.head(self.list_url)),
+            ("admin.add_form_viewed", self.client.get(reverse("admin:accounts_invitecode_add"))),
+            ("admin.change_form_viewed", self.client.get(pages["change"])),
+            ("admin.delete_form_viewed", self.client.get(pages["delete"])),
+            ("admin.history_viewed", self.client.get(pages["history"])),
+            ("admin.delete", self.client.post(pages["delete"], {"post": "yes"})),
+        ):
+            with self.subTest(action=action):
+                self.assertEqual(self.event(response), (action, True, None))
+
+    def test_a_bulk_delete_from_the_list_is_not_recorded_as_viewing(self):
+        """選好之後先出現確認頁（還沒刪，記為未完成），按下確定才真的刪除。"""
+        chosen = {"action": "delete_selected", "_selected_action": [code.pk for code in self.codes]}
+        for confirmation, done, left in (({}, False, 3), ({"post": "yes"}, True, 0)):
+            response = self.client.post(self.list_url, {**chosen, **confirmation})
+            self.assertEqual(self.event(response), ("admin.list_submitted", done, "delete_selected"))
+            self.assertEqual(InviteCode.objects.count(), left)
+
+
 class AiCallLogTests(TestCase):
     """AI 呼叫記錄鏈：送出的提示與收回的輸出都要留得住原文。"""
 
@@ -462,6 +565,21 @@ class AiCallLogTests(TestCase):
         # 預扣依預估 2,000 字＝20；實際只寫了 8 字，照實扣最低的 1
         self.assertEqual(log.estimated_credits, 20)
         self.assertEqual(log.charged_credits, 1)
+
+    @patch("books.endpoints.generation.CONTINUATION_MAX_ROUNDS", 0)
+    def test_characters_the_database_refuses_do_not_lose_the_record(self):
+        """指示帶半個表情符號、模型吐出空字元：點數扣了，紀錄不能停在「處理中」又查不到內容。"""
+        def fake_stream(model_id, messages, config, record=None):
+            record.request_sent(payload={"messages": [{"role": "user", "content": "半個表情\ud83d"}]})
+            record.append_delta("第一段。\x00")
+            yield "第一段。"
+
+        with patch("books.api.services.stream_chat", side_effect=fake_stream):
+            b"".join(self.generate().streaming_content)
+
+        log = AiCallLog.objects.get()
+        self.assertEqual((log.status, log.charged_credits), (AiCallLog.Status.SUCCEEDED, 1))
+        self.assertEqual((log.user_prompt, log.response_text), ("半個表情", "第一段。"))
 
     def test_expand_mode_is_recorded_under_its_own_purpose(self):
         """延伸加長記在自己的用途底下，才拆得開它和一般生成的用量。"""
@@ -643,6 +761,50 @@ class AiCallLogTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.chapter.refresh_from_db()
         self.assertEqual(self.chapter.status, Chapter.Status.DONE)
+
+    def test_closing_a_call_does_not_write_the_prompt_again(self):
+        """送出時已經存過數萬字的提示；結案只補上收回的部分，不再整份重寫一次。"""
+        prompt = [{"role": "user", "content": "請撰寫第一章。" * 50}]
+        record = start_call(purpose=AiCallLog.Purpose.OTHER, actor=self.user)
+        record.request_sent(endpoint="https://openrouter.ai/x", payload={"messages": prompt}, streaming=True)
+        record.append_delta("收回的內文。")
+
+        with CaptureQueriesContext(connection) as queries:
+            record.finish(charged_credits=3)
+
+        written = [query["sql"] for query in queries if query["sql"].startswith("UPDATE")]
+        self.assertEqual(len(written), 1)
+        self.assertNotIn("request_messages", written[0])
+        log = AiCallLog.objects.get()
+        self.assertEqual(log.request_messages, prompt)
+        self.assertEqual((log.response_text, log.charged_credits), ("收回的內文。", 3))
+        self.assertIsNotNone(log.finished_at)
+
+    def test_sending_again_replaces_the_stored_prompt(self):
+        """供應商不接受參數時會改一版重送，紀錄要留最後真正送出的那一份。"""
+        record = start_call(purpose=AiCallLog.Purpose.OTHER, actor=self.user)
+        for content in ("第一次送出的提示", "重送的提示"):
+            record.request_sent(payload={"messages": [{"role": "user", "content": content}]})
+        record.finish(response_text="內文。")
+        log = AiCallLog.objects.get()
+        self.assertEqual(log.request_messages, [{"role": "user", "content": "重送的提示"}])
+        self.assertEqual((log.prompt_chars, log.response_text), (5, "內文。"))
+
+    def test_closing_a_call_stores_the_prompt_when_the_first_write_failed(self):
+        """送出當下寫入失敗（資料庫忙碌），結案時仍要補回提示與傳輸細節。"""
+        prompt = [{"role": "user", "content": "請撰寫第一章。"}]
+        record = start_call(purpose=AiCallLog.Purpose.OTHER, actor=self.user)
+        with patch("audit.ai_log.AiCallLog.save", side_effect=DatabaseError("busy")), \
+                self.assertLogs("audit.ai_log", level="ERROR"):
+            record.request_sent(endpoint="https://openrouter.ai/x", payload={"messages": prompt}, streaming=True)
+        self.assertEqual(AiCallLog.objects.get().request_messages, [])
+
+        record.finish(response_text="內文。")
+
+        log = AiCallLog.objects.get()
+        self.assertEqual(log.request_messages, prompt)
+        self.assertEqual((log.endpoint, log.message_count, log.streaming), ("https://openrouter.ai/x", 1, True))
+        self.assertEqual(log.response_text, "內文。")
 
     # 只驗單次模型呼叫；mock 回應很短，關掉未達字數續寫（另見 books.test_generation_continuation）。
     @patch("books.endpoints.generation.CONTINUATION_MAX_ROUNDS", 0)
@@ -960,6 +1122,41 @@ class AiCallLogAdminRenderTests(TestCase):
         self.assertEqual(detail.status_code, 200)
         self.assertContains(detail, "查看這次請求的 1 筆 AI 呼叫記錄")
         self.assertContains(detail, f"?q={self.log.request_id}")
+
+    def test_following_the_request_id_link_uses_the_index_instead_of_scanning_every_column(self):
+        """兩張表互相跳轉帶的是完整 request_id；對十個欄位做模糊搜尋會讀過整張表。"""
+        activity = log_event(
+            action="ai.chapter_generation_completed", description="章節生成完成",
+            category=ActivityLog.Category.AI, actor=self.root, request_id=self.log.request_id,
+        )
+        other = AiCallLog.objects.create(purpose=AiCallLog.Purpose.OTHER, model_name="別次請求")
+        self.client.force_login(self.root)
+        for name, expected in (("audit_aicalllog", self.log.pk), ("audit_activitylog", activity.pk)):
+            with self.subTest(name), CaptureQueriesContext(connection) as queries:
+                response = self.client.get(reverse(f"admin:{name}_changelist"), {"q": str(self.log.request_id)})
+                self.assertEqual([row.pk for row in response.context["cl"].result_list], [expected])
+                self.assertFalse([query["sql"] for query in queries if " LIKE " in query["sql"]])
+
+        # 其他關鍵字維持原本的逐欄搜尋。
+        response = self.client.get(reverse("admin:audit_aicalllog_changelist"), {"q": "別次請求"})
+        self.assertEqual([row.pk for row in response.context["cl"].result_list], [other.pk])
+
+    def test_searching_an_unknown_request_id_finds_nothing(self):
+        """查無此 request_id 時退回原本的搜尋，結果同樣是空的。"""
+        self.client.force_login(self.root)
+        response = self.client.get(
+            reverse("admin:audit_aicalllog_changelist"), {"q": "00000000-0000-4000-8000-000000000000"},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(list(response.context["cl"].result_list), [])
+
+    def test_the_list_does_not_load_the_full_prompts_and_outputs(self):
+        """清單只顯示字數；把每列數萬字的原文載回來只是白白佔記憶體。詳情頁仍一次讀齊。"""
+        self.client.force_login(self.root)
+        with CaptureQueriesContext(connection) as queries:
+            self.client.get(reverse("admin:audit_aicalllog_changelist"))
+        for column in ("request_messages", "response_text"):
+            self.assertFalse([query["sql"] for query in queries if column in query["sql"]], column)
 
     def test_model_link_is_only_given_while_the_admin_model_still_exists(self):
         """模型在後台被刪掉後，名稱快照照留，但不再連到已不存在的編輯頁。"""

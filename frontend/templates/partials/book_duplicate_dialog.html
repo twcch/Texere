@@ -1,0 +1,18 @@
+{% load sitetext %}
+{# 複製整本的確認視窗：我的書櫃與工作台共用，行為在 js/book-duplicate.js。儲存與生成中的提示只有工作台用得到。 #}
+<div class="dialog-backdrop{% if dialog_class %} {{ dialog_class }}{% endif %}" id="book-duplicate-dialog" hidden
+     data-body-text="{% t 'book.duplicate_body' %}"
+     data-busy-text="{% t 'book.duplicate_busy' %}"
+     data-error-text="{% t 'book.duplicate_error' %}"
+     data-save-error-text="{% t 'book.duplicate_save_error' %}"
+     data-generating-text="{% t 'book.duplicate_generating' %}">
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="book-duplicate-title" aria-describedby="book-duplicate-body" tabindex="-1">
+    <div class="dialog-title" id="book-duplicate-title">{% t "book.duplicate" %}</div>
+    <div class="dialog-body" id="book-duplicate-body"></div>
+    <p data-duplicate-error role="alert" hidden style="color:var(--color-danger);margin:0"></p>
+    <div class="dialog-actions">
+      <button type="button" class="btn btn-ghost" data-duplicate-cancel>{% t "dialog.cancel" %}</button>
+      <button type="button" class="btn btn-primary" data-duplicate-confirm>{% t "book.duplicate_confirm" %}</button>
+    </div>
+  </div>
+</div>

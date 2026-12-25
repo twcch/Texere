@@ -1,0 +1,30 @@
+{% load sitetext %}
+{% comment %}
+物件編輯表單：現有物件逐筆輸出，新增用的 <template> 複製同一份（o、selected、rows 都是 None）。
+欄位的 id 與 label 的 for 由 studio-accessibility.js 統一補上。
+{% endcomment %}
+<div class="entity-form" data-prop-form="{{ o.pk }}" hidden style="display:grid;gap:var(--space-4);max-width:720px">
+  <div class="field">
+    <label data-name-label>{% t "studio.prop_name" %}</label>
+    <input class="input" data-field="name" maxlength="60" value="{{ o.name }}"
+           placeholder="{% t 'studio.prop_name_ph' %}"
+           style="font-family:var(--font-heading);font-size:17px;font-weight:var(--font-heading-weight);padding:7px 10px">
+  </div>
+  <div class="field">
+    <label>{% t "studio.prop_summary" %}</label>
+    <input class="input" data-field="summary" maxlength="200" value="{{ o.summary }}"
+           placeholder="{% t 'studio.prop_summary_ph' %}">
+  </div>
+  {% include "partials/chapter_picks.html" with label_key="studio.prop_chapters" hint_key="studio.prop_chapters_hint" %}
+  {% include "partials/prompt_details.html" with scope="prop" ai_label=prop_suggest_label %}
+  <div class="field">
+    <label class="field-label">{% t "studio.prop_profile" %}</label>
+    <textarea class="input" data-field="profile" rows="8"
+              style="font-size:13.5px;line-height:1.9;min-height:min(24vh, 220px)"
+              placeholder="{% t 'studio.prop_profile_ph' %}">{{ o.profile }}</textarea>
+    <p class="entity-note" data-prop-note role="status" hidden style="margin:var(--space-2) 0 0;line-height:1.7"></p>
+  </div>
+  <div>
+    <button type="button" class="btn btn-danger" style="font-size:12.5px;padding:2px 8px" data-prop-delete>{% t "studio.prop_delete" %}</button>
+  </div>
+</div>

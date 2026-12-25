@@ -7,6 +7,8 @@ from django.contrib.auth.hashers import make_password
 from django.core.cache import cache
 from django.core.exceptions import PermissionDenied
 from django.db import DatabaseError, transaction
+from django.db.models import Prefetch
+from django.utils import timezone
 
 from audit.models import ActivityLog
 from audit.services import log_event
@@ -14,6 +16,7 @@ from audit.services import log_event
 from .models import CreditTransaction, SupportPackPurchase, User, UserRecoveryCode
 
 EXPORT_THROTTLE_SECONDS = 300
+MESSAGE_FIELDS = ("role", "content", "model_name", "charged_credits", "created_at")
 
 
 def deactivate_account(request, user) -> bool:
@@ -43,10 +46,10 @@ def _rows(queryset, *fields):
 
 def account_export(user) -> dict:
     """會員自己的資料副本：只含本人建立或屬於本人的紀錄，不含雜湊密碼、備援碼或他人內容。"""
-    from books.list_models import ReadingList
+    from books.list_models import ReadingList, ReadingListItem
     from books.models import Book
     from books.reader_models import BookBookmark, ReadingProgress
-    from chat.models import Conversation
+    from chat.models import Conversation, Message
     from payments.models import PaymentOrder
 
     books = []
@@ -82,10 +85,12 @@ def account_export(user) -> dict:
         })
     conversations = [{
         "title": conversation.title, "created_at": conversation.created_at,
-        "messages": _rows(conversation.messages.all(), "role", "content", "model_name", "charged_credits", "created_at"),
-    } for conversation in Conversation.objects.filter(owner=user).prefetch_related("messages").order_by("pk")]
+        "messages": [{name: getattr(message, name) for name in MESSAGE_FIELDS} for message in conversation.messages.all()],
+    } for conversation in Conversation.objects.filter(owner=user).prefetch_related(
+        Prefetch("messages", queryset=Message.objects.only("conversation", *MESSAGE_FIELDS)),
+    ).order_by("pk")]
     return {
-        "exported_at": __import__("django.utils.timezone", fromlist=["now"]).now(),
+        "exported_at": timezone.now(),
         "profile": {
             "username": user.username, "email": user.email, "pen_name": user.pen_name,
             "birth_date": user.birth_date, "date_joined": user.date_joined, "last_login": user.last_login,
@@ -95,12 +100,13 @@ def account_export(user) -> dict:
         "chat_conversations": conversations,
         "bookmarks": [{"book": row.book.title, "created_at": row.created_at}
                       for row in BookBookmark.objects.filter(user=user).select_related("book")],
-        "reading_progress": [{"book": row.book.title, "chapter": row.chapter.title if row.chapter else "", "ratio": row.ratio,
-                              "updated_at": row.updated_at}
-                             for row in ReadingProgress.objects.filter(user=user).select_related("book", "chapter")],
+        "reading_progress": [{"book": book, "chapter": chapter or "", "ratio": ratio, "updated_at": updated_at}
+                             for book, chapter, ratio, updated_at in ReadingProgress.objects.filter(user=user)
+                             .values_list("book__title", "chapter__title", "ratio", "updated_at")],
         "reading_lists": [{"title": row.title, "description": row.description, "is_public": row.is_public,
-                           "books": [item.book.title for item in row.items.select_related("book")]}
-                          for row in ReadingList.objects.filter(user=user)],
+                           "books": [item.book.title for item in row.items.all()]}
+                          for row in ReadingList.objects.filter(user=user).prefetch_related(
+                              Prefetch("items", queryset=ReadingListItem.objects.select_related("book")))],
         "credit_transactions": _rows(CreditTransaction.objects.filter(user=user), "created_at", "action", "model_name", "delta"),
         "support_pack_purchases": _rows(SupportPackPurchase.objects.filter(user=user), "purchased_at", "support_pack_name", "credits_granted", "price_twd_snapshot"),
         "payment_orders": _rows(PaymentOrder.objects.filter(user=user), "merchant_trade_no", "kind", "amount_twd", "status", "created_at", "paid_at"),

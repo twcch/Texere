@@ -9,6 +9,20 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
 
+  /* 同一網址的寫入依序送出，避免較慢的舊請求覆蓋新值；不同網址維持並行。 */
+  function inOrder(send) {
+    var chains = new Map();
+    return function (method, url, data) {
+      var writing = (chains.get(url) || Promise.resolve()).catch(function () {}).then(function () {
+        return send(method, url, data);
+      });
+      chains.set(url, writing);
+      function clear() { if (chains.get(url) === writing) chains.delete(url); }
+      writing.then(clear, clear);
+      return writing;
+    };
+  }
+
   function createCoordinator(client, options) {
     options = options || {};
     var schedule = options.setTimeout || setTimeout;
@@ -122,5 +136,5 @@
     return { request: request, debounce: debounce, cancel: cancel, flush: flush };
   }
 
-  return { createCoordinator: createCoordinator };
+  return { createCoordinator: createCoordinator, inOrder: inOrder };
 });

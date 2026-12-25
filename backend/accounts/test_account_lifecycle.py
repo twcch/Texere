@@ -6,18 +6,22 @@ from django.contrib.admin.models import LogEntry
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from django.core.exceptions import PermissionDenied
-from django.db import DatabaseError
+from django.db import DatabaseError, connection
 from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
 from audit.models import ActivityLog
 from audit.services import log_event
+from books.list_models import ReadingList
 from books.models import Book, Chapter
+from books.reader_models import ReadingProgress
 from books.testing import publish_chapters
+from chat.models import Conversation
 from payments.models import PaymentOrder
 
-from .lifecycle import anonymize_user
+from .lifecycle import account_export, anonymize_user
 from .models import SupportPack, SupportPackPurchase, UserRecoveryCode
 from .services import PurchaseTerms, purchase_support_pack
 
@@ -108,6 +112,35 @@ class ExportTests(TestCase):
         self.assertNotIn("別人的作品", response.content.decode())
         self.assertNotIn("password", json.dumps(payload["profile"]))
         self.assertTrue(ActivityLog.objects.filter(action="account.exported", actor=self.user).exists())
+
+    def test_queries_stay_constant_as_conversations_lists_and_progress_grow(self):
+        def grow(start, count):
+            for number in range(start, start + count):
+                chapter = Chapter.objects.create(book=self.book, title=f"第 {number} 回", content="正文", order=number + 2)
+                conversation = Conversation.objects.create(owner=self.user, title=f"對話 {number}")
+                for role in ("user", "assistant"):
+                    conversation.messages.create(role=role, content=f"{role} {number}")
+                reading_list = ReadingList.objects.create(user=self.user, title=f"書單 {number}")
+                book = Book.objects.create(owner=self.other, title=f"讀過的書 {number}")
+                reading_list.items.create(book=book)
+                ReadingProgress.objects.create(user=self.user, book=book, chapter=chapter, ratio=0.5)
+
+        grow(0, 2)
+        with CaptureQueriesContext(connection) as few:
+            account_export(self.user)
+        grow(2, 3)
+        with CaptureQueriesContext(connection) as many:
+            payload = account_export(self.user)
+
+        self.assertEqual(len(many), len(few))
+        self.assertEqual(
+            [[(m["role"], m["content"]) for m in c["messages"]] for c in payload["chat_conversations"]],
+            [[("user", f"user {number}"), ("assistant", f"assistant {number}")] for number in range(5)],
+        )
+        self.assertEqual({row["title"]: row["books"] for row in payload["reading_lists"]},
+                         {f"書單 {number}": [f"讀過的書 {number}"] for number in range(5)})
+        self.assertEqual({(row["book"], row["chapter"]) for row in payload["reading_progress"]},
+                         {(f"讀過的書 {number}", f"第 {number} 回") for number in range(5)})
 
     def test_export_lists_credit_pack_purchases_and_payment_orders_without_coin_fields(self):
         order = paid_pack_order(self.user)

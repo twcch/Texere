@@ -502,7 +502,7 @@ class CharacterChapterTests(TestCase):
         self.assertEqual(self.side.chapters.count(), 1)
 
     def test_the_form_lists_every_chapter_for_side_characters_only(self):
-        """章節清單只出現在配角的表單裡，主角那張沒有。"""
+        """配角的表單帶著已勾選的章節，主角那張沒有這一區；完整清單只在新增用的範本裡送一次。"""
         self.patch(self.side, {"chapter_ids": [self.ch2.pk]})
         page = self.client.get(
             reverse("books:studio_chapter", args=[self.book.pk, self.ch1.pk]),
@@ -519,12 +519,13 @@ class CharacterChapterTests(TestCase):
         )[0]
 
         self.assertNotIn("data-chapter-picks", lead_form)
-        self.assertIn("data-chapter-picks", side_form)
+        # 只有第二章是勾起來的
+        self.assertIn(f'data-chapter-picks-selected="{self.ch2.pk}"', side_form)
+        self.assertNotIn("data-chapter-pick ", area)
+        template = page.split('id="character-form-template"', 1)[1].split("</template>", 1)[0]
         for chapter in (self.ch1, self.ch2):
             with self.subTest(chapter=chapter.order):
-                self.assertIn(f'data-chapter-pick value="{chapter.pk}"', side_form)
-        # 只有第二章是勾起來的
-        self.assertIn(f'data-chapter-pick value="{self.ch2.pk}"\n             checked', side_form)
+                self.assertEqual(template.count(f'data-chapter-pick value="{chapter.pk}"'), 1)
 
 
 class PropTests(TestCase):
@@ -901,11 +902,12 @@ class PropTests(TestCase):
         area = page.split("<div data-prop-forms>", 1)[1].split("</section>", 1)[0]
         form = area.split(f'data-prop-form="{self.lighthouse.pk}"', 1)[1]
 
-        self.assertIn("data-chapter-picks", form)
+        self.assertIn("data-chapter-picks-selected=", form)
         self.assertIn('data-detail-block="prop"', form)
+        template = page.split('id="prop-form-template"', 1)[1].split("</template>", 1)[0]
         for chapter in (self.ch1, self.ch2):
             with self.subTest(chapter=chapter.order):
-                self.assertIn(f'data-chapter-pick value="{chapter.pk}"', form)
+                self.assertIn(f'data-chapter-pick value="{chapter.pk}"', template)
 
     def test_an_untouched_prop_editor_starts_from_the_presets(self):
         """沒編過的物件編輯區從後台的起手欄位開始。"""

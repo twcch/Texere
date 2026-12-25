@@ -16,43 +16,25 @@ from ..utils import (
     MAX_CHARACTER_AI_NOTES_CHARS,
     MAX_CHARACTER_PROFILE_CHARS,
     MAX_CHARACTERS_PER_BOOK,
-    clean_prompt_details,
     own_book,
     own_character,
-    replace_prompt_details,
 )
-from .common import _clean_chapter_ids, _clean_order_ids, _update_order
+from .common import (
+    _clean_order_ids,
+    _part_json,
+    _save_part_relations,
+    _set_part_fields,
+    _update_order,
+)
 
 
 def _character_json(character) -> dict:
     """一個角色在 API 裡的形狀，含細項與出場章節。"""
-    return {
-        "id": character.pk,
-        "role": character.role,
-        "name": character.name,
-        "summary": character.summary,
-        "profile": character.profile,
-        "ai_notes": character.ai_notes,
-        "prompt_details": [
-            {"label": d.label, "value": d.value} for d in character.prompt_details.all()
-        ],
-        "chapter_ids": list(character.chapters.values_list("pk", flat=True)),
-    }
+    return _part_json(character, "role", "name", "summary", "profile", "ai_notes")
 
 def _character_fields(data: dict, character) -> list[str]:
     """把送來的欄位寫進角色，回傳實際更動的欄位名。"""
-    fields = []
-    if "name" in data:
-        name = str(data["name"]).strip()[:60]
-        if name:   # 角色名不能清空
-            character.name = name
-            fields.append("name")
-    if "summary" in data:
-        character.summary = str(data["summary"]).strip()[:200]
-        fields.append("summary")
-    if "profile" in data:
-        character.profile = str(data["profile"])[:MAX_CHARACTER_PROFILE_CHARS]
-        fields.append("profile")
+    fields = _set_part_fields(data, character, MAX_CHARACTER_PROFILE_CHARS)
     if "ai_notes" in data:
         # 這是作者與章節生成後的 AI 共同維護欄位；不放進
         # _fill_request / character_profile_suggestions，所以「AI 補完提示」永遠不會動它。
@@ -62,29 +44,6 @@ def _character_fields(data: dict, character) -> list[str]:
         character.role = data["role"]
         fields.append("role")
     return fields
-
-def _save_character_details(data: dict, character) -> bool:
-    """角色的細項獨立於欄位存，回傳這次有沒有動到。"""
-    details = clean_prompt_details(data.get("prompt_details"))
-    if details is None:
-        return False
-    replace_prompt_details(character.prompt_details, details)
-    return True
-
-def _save_character_chapters(data: dict, character) -> bool:
-    """角色出現在哪幾章。M2M 不能走 update_fields，另外存。
-
-    主角每一章都會帶，不接受指定；只認得同一本書的章節，其餘一律忽略。
-    """
-    if character.role == Character.Role.LEAD:
-        return False
-    wanted = _clean_chapter_ids(data.get("chapter_ids"))
-    if wanted is None:
-        return False
-    character.chapters.set(
-        character.book.chapters.filter(pk__in=wanted).values_list("pk", flat=True)
-    )
-    return True
 
 def _lead_taken() -> JsonResponse:
     """一本書只能有一位主角；資料庫的部分唯一索引擋下時翻成這個回應。"""
@@ -111,8 +70,7 @@ def character_collection(request, book_id):
         character.save()
     except IntegrityError:      # 併發下兩個請求同時要當主角
         return _lead_taken()
-    _save_character_details(data, character)
-    _save_character_chapters(data, character)
+    _save_part_relations(data, character, chapters=not character.is_lead)
     set_audit_context(
         request,
         target_type="character",
@@ -150,11 +108,8 @@ def character_detail(request, book_id, character_id):
             character.save(update_fields=fields + ["updated_at"])
         except IntegrityError:
             return _lead_taken()
-    if _save_character_details(data, character):
-        fields.append("prompt_details")
-    if _save_character_chapters(data, character):
-        fields.append("chapters")
-    if "prompt_details" in fields or "chapters" in fields:
+    if relations := _save_part_relations(data, character, chapters=not character.is_lead):
+        fields += relations
         character.save(update_fields=["updated_at"])
     set_audit_context(
         request,

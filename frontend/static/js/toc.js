@@ -24,6 +24,7 @@
     var toggle = toc.querySelector('[data-toc-toggle]');
     var scroller = toc.querySelector('[data-toc-scroll]');
 
+    // 章節一多，現在這章可能在清單很下面：只捲目錄自己，不動整頁
     function alignCurrent() {
       var current = scroller && scroller.querySelector('.is-current');
       if (scroller && current) scroller.scrollTop = Math.max(0, current.offsetTop - scroller.clientHeight / 2);
@@ -52,8 +53,6 @@
         remember(closed);
       });
     }
-
-    // 章節一多，現在這章可能在清單很下面：只捲目錄自己，不動整頁
   });
 
   var reading = document.querySelector('.reading-shell, .studio-book');

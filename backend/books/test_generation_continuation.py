@@ -1,9 +1,12 @@
 """未達字數自動續寫：只用於重寫本章，續寫的字接在同一個串流後面，照實計費且不超過預扣。"""
 import json
+from datetime import timedelta
 from unittest.mock import patch
 
 from django.core.cache import cache
-from django.test import RequestFactory, SimpleTestCase, TestCase
+from django.test import Client, RequestFactory, SimpleTestCase, TestCase
+from django.urls import reverse
+from django.utils import timezone
 
 from accounts.models import User
 from audit.models import ActivityLog, AiCallLog
@@ -122,6 +125,38 @@ class GenerationContinuationTests(TestCase):
             events = self.events(self.response(body))
         streamed = "".join(event.get("delta", "") for event in events)
         return events, streamed
+
+    def test_opening_the_studio_does_not_take_back_a_generation_that_is_still_writing(self):
+        """續寫、分段或較慢的模型都可能寫超過 10 分鐘；別的分頁打開工作台時，不能把還在收字的章節當成中斷收回。"""
+        real_now, minutes, seen = timezone.now, [0], []
+
+        def call(steps):
+            for minute, name, studio_opened in steps:
+                minutes[0] = minute
+                if studio_opened:
+                    client = Client()
+                    client.force_login(self.user)
+                    client.get(reverse("books:studio_chapter", args=[self.book.pk, self.chapter.pk]))
+                    seen.append(Chapter.objects.get(pk=self.chapter.pk).status)
+                yield from chunks(prose(420, name))
+
+        for label, calls in {
+            "一次呼叫寫了 12 分鐘": [[(0, "林昭", False), (4, "周晴", False), (8, "阿凱", False), (12, "沈青", True)]],
+            "續寫後超過 10 分鐘": [[(0, "林昭", False), (7, "周晴", False)], [(8, "阿凱", False), (11, "沈青", True)]],
+        }.items():
+            with self.subTest(label), patch(
+                "django.utils.timezone.now", side_effect=lambda: real_now() + timedelta(minutes=minutes[0]),
+            ), patch("books.services.stream_chat", side_effect=[call(steps) for steps in calls]), patch(
+                "books.services.complete_chat", return_value='{"updates": []}',
+            ):
+                minutes[0] = 0
+                self.chapter = Chapter.objects.create(book=self.book, order=Chapter.objects.count() + 1, title=label)
+                events = self.events(self.response())
+                self.chapter.refresh_from_db()
+                self.assertEqual(seen.pop(), Chapter.Status.GENERATING)
+                self.assertTrue(events[-1].get("done"), events[-1])
+                self.assertEqual(self.chapter.status, Chapter.Status.DONE)
+                self.assertGreaterEqual(self.chapter.word_count, 1600)
 
     def test_a_short_draft_is_continued_and_streamed_seamlessly(self):
         first, more = prose(1000), prose(800, who="周遠")

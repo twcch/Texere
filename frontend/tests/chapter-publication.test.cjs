@@ -85,13 +85,15 @@ test('a failed schedule keeps the preview closed state consistent and surfaces t
 
 /* mount() 的對話框行為：完成的發布／排程要讓作者一眼看出已完成。 */
 function mountDialog({ chapter = {}, post } = {}) {
-  const doc = { activeElement: null };
+  const focusin = [], doc = { activeElement: null, addEventListener(type, fn) { if (type === 'focusin') focusin.push(fn); } };
   function control() {
     const handlers = {};
     return {
       hidden: false, disabled: false, checked: false, value: '', textContent: '', dataset: {}, attributes: {},
       addEventListener(type, fn) { (handlers[type] = handlers[type] || []).push(fn); },
-      dispatch(type) { for (const fn of handlers[type] || []) fn({ target: this, preventDefault() {}, stopPropagation() {} }); },
+      dispatch(type, event = {}) {
+        for (const fn of handlers[type] || []) fn({ target: this, preventDefault() {}, stopPropagation() {}, ...event });
+      },
       setAttribute(name, value) { this.attributes[name] = String(value); },
       hasAttribute(name) { return Object.hasOwn(this.attributes, name); },
       focus() { doc.activeElement = this; },
@@ -105,7 +107,14 @@ function mountDialog({ chapter = {}, post } = {}) {
     '[data-publication-scheduled]': control(), '[data-publication-close]': control(),
   };
   parts['[data-publication-close]'].attributes['data-publication-close'] = '';
-  const dialog = Object.assign(control(), { hidden: true, ownerDocument: doc, querySelector: selector => parts[selector] || null });
+  // 對話框裡可以聚焦的控制項，順序與模板相同；選擇器只需分辨 hidden 是否排除在外。
+  const tabbable = ['close', 'confirm', 'submit', 'schedule-at', 'schedule', 'cancel-schedule']
+    .map(name => parts['[data-publication-' + name + ']']);
+  const dialog = Object.assign(control(), {
+    hidden: true, ownerDocument: doc, querySelector: selector => parts[selector] || null,
+    querySelectorAll: selector => tabbable.filter(part => !part.disabled && !(part.hidden && selector.includes(':not([hidden])'))),
+    contains: target => target === dialog || Object.values(parts).includes(target),
+  });
   Object.assign(dialog.dataset, {
     loading: '載入中', failed: '發布失敗', saveFailed: '先儲存', busy: '生成中', empty: '沒有內容',
     success: '已發布此版本', unchanged: '此稿件已發布', ready: '確認發布', submitting: '正在發布',
@@ -126,6 +135,12 @@ function mountDialog({ chapter = {}, post } = {}) {
   return {
     dialog, trigger, reports, posts, doc, part: name => parts['[data-publication-' + name + ']'],
     async open() { trigger.dispatch('click'); await tick(); },
+    press(shiftKey = false) {
+      let handled = false;
+      dialog.dispatch('keydown', { key: 'Tab', shiftKey, preventDefault() { handled = true; } });
+      return handled;
+    },
+    focusOutside(target) { doc.activeElement = target; focusin.forEach(fn => fn({ target })); },
     confirm() { parts['[data-publication-confirm]'].checked = true; parts['[data-publication-confirm]'].dispatch('change'); },
   };
 }
@@ -191,4 +206,36 @@ test('cancelling a schedule keeps the dialog open so the author can publish or r
   assert.deepEqual(s.posts, [{ action: 'cancel_schedule' }]);
   assert.equal(s.dialog.hidden, false);
   assert.deepEqual(s.reports, [{ kind: 'scheduled', message: '已取消排程', dialogHidden: false, focusOnTrigger: false }]);
+});
+
+test('Tab stays inside the dialog although the cancel-schedule button is hidden', async () => {
+  const s = mountDialog({ post: () => published() });
+  await s.open();
+  assert.equal(s.part('cancel-schedule').hidden, true);
+  s.confirm();
+  s.part('schedule-at').value = '2030-01-01T09:00';
+  s.part('schedule-at').dispatch('input');
+  s.part('close').focus();
+  assert.equal(s.press(true), true);
+  assert.equal(s.doc.activeElement, s.part('schedule'), 'Shift+Tab goes to the last visible control');
+  assert.equal(s.press(), true);
+  assert.equal(s.doc.activeElement, s.part('close'));
+});
+
+test('Tab walks through the date parts first, and focus that leaves the dialog comes back', async () => {
+  const s = mountDialog({ post: () => published() });
+  await s.open();
+  s.part('schedule-at').focus();
+  assert.equal(s.press(), false, 'the browser still has to step through year, month and day');
+  s.focusOutside({ closest: () => null });
+  assert.equal(s.doc.activeElement, s.part('close'));
+  const other = { closest: () => ({}) };
+  s.focusOutside(other);
+  assert.equal(s.doc.activeElement, other, 'another dialog on top keeps its focus');
+  s.part('close').dispatch('click', { target: s.part('close') });
+  s.dialog.dispatch('click');
+  assert.equal(s.dialog.hidden, true);
+  const page = { closest: () => null };
+  s.focusOutside(page);
+  assert.equal(s.doc.activeElement, page, 'a closed dialog does not hold the focus');
 });

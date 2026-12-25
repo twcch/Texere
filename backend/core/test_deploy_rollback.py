@@ -1,30 +1,91 @@
-"""在暫存目錄執行正式版本切換流程，不接觸 systemd 或正在服務的版本。"""
+"""在暫存目錄執行部署腳本的取出與版本切換，不接觸 systemd 或正在服務的版本。"""
 import os
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 from django.conf import settings
 from django.test import SimpleTestCase
 
 
-class DeploymentRollbackTests(SimpleTestCase):
-    def run_switch(self, *, restart_fails=False, healthy=True):
-        script = (settings.PROJECT_ROOT / "deploy" / "texere-deploy").read_text()
-        switch = script.split("# 4. ", 1)[1].split("# 5. ", 1)[0]
-        switch = switch.split("\n", 1)[1]
+def script_step(number: int) -> str:
+    """部署腳本裡「# 1. 」這種編號段落，到下一個編號為止。"""
+    script = (settings.PROJECT_ROOT / "deploy" / "texere-deploy").read_text()
+    return script.split(f"\n# {number}. ", 1)[1].split(f"\n# {number + 1}. ", 1)[0].split("\n", 1)[1]
+
+
+class ReleaseCheckoutTests(SimpleTestCase):
+    def test_extracted_files_look_newer_than_the_previous_deployment(self):
+        """collectstatic 只複製比上次收集更新的檔案；沿用提交時間的話，較早提交的修改會被當成沒變而略過。"""
         with tempfile.TemporaryDirectory(prefix="texere-deploy-test-") as directory:
             root = Path(directory)
-            previous, release = root / "previous", root / "release"
-            previous.mkdir()
+            source, release, data = root / "source", root / "releases" / "new", root / "shared-data"
+            for name in ("frontend/static/js/app.js", "backend/requirements-deploy.txt", "data/secret.txt"):
+                (source / name).parent.mkdir(parents=True, exist_ok=True)
+                (source / name).write_text("內容")
+            data.mkdir()
+            # 從 git hook 或 rebase --exec 跑測試時，環境裡的 GIT_DIR、GIT_INDEX_FILE 指向真正的儲存庫；
+            # 不拿掉的話，下面的 git add 與 commit 會寫進去。
+            inherited = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
+            environment = {
+                **inherited, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
+                "GIT_AUTHOR_DATE": "2020-01-01T00:00:00Z", "GIT_COMMITTER_DATE": "2020-01-01T00:00:00Z",
+                "SOURCE": str(source), "RELEASE": str(release), "DATA": str(data),
+            }
+            started = time.time()
+            result = subprocess.run(["bash", "-c", r'''
+set -Eeuo pipefail
+die() { printf '%s\n' "$*" >&2; exit 1; }
+cd "$SOURCE"
+git init -q
+git add -A
+git -c user.name=test -c user.email=test@example.invalid commit -q -m "很久以前的提交"
+GIT=(git --git-dir="$SOURCE/.git")
+SHA=$("${GIT[@]}" rev-parse HEAD)
+''' + script_step(1)], env=environment, capture_output=True, text=True, timeout=30)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertGreaterEqual((release / "frontend/static/js/app.js").stat().st_mtime, int(started))
+            self.assertEqual((release / "data").resolve(), data.resolve())   # 伺服器自己的資料不從 git 取出
+
+
+class DeploymentRollbackTests(SimpleTestCase):
+    PREVIOUS, RELEASE = "20260101T000000Z-abc1234", "20260102T000000Z-def5678"
+    # 靜態檔的內容與時間：時間也要換回，下一次部署的檔案才一定比較新。
+    OLD, NEW = ("上一版", 1_767_225_600), ("新版", 1_767_312_000)
+    # 共用資料夾裡的靜態檔，各自在版本目錄的哪裡；Django 後台的那一份在虛擬環境裡。
+    STATIC = {
+        "js/app.js": "frontend/static/js/app.js",
+        "admin/css/base.css": ".venv/lib/python3.13/site-packages/django/contrib/admin/static/admin/css/base.css",
+    }
+
+    def write(self, path, version):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(version[0])
+        os.utime(path, (version[1], version[1]))
+
+    def run_switch(self, *, restart_fails=False, healthy=True, previous_static=True, first=False):
+        """回傳執行結果、current 指向的版本、重啟紀錄，以及共用靜態檔最後是哪一版的內容與時間。"""
+        switch = script_step(4)
+        with tempfile.TemporaryDirectory(prefix="texere-deploy-test-") as directory:
+            root = Path(directory)
+            previous, release = root / self.PREVIOUS, root / self.RELEASE
             release.mkdir()
-            (root / "current").symlink_to(previous)
+            if not first:
+                previous.mkdir()
+                (root / "current").symlink_to(previous)
+            shared = [root / "shared/data/staticfiles" / name for name in self.STATIC]
+            for collected, source in zip(shared, self.STATIC.values()):
+                self.write(collected, self.NEW)
+                if previous_static and not first:
+                    self.write(previous / source, self.OLD)
             env_file = root / "site.env"
             env_file.write_text("DJANGO_ALLOWED_HOSTS=stories.example\n")
             environment = {
                 **os.environ, "ROOT": str(root), "RELEASE": str(release),
                 "ENV_FILE": str(env_file), "SERVICE": "texere-test",
+                "DATA": str(root / "shared/data"), "APP_USER": "texere-test",
                 "APP_ADDR": "127.0.0.1:8000", "TEST_PYTHON": sys.executable,
                 "FAIL_RESTART": str(int(restart_fails)),
                 "HEALTH_CODE": "200" if healthy else "503",
@@ -34,7 +95,11 @@ class DeploymentRollbackTests(SimpleTestCase):
 set -Eeuo pipefail
 step() { :; }
 die() { printf '%s\n' "$*" >&2; exit 1; }
-readlink() { "$TEST_PYTHON" -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$2"; }
+readlink() {
+  "$TEST_PYTHON" -c 'import os, sys
+path = os.path.realpath(sys.argv[2])
+sys.exit(1) if sys.argv[1] == "-e" and not os.path.exists(path) else print(path)' "$1" "$2"
+}
 mv() { "$TEST_PYTHON" -c 'import os,sys; os.replace(sys.argv[1], sys.argv[2])' "$2" "$3"; }
 systemctl() {
   printf '%s\n' "$*" >> "$ROOT/restarts"
@@ -46,6 +111,7 @@ systemctl() {
 curl() { printf '%s' "$HEALTH_CODE"; }
 sleep() { :; }
 journalctl() { :; }
+runuser() { shift 3; "$@"; }
 '''
             result = subprocess.run(
                 ["bash", "-c", harness + switch], env=environment,
@@ -53,22 +119,38 @@ journalctl() { :; }
             )
             target = (root / "current").resolve().name
             restarts = (root / "restarts").read_text().splitlines()
-            return result, target, restarts
+            return result, target, restarts, {(path.read_text(), int(path.stat().st_mtime)) for path in shared}
 
     def test_failed_restart_restores_previous_release_and_restarts_it(self):
-        result, target, restarts = self.run_switch(restart_fails=True)
+        result, target, restarts, static = self.run_switch(restart_fails=True)
         self.assertNotEqual(result.returncode, 0)
-        self.assertEqual(target, "previous", result.stderr)
+        self.assertEqual(target, self.PREVIOUS, result.stderr)
         self.assertEqual(restarts, ["restart texere-test"] * 2)
+        self.assertEqual(static, {self.OLD})   # 頁面切回去了，CSS 與 JavaScript 也要是同一版
 
     def test_failed_health_check_restores_previous_release(self):
-        result, target, restarts = self.run_switch(healthy=False)
+        result, target, restarts, static = self.run_switch(healthy=False)
         self.assertNotEqual(result.returncode, 0)
-        self.assertEqual(target, "previous", result.stderr)
+        self.assertEqual(target, self.PREVIOUS, result.stderr)
         self.assertEqual(restarts, ["restart texere-test"] * 2)
+        self.assertEqual(static, {self.OLD})
+        self.assertNotIn("靜態檔沒有換回", result.stderr)
+
+    def test_static_files_that_cannot_be_restored_do_not_stop_the_rollback(self):
+        result, target, restarts, static = self.run_switch(healthy=False, previous_static=False)
+        self.assertEqual((target, static), (self.PREVIOUS, {self.NEW}))
+        self.assertEqual(restarts, ["restart texere-test"] * 2)
+        # 不帶提交的 texere-deploy 會再部署一次剛失敗的 main，提示要指明是哪一版。
+        self.assertIn("靜態檔沒有換回上一版，請執行 sudo texere-deploy abc1234。", result.stderr)
+
+    def test_a_failed_first_deployment_has_nothing_to_go_back_to(self):
+        """這時 current 還不存在；把它當成上一版的話，連結會指向自己，連管理指令都不能用。"""
+        result, target, restarts, _ = self.run_switch(healthy=False, first=True)
+        self.assertIn("沒有上一版可以切回", result.stderr)
+        self.assertEqual((target, restarts), (self.RELEASE, ["restart texere-test"]))
 
     def test_healthy_release_is_kept(self):
-        result, target, restarts = self.run_switch()
+        result, target, restarts, static = self.run_switch()
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(target, "release")
+        self.assertEqual((target, static), (self.RELEASE, {self.NEW}))
         self.assertEqual(restarts, ["restart texere-test"])

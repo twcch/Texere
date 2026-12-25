@@ -56,9 +56,3 @@ def set_snapshot(name: str, value, *, version=None) -> None:
     if cache_seconds() <= 0 or connections[DEFAULT_DB_ALIAS].in_atomic_block:
         return
     cache.set(_key(name, version), value, cache_seconds())
-
-
-def ordered_by_ids(queryset, ids):
-    """依快照順序重新查出仍符合 queryset 條件的作品；失去資格的直接消失。"""
-    found = {obj.pk: obj for obj in queryset.filter(pk__in=list(ids))}
-    return [found[pk] for pk in ids if pk in found]

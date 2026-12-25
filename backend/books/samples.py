@@ -74,7 +74,7 @@ def _active_samples(book):
     """要送給模型的範文與標題行：作品有啟用中的範文就只用作品的；
     一篇都沒有、且作品分類有啟用中的分類預設範文時，改用分類的。"""
     fields = ("title", "focus", "content")
-    samples = list(book.style_samples.filter(is_active=True).only(*fields).order_by("pk"))
+    samples = list(book.style_samples.filter(is_active=True).only("book", *fields).order_by("pk"))
     if samples or not book.genre_id:
         return samples, BOOK_SAMPLE_HEADING
     genre_samples = GenreStyleSample.objects.filter(genre_id=book.genre_id, is_active=True)

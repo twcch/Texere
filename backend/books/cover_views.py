@@ -3,7 +3,6 @@ from django import forms
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db import OperationalError, transaction
-from django.db.models import F
 from django.shortcuts import redirect, render
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
@@ -71,10 +70,8 @@ def edit_cover(request, book_id):
     if request.method == "POST" and form.is_valid():
         try:
             with transaction.atomic():
-                # 與工作台、複製相同：先以不改值的 UPDATE 鎖住作品列，再重查權限與最新封面。
-                Book.objects.filter(pk=book.pk, owner=request.user).update(sort_order=F("sort_order"))
-                book = own_book(request, book_id)
-                Book.objects.select_for_update().get(pk=book.pk)
+                # 鎖住作品列的同時重查權限與最新封面。
+                book = own_book(request, book_id, lock=True)
                 if form.cleaned_data["action"] == "shuffle":
                     book.default_cover_key = random_cover_key(exclude=book.cover_art.key)
                     book.cover_key = ""

@@ -1,11 +1,11 @@
 """把作者的小說本複製成獨立私人作品；不重跑 AI，也不搬動帳務或對話。"""
 from django.db import transaction
-from django.db.models import F
+from django.db.models import F, Prefetch
 
 from core.texts import site_text
 
 from .catalog_models import BookTagLink
-from .models import Book, Chapter, Character, Prop
+from .models import Book, Chapter
 from .sample_models import StyleSample
 
 
@@ -33,17 +33,40 @@ def _copy_title(book):
         number += 1
 
 
-def _copy_details(source, target):
-    """複製四種提示詞細項，包含空白值與原本的排序。"""
-    manager = target.prompt_details
-    manager.bulk_create([
-        manager.model(
-            **{manager.field.name: target},
-            label=row.label,
-            value=row.value,
-            sort_order=row.sort_order,
-        )
-        for row in source.prompt_details.all()
+def _copy_details(pairs):
+    """複製一批（來源, 副本）的提示詞細項，包含空白值與原本的排序；不論幾個對象都只寫入一次。"""
+    rows = []
+    for source, target in pairs:
+        manager = target.prompt_details
+        rows += [
+            manager.model(
+                **{manager.field.name: target},
+                label=row.label,
+                value=row.value,
+                sort_order=row.sort_order,
+            )
+            for row in source.prompt_details.all()
+        ]
+    if rows:
+        type(rows[0]).objects.bulk_create(rows)
+
+
+def _copy_cast(relation, copied, fields, chapter_ids):
+    """複製全部角色或物件，連同細項；出場章節改指向副本裡對應的那一章。"""
+    model = relation.model
+    sources = list(relation.prefetch_related(
+        "prompt_details", Prefetch("chapters", queryset=Chapter.objects.only("pk")),
+    ))
+    targets = model.objects.bulk_create([
+        model(book=copied, **{field: getattr(source, field) for field in fields}) for source in sources
+    ])
+    pairs = list(zip(sources, targets))
+    _copy_details(pairs)
+    through, owner = model.chapters.through, model._meta.model_name
+    through.objects.bulk_create([
+        through(**{f"{owner}_id": target.pk, "chapter_id": chapter_ids[chapter.pk]})
+        for source, target in pairs for chapter in source.chapters.all()
+        if chapter.pk in chapter_ids
     ])
 
 
@@ -58,7 +81,10 @@ def duplicate_book(book):
     if not Book.objects.filter(pk=book.pk, owner_id=book.owner_id).update(sort_order=F("sort_order")):
         raise Book.DoesNotExist
     book.refresh_from_db()
-    chapters = list(book.chapters.select_for_update().prefetch_related("prompt_details"))
+    # 副本不帶發布版，發布內文就不必載入。
+    chapters = list(
+        book.chapters.select_for_update().defer("published_content").prefetch_related("prompt_details")
+    )
     if any(chapter.status == Chapter.Status.GENERATING for chapter in chapters):
         raise BookCopyBusy
 
@@ -74,7 +100,7 @@ def duplicate_book(book):
         is_finished=book.is_finished,
         sort_order=0,
     )
-    _copy_details(book, copied)
+    _copy_details([(book, copied)])
     if book.cover_image:
         # 副本有自己的檔案：原作之後換圖或移除，不會連帶讓副本失去封面。
         from django.core.files.base import ContentFile
@@ -108,39 +134,14 @@ def duplicate_book(book):
         )
         for chapter in chapters
     ])
-    chapter_ids = {}
-    for source, target in zip(chapters, copied_chapters):
-        chapter_ids[source.pk] = target.pk
-        _copy_details(source, target)
+    pairs = list(zip(chapters, copied_chapters))
+    _copy_details(pairs)
+    chapter_ids = {source.pk: target.pk for source, target in pairs}
 
-    for source in book.characters.prefetch_related("prompt_details", "chapters"):
-        target = Character.objects.create(
-            book=copied,
-            role=source.role,
-            name=source.name,
-            summary=source.summary,
-            profile=source.profile,
-            ai_notes=source.ai_notes,
-            sort_order=source.sort_order,
-        )
-        _copy_details(source, target)
-        target.chapters.set([
-            chapter_ids[chapter.pk] for chapter in source.chapters.all()
-            if chapter.pk in chapter_ids
-        ])
-
-    for source in book.props.prefetch_related("prompt_details", "chapters"):
-        target = Prop.objects.create(
-            book=copied,
-            name=source.name,
-            summary=source.summary,
-            profile=source.profile,
-            sort_order=source.sort_order,
-        )
-        _copy_details(source, target)
-        target.chapters.set([
-            chapter_ids[chapter.pk] for chapter in source.chapters.all()
-            if chapter.pk in chapter_ids
-        ])
+    _copy_cast(
+        book.characters, copied,
+        ("role", "name", "summary", "profile", "ai_notes", "sort_order"), chapter_ids,
+    )
+    _copy_cast(book.props, copied, ("name", "summary", "profile", "sort_order"), chapter_ids)
 
     return copied

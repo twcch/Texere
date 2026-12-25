@@ -1,5 +1,6 @@
 """章節 SSE 生成：原子搶佔、預扣、恢復舊稿與斷線結算。"""
 import logging
+from datetime import timedelta
 from uuid import uuid4
 
 from django.contrib.auth.decorators import login_required
@@ -13,7 +14,7 @@ from audit.services import log_event, set_audit_context
 from core.api import api_error, json_body
 from core.concurrency import SlotUnavailable, acquire_generation_slot, busy_response
 from core.models import SiteConfiguration
-from core.streaming import event_stream_response
+from core.streaming import OwnedEventStream, closing_upstream, event_stream_response
 from core.streaming import sse_event as sse
 from core.texts import site_text
 
@@ -43,6 +44,9 @@ from ..utils import (
 from .common import _busy
 
 logger = logging.getLogger(__name__)
+
+# 生成中的章節每隔這麼久更新一次時間；必須遠短於 reset_stale_generating 判定中斷的 10 分鐘。
+CLAIM_REFRESH = timedelta(minutes=1)
 
 # 未達字數自動續寫（只用於「重寫本章」，延伸加長不續寫）：模型常在目標篇幅一半左右就自己收尾。
 # 串流正常結束且正文不到目標的這個比例時，帶著目前全文請模型接著寫。
@@ -118,42 +122,6 @@ def _auto_recap(request, user, book, chapter, model, config, reserved):
     return recap.charged_credits, ""
 
 
-class _GenerationStream:
-    """持有生成權、預扣與並行名額；尚未 next() 的 generator.close() 不會執行 finally。"""
-
-    def __init__(self, events, abandon, release_slot=None):
-        self._events = events
-        self._abandon = abandon
-        self._release_slot = release_slot or (lambda: None)
-        self._started = False
-        self._closed = False
-
-    def __iter__(self):
-        return self
-
-    def __next__(self):
-        if self._closed:
-            raise StopIteration
-        self._started = True
-        try:
-            return next(self._events)
-        except StopIteration:
-            # 正常收尾也要放掉名額；Django 之後再 close() 時 release 是冪等的。
-            self._release_slot()
-            raise
-
-    def close(self):
-        if self._closed:
-            return
-        self._closed = True
-        try:
-            if not self._started:
-                self._abandon()
-            self._events.close()
-        finally:
-            self._release_slot()
-
-
 @login_required
 @require_POST
 def generations(request, book_id, chapter_id):
@@ -179,7 +147,8 @@ def generations(request, book_id, chapter_id):
     estimate = model.estimate_cost(target_chars)
     # 後處理也是一次模型呼叫：先保留本次實際參考的角色與作者支付的額度，
     # 不在正文交付後才追加一筆未告知或沒有足夠餘額的費用。
-    characters = services.chapter_characters(book, chapter)
+    character_blocks = services.generation_character_blocks(book, chapter)
+    characters = [character for character, _ in character_blocks]
     notes_estimate = model.estimate_cost(CHARACTER_AI_NOTES_ESTIMATE_CHARS) if characters else 0
     # 作者開啟「生成後自動更新前情摘要」時，摘要也是一次模型呼叫，額度與正文一併預扣。
     recap_estimate = recap_estimate_for(model) if book.auto_recap else 0
@@ -211,9 +180,13 @@ def generations(request, book_id, chapter_id):
     # 重新生成前跳出的視窗可以當場追加要求；只影響這一次，不寫回本章提示
     extra_prompt = str(data.get("extra_prompt", ""))[:MAX_EXTRA_PROMPT_CHARS]
     if mode == "expand":
-        messages = services.expansion_messages(book, chapter, target_chars, extra_prompt)
+        messages = services.expansion_messages(
+            book, chapter, target_chars, extra_prompt, character_blocks=character_blocks,
+        )
     else:
-        messages = services.generation_messages(book, chapter, target_chars, extra_prompt)
+        messages = services.generation_messages(
+            book, chapter, target_chars, extra_prompt, character_blocks=character_blocks,
+        )
     # 重寫本章且本章提示有夠多「節拍」時，依節拍分段生成（每段一次呼叫），取代未達字數的自動續寫。
     beat_label, beat_segments = beat_segment_plan(chapter.prompt_details.all(), mode, target_chars) or ("", [])
 
@@ -301,22 +274,19 @@ def generations(request, book_id, chapter_id):
             "beat_start": segment.start, "beat_end": segment.end, "segment_target_chars": segment.chars,
         }
 
-    ai_record = start_call(
-        request=request,
-        actor=user,
-        purpose=(
-            AiCallLog.Purpose.CHAPTER_EXPANSION if mode == "expand"
-            else AiCallLog.Purpose.CHAPTER_GENERATION
-        ),
-        model=model,
-        target_type="chapter",
-        target_id=chapter.pk,
-        target_repr=(
-            f"章節 #{chapter.pk} {chapter.display_no}〈{chapter.title}〉"
-            + (segment_repr(1) if beat_segments else "")
-        ),
+    def begin_call(purpose, label="", **options):
+        """開一筆本章的 AI 呼叫記錄；label 是章名後面的分段或續寫輪次。"""
+        return start_call(
+            request=request, actor=user, purpose=purpose, model=model,
+            target_type="chapter", target_id=chapter.pk,
+            target_repr=f"章節 #{chapter.pk} {chapter.display_no}〈{chapter.title}〉{label}",
+            streaming=True, **options,
+        )
+
+    ai_record = begin_call(
+        AiCallLog.Purpose.CHAPTER_EXPANSION if mode == "expand" else AiCallLog.Purpose.CHAPTER_GENERATION,
+        segment_repr(1) if beat_segments else "",
         estimated_credits=estimate,
-        streaming=True,
     )
 
     def generation_event(action, description, *, succeeded, details):
@@ -355,7 +325,7 @@ def generations(request, book_id, chapter_id):
         # 每一輪模型呼叫（第 0 輪是正文本身，之後是未達字數的自動續寫）各有一筆 AI 記錄。
         # 進行中的永遠是最後一筆；先結束的那幾輪在 end 記下當時累計交付的字數。
         # 分段生成時每一段也是一輪，meta 記段號與拍號。
-        rounds = [{"record": ai_record, "no": 0, "end": None, "meta": segment_meta(1) if beat_segments else {}}]
+        rounds = [{"record": ai_record, "end": None, "meta": segment_meta(1) if beat_segments else {}}]
 
         def finish_records(total: int, finish) -> None:
             """結案本次所有 AI 記錄：實扣 total 依各輪交付順序分攤，加總恰為 total。
@@ -450,42 +420,55 @@ def generations(request, book_id, chapter_id):
                 return site_text("gen.partial_paid")
             return site_text("gen.partial_kept") if pieces else site_text("gen.no_charge")
 
-        def stop_on_loop(period):
-            """模型卡在重複迴圈：只留迴圈前的內容，比照模型中途失敗處置，重複的部分不保留也不計費。"""
+        def cut_loop(period: int) -> int:
+            """刪掉重複迴圈，只留迴圈前的內容；回傳刪了幾個字。"""
             received = "".join(pieces)
             kept = kept_before_loop(received, period)
-            looped_chars = count_chars(received) - count_chars(kept)
             pieces[:] = [kept] if kept else []
+            return count_chars(received) - count_chars(kept)
+
+        def stop_early(description: str, finish, **details) -> str:
+            """模型中途失敗的共同收場：處置已收到的片段並結算、結案記錄、寫稽核；回傳給作者的處置說明。"""
             note = recover(bill_partial=True)
-            finish_records(charged["amount"], lambda record, share: record.finish(
-                status=AiCallLog.Status.FAILED,
-                charged_credits=share,
-                error_type="RepetitionLoop",
-                error_message="模型重複輸出同一段文字，已自動停止並刪除重複的部分。",
-                meta={
-                    **rounds[-1]["meta"],
-                    "loop_period": period, "kept_chars": count_chars(kept), "looped_chars": looped_chars,
-                },
-            ))
+            finish_records(charged["amount"], finish)
             generation_event(
-                "ai.chapter_generation_failed",
-                "章節生成重複輸出，已自動停止",
-                succeeded=False,
+                "ai.chapter_generation_failed", description, succeeded=False,
                 details={
-                    "reason": "repetition_loop",
-                    "loop_period": period,
-                    "partial_chars": count_chars(kept),
-                    "looped_chars": looped_chars,
+                    **details,
+                    "partial_chars": count_chars("".join(pieces)),
                     "charged_credits": charged["amount"],
                     "result_status": chapter.status,
                     "restored_previous_content": original["status"] == Chapter.Status.DONE,
                 },
             )
-            event = {
-                "error": f"{site_text('gen.repetition_stopped')} {note}", "status": chapter.status,
+            return note
+
+        def stopped_event(message: str) -> dict:
+            """已收到的片段照實計費時，推給前端的錯誤事件。"""
+            return {
+                "error": message, "status": chapter.status,
                 "cost": charged["amount"], "chapter_cost": charged["amount"],
                 "character_ai_notes_cost": 0, "balance": user.credits,
             }
+
+        def stop_on_loop(period):
+            """模型卡在重複迴圈：只留迴圈前的內容，比照模型中途失敗處置，重複的部分不保留也不計費。"""
+            looped_chars = cut_loop(period)
+            note = stop_early(
+                "章節生成重複輸出，已自動停止",
+                lambda record, share: record.finish(
+                    status=AiCallLog.Status.FAILED,
+                    charged_credits=share,
+                    error_type="RepetitionLoop",
+                    error_message="模型重複輸出同一段文字，已自動停止並刪除重複的部分。",
+                    meta={
+                        **rounds[-1]["meta"], "loop_period": period,
+                        "kept_chars": count_chars("".join(pieces)), "looped_chars": looped_chars,
+                    },
+                ),
+                reason="repetition_loop", loop_period=period, looped_chars=looped_chars,
+            )
+            event = stopped_event(f"{site_text('gen.repetition_stopped')} {note}")
             if chapter.status != Chapter.Status.DONE:
                 # 畫面上還留著已串流的重複文字；帶回伺服器保存的草稿，前端照它重繪。
                 event["content"] = chapter.content
@@ -493,6 +476,26 @@ def generations(request, book_id, chapter_id):
 
         guard = RepetitionGuard()   # 跨輪共用：續寫接在同一份正文後面，迴圈偵測也看整份
         loop_period = None
+
+        claim_refreshed_at = timezone.now()
+
+        def keep_claim() -> None:
+            """還在收字就定時更新時間，別的分頁開啟工作台時才不會把這一章當成中斷的殭屍收回。"""
+            nonlocal claim_refreshed_at
+            now = timezone.now()
+            if now - claim_refreshed_at < CLAIM_REFRESH:
+                return
+            claim_refreshed_at = now
+            try:
+                # 包在交易裡，連線斷了（例如資料庫重啟）Django 才會丟掉它；死連線留著，之後每分鐘的更新都會失敗，
+                # 寫超過十分鐘又會被別的分頁當成中斷收回。
+                with transaction.atomic():
+                    Chapter.objects.filter(
+                        pk=chapter.pk, status=Chapter.Status.GENERATING, generation_token=claim_token,
+                    ).update(updated_at=now)
+            except DatabaseError:
+                # 只是延長佔用；這一次沒更新到，下一分鐘再試，不該打斷還在寫的正文。
+                logger.warning("Unable to refresh the claim of chapter %s", chapter.pk, exc_info=True)
 
         def stream_round(round_messages, record, *, continuation, sentinel=True):
             """串流一次模型呼叫，逐段推給前端；回傳（迴圈週期, 收場）。
@@ -504,8 +507,9 @@ def generations(request, book_id, chapter_id):
             """
             upstream = services.stream_chat(model.openrouter_id, round_messages, config, record=record)
             buffer, deciding = "", continuation
-            try:
+            with closing_upstream(upstream, logger, "chapter"):
                 for delta in upstream:
+                    keep_claim()
                     if deciding:
                         buffer += delta
                         if sentinel:
@@ -522,21 +526,32 @@ def generations(request, book_id, chapter_id):
                     yield sse({"delta": delta})
                     period = guard.feed(delta)
                     if period:
-                        # 卡在重複迴圈：不等上游寫到 token 上限，下面的 finally 會關閉連線。
+                        # 卡在重複迴圈：不等上游寫到 token 上限，離開時就會關閉連線。
                         return period, "loop"
                 if deciding and buffer.strip():
                     # 整輪只回了哨兵的前半（例如「（本章」）：同樣視為本章已完。
                     return None, "sentinel"
                 return None, "end"
-            finally:
-                # for 不會將 close 傳給上游；明確結束 iterator 才會釋放 HTTP 連線。
-                # 清理錯誤不可取代 GeneratorExit，否則會跳過已交付片段的結算。
-                try:
-                    close = getattr(upstream, "close", None)
-                    if callable(close):
-                        close()
-                except Exception:
-                    logger.exception("Unable to close upstream chapter stream")
+
+        def stream_next_round(written_text, instruction, label, meta, *, sentinel=True):
+            """帶著目前全文與新的指令再呼叫一次模型，新的字接在同一個串流後面；回傳同 stream_round。
+
+            上一輪的記錄先在這裡結案，實扣點數等整章結算後再由 finish_records 回填。
+            """
+            written = count_chars(written_text)
+            previous = rounds[-1]
+            previous["end"] = written
+            previous["record"].finish(meta={
+                "mode": mode, **previous["meta"],
+                "round_chars": written - previous["meta"].get("written_before", 0),
+            })
+            record = begin_call(AiCallLog.Purpose.CHAPTER_GENERATION, label)
+            rounds.append({"record": record, "end": None, "meta": {**meta, "written_before": written}})
+            return (yield from stream_round([
+                *messages,
+                {"role": "assistant", "content": written_text.strip()},
+                {"role": "user", "content": instruction},
+            ], record, continuation=True, sentinel=sentinel))
 
         def continue_chapter():
             """未達字數的自動續寫；回傳迴圈週期（沒有迴圈時為 None）。
@@ -549,38 +564,13 @@ def generations(request, book_id, chapter_id):
                 written = count_chars(written_text)
                 if not written_text.strip() or written >= target_chars * CONTINUATION_THRESHOLD:
                     return None
-                # 上一輪的呼叫到此結束：先結案它的記錄，實扣點數等整章結算後再回填。
-                previous = rounds[-1]
-                previous["end"] = written
-                previous_start = previous["meta"].get("written_before", 0)
-                previous["record"].finish(meta={
-                    "mode": mode, **previous["meta"], "round_chars": written - previous_start,
-                })
-                record = start_call(
-                    request=request,
-                    actor=user,
-                    purpose=AiCallLog.Purpose.CHAPTER_GENERATION,
-                    model=model,
-                    target_type="chapter",
-                    target_id=chapter.pk,
-                    target_repr=(
-                        f"章節 #{chapter.pk} {chapter.display_no}〈{chapter.title}〉"
-                        f"（自動續寫第 {round_no} 輪）"
-                    ),
-                    streaming=True,
-                )
-                rounds.append({
-                    "record": record, "no": round_no, "end": None,
-                    "meta": {"continuation_round": round_no, "written_before": written},
-                })
-                round_messages = [
-                    *messages,
-                    {"role": "assistant", "content": written_text.strip()},
-                    {"role": "user", "content": CONTINUATION_PROMPT.format(
+                period, outcome = yield from stream_next_round(
+                    written_text,
+                    CONTINUATION_PROMPT.format(
                         written=written, target=target_chars, sentinel=CONTINUATION_DONE_SENTINEL,
-                    )},
-                ]
-                period, outcome = yield from stream_round(round_messages, record, continuation=True)
+                    ),
+                    f"（自動續寫第 {round_no} 輪）", {"continuation_round": round_no},
+                )
                 if period:
                     return period
                 added = count_chars("".join(pieces)) - written
@@ -615,48 +605,19 @@ def generations(request, book_id, chapter_id):
                 if not written_text.strip():
                     # 第 1 段回空：照主回合空回應處置，不再往下寫。
                     return None, None
-                previous = rounds[-1]
-                previous["end"] = written
-                previous_start = previous["meta"].get("written_before", 0)
-                previous["record"].finish(meta={
-                    "mode": mode, **previous["meta"], "round_chars": written - previous_start,
-                })
-                record = start_call(
-                    request=request,
-                    actor=user,
-                    purpose=AiCallLog.Purpose.CHAPTER_GENERATION,
-                    model=model,
-                    target_type="chapter",
-                    target_id=chapter.pk,
-                    target_repr=f"章節 #{chapter.pk} {chapter.display_no}〈{chapter.title}〉{segment_repr(index)}",
-                    streaming=True,
-                )
-                rounds.append({
-                    "record": record, "no": index - 1, "end": None,
-                    "meta": {**segment_meta(index), "written_before": written},
-                })
-                segment = beat_segments[index - 1]
-                round_messages = [
-                    *messages,
-                    {"role": "assistant", "content": written_text.strip()},
-                    {"role": "user", "content": segment_instruction(
-                        beat_label, segment, first=False, last=index == total,
-                    )},
-                ]
                 try:
-                    period, _ = yield from stream_round(round_messages, record, continuation=True, sentinel=False)
+                    period, _ = yield from stream_next_round(
+                        written_text,
+                        segment_instruction(beat_label, beat_segments[index - 1], first=False, last=index == total),
+                        segment_repr(index), segment_meta(index), sentinel=False,
+                    )
                 except services.LlmError as exc:
                     return None, {"error": exc}
                 rounds[-1]["meta"]["round_chars"] = count_chars("".join(pieces)) - written
                 if not rounds[-1]["meta"]["round_chars"] and not period:
                     rounds[-1]["meta"]["empty_segment"] = True
                 if period:
-                    received = "".join(pieces)
-                    kept = kept_before_loop(received, period)
-                    pieces[:] = [kept] if kept else []
-                    return None, {
-                        "loop_period": period, "looped_chars": count_chars(received) - count_chars(kept),
-                    }
+                    return None, {"loop_period": period, "looped_chars": cut_loop(period)}
             return None, None
 
         # 續寫只是加分：續寫那一輪失敗或卡在迴圈時，主回合與先前各輪的正文照常保存。
@@ -674,34 +635,16 @@ def generations(request, book_id, chapter_id):
                     continuation_issue = {"error": exc}
                 else:
                     if continuation_loop:
-                        received = "".join(pieces)
-                        kept = kept_before_loop(received, continuation_loop)
-                        pieces[:] = [kept] if kept else []
                         continuation_issue = {
-                            "loop_period": continuation_loop,
-                            "looped_chars": count_chars(received) - count_chars(kept),
+                            "loop_period": continuation_loop, "looped_chars": cut_loop(continuation_loop),
                         }
         except services.LlmError as exc:
-            note = recover(bill_partial=True)
-            finish_records(charged["amount"], lambda record, share, exc=exc: record.failed(exc, charged_credits=share))
-            generation_event(
-                "ai.chapter_generation_failed",
+            note = stop_early(
                 "章節生成失敗",
-                succeeded=False,
-                details={
-                    "reason": "llm_error",
-                    "error_type": type(exc).__name__,
-                    "partial_chars": count_chars("".join(pieces)),
-                    "charged_credits": charged["amount"],
-                    "result_status": chapter.status,
-                    "restored_previous_content": original["status"] == Chapter.Status.DONE,
-                },
+                lambda record, share, exc=exc: record.failed(exc, charged_credits=share),
+                reason="llm_error", error_type=type(exc).__name__,
             )
-            yield sse({
-                "error": f"{services.llm_error_message(exc)} {note}", "status": chapter.status,
-                "cost": charged["amount"], "chapter_cost": charged["amount"],
-                "character_ai_notes_cost": 0, "balance": user.credits,
-            })
+            yield sse(stopped_event(f"{services.llm_error_message(exc)} {note}"))
             return
         except GeneratorExit:
             # 使用者中途斷線：內容已花費 OpenRouter 額度，依實際收到的字數計費
@@ -725,26 +668,12 @@ def generations(request, book_id, chapter_id):
             )
             raise
         except Exception as exc:
-            note = recover(bill_partial=True)
-            finish_records(charged["amount"], lambda record, share, exc=exc: record.failed(exc, charged_credits=share))
-            generation_event(
-                "ai.chapter_generation_failed",
+            note = stop_early(
                 "章節生成發生未預期錯誤",
-                succeeded=False,
-                details={
-                    "reason": "unexpected_error",
-                    "error_type": type(exc).__name__,
-                    "partial_chars": count_chars("".join(pieces)),
-                    "charged_credits": charged["amount"],
-                    "result_status": chapter.status,
-                    "restored_previous_content": original["status"] == Chapter.Status.DONE,
-                },
+                lambda record, share, exc=exc: record.failed(exc, charged_credits=share),
+                reason="unexpected_error", error_type=type(exc).__name__,
             )
-            yield sse({
-                "error": f"{site_text('gen.error_unexpected')}{note}", "status": chapter.status,
-                "cost": charged["amount"], "chapter_cost": charged["amount"],
-                "character_ai_notes_cost": 0, "balance": user.credits,
-            })
+            yield sse(stopped_event(f"{site_text('gen.error_unexpected')}{note}"))
             return
 
         if loop_period:
@@ -798,7 +727,8 @@ def generations(request, book_id, chapter_id):
                 "ai.chapter_generation_failed", "章節版本保存失敗", succeeded=False,
                 details={"reason": "revision_failed", "result_status": chapter.status},
             )
-            yield sse({"error": f"{site_text('revision.failed')} {note}", "status": chapter.status})
+            reason = site_text("revision.failed")   # 連片段也存不進版本時，recover() 回的就是同一句
+            yield sse({"error": reason if note == reason else f"{reason} {note}", "status": chapter.status})
             return
         def finish_last(record, share):
             meta = {**rounds[-1]["meta"], "result_chars": chars, "mode": mode}
@@ -917,4 +847,4 @@ def generations(request, book_id, chapter_id):
             },
         )
 
-    return event_stream_response(_GenerationStream(event_stream(), abandon_generation, release_slot))
+    return event_stream_response(OwnedEventStream(event_stream, abandon_generation, release_slot))

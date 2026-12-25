@@ -153,6 +153,10 @@
         if (result.report) result.report(result.data, result.message);
       };
     }
+    /* 沒有排程時「取消排程」是隱藏的，算進圈限會讓 Tab 走出對話框、Shift+Tab 停在原地。 */
+    function focusable() {
+      return Array.from(dialog.querySelectorAll('button:not([disabled]):not([hidden]), input:not([disabled])'));
+    }
     button.addEventListener('click', function () {
       dialog.hidden = false;
       dialog.querySelector('[data-publication-close]').focus();
@@ -165,10 +169,16 @@
     dialog.addEventListener('keydown', function (event) {
       if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); }
       if (event.key !== 'Tab') return;
-      var controls = Array.from(dialog.querySelectorAll('button:not([disabled]), input:not([disabled])'));
-      var first = controls[0], last = controls[controls.length - 1];
+      var controls = focusable(), first = controls[0], last = controls[controls.length - 1];
       if (event.shiftKey && doc.activeElement === first) { event.preventDefault(); last.focus(); }
-      else if (!event.shiftKey && doc.activeElement === last) { event.preventDefault(); first.focus(); }
+      // 日期欄位裡還有年、月、日等子欄位，Tab 先交給瀏覽器；真的走出對話框時由下面的 focusin 帶回來。
+      else if (!event.shiftKey && doc.activeElement === last && last !== scheduleAt) { event.preventDefault(); first.focus(); }
+    });
+    doc.addEventListener('focusin', function (event) {
+      if (dialog.hidden || dialog.contains(event.target)) return;
+      // 另一個對話框疊在上方時不搶焦點，與 form-assist 的圈限相同。
+      var other = event.target && event.target.closest && event.target.closest('[role="dialog"], .dialog-backdrop');
+      if (!other) focusable()[0].focus();
     });
     confirm.addEventListener('change', sync);
     submit.addEventListener('click', function () { controller.publish(confirm.checked).then(settle(true)); });
