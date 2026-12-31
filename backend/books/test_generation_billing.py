@@ -49,7 +49,7 @@ class GenerationAndNotesBillingTests(TestCase):
         return [json.loads(part.decode().removeprefix("data: ")) for part in response.streaming_content]
 
     # 只驗單次模型呼叫；mock 回應很短，關掉未達字數續寫（另見 books.test_generation_continuation）。
-    @patch("books.endpoints.generation.CONTINUATION_MAX_ROUNDS", 0)
+    @patch("books.application.generation.writing.CONTINUATION_MAX_ROUNDS", 0)
     def test_reserves_both_calls_before_generation_and_settles_to_the_same_author(self):
         def body(*args, **kwargs):
             self.user.refresh_from_db()

@@ -8,6 +8,7 @@
 請到綠界廠商後台辦理退款，並在這裡依原因代碼追查。
 """
 import time
+from dataclasses import dataclass
 
 from django.contrib import admin, messages
 
@@ -25,6 +26,51 @@ from .services import (
 # 一次動作最多查幾筆：逐筆之間要等全站查詢間隔，查太多張會讓這個後台請求卡很久。
 # 大量補查請用 reconcile_payment_orders 指令。
 ADMIN_QUERY_LIMIT = 10
+
+
+@dataclass
+class _QueryTally:
+    """一次查詢動作各種結果的筆數，最後組成給 staff 看的那句回報。"""
+
+    paid: int = 0
+    unchanged: int = 0
+    skipped: int = 0
+    errors: int = 0
+
+    def summary(self) -> str:
+        return (
+            f"查詢完成：入帳 {self.paid} 筆、狀態未變 {self.unchanged} 筆、"
+            f"略過 {self.skipped} 筆（已定案、限流暫停中或與目前特店不符）、失敗 {self.errors} 筆。"
+        )
+
+
+def _query_in_turn(orders, config: ecpay.EcpayConfig) -> _QueryTally:
+    """逐筆向綠界查詢還開著的單，回傳各種結果的筆數。
+
+    每一筆之間等滿全站查詢間隔：綠界對查太快的處罰是整台伺服器封鎖 30 分鐘。
+    被限流就立刻停手。
+    """
+    tally = _QueryTally()
+    for index, order in enumerate(orders):
+        if index and not query_blocked():   # 暫停期內一張都不會送出，不必逐筆空等
+            time.sleep(QUERY_GLOBAL_INTERVAL_SECONDS + 0.2)
+        try:
+            outcome = reconcile_order(order, config=config, force=True)
+        except ecpay.EcpayError as exc:
+            tally.errors += 1
+            if exc.code == "rate_limited":
+                break
+            continue
+        except PaymentRetryLater:
+            tally.errors += 1
+            continue
+        if outcome is None:
+            tally.skipped += 1
+        elif outcome.credited:
+            tally.paid += 1
+        else:
+            tally.unchanged += 1
+    return tally
 
 
 @admin.register(PaymentOrder)
@@ -108,42 +154,22 @@ class PaymentOrderAdmin(ReadOnlyLedgerAdmin):
 
     @admin.action(description="向綠界查詢付款狀態", permissions=["query"])
     def query_ecpay(self, request, queryset):
-        """逐筆查詢勾選的訂單（最多 ADMIN_QUERY_LIMIT 筆）；已經定案的單直接略過。
-
-        每一筆之間等滿全站查詢間隔：綠界對查太快的處罰是整台伺服器封鎖 30 分鐘。
-        被限流就立刻停手。
-        """
+        """逐筆查詢勾選的訂單（最多 ADMIN_QUERY_LIMIT 筆）；已經定案的單直接略過。"""
         if not ecpay.is_enabled():
             self.message_user(request, "目前沒有啟用綠界金流，無法查詢。", messages.ERROR)
             return
         config = ecpay.EcpayConfig.from_settings()
-        results = {"paid": 0, "unchanged": 0, "skipped": 0, "errors": 0}
         open_orders = [order for order in queryset.select_related("user") if order.is_open]
-        results["skipped"] = queryset.count() - len(open_orders)
+        already_settled = queryset.count() - len(open_orders)
         overflow = max(0, len(open_orders) - ADMIN_QUERY_LIMIT)
-        for index, order in enumerate(open_orders[:ADMIN_QUERY_LIMIT]):
-            if index and not query_blocked():   # 暫停期內一張都不會送出，不必逐筆空等
-                time.sleep(QUERY_GLOBAL_INTERVAL_SECONDS + 0.2)
-            try:
-                outcome = reconcile_order(order, config=config, force=True)
-            except ecpay.EcpayError as exc:
-                results["errors"] += 1
-                if exc.code == "rate_limited":
-                    break
-                continue
-            except PaymentRetryLater:
-                results["errors"] += 1
-                continue
-            if outcome is None:
-                results["skipped"] += 1
-            elif outcome.credited:
-                results["paid"] += 1
-            else:
-                results["unchanged"] += 1
-        note = f"超過 {ADMIN_QUERY_LIMIT} 筆的 {overflow} 筆這次沒有查，請分批或用 reconcile_payment_orders 指令。" if overflow else ""
+        tally = _query_in_turn(open_orders[:ADMIN_QUERY_LIMIT], config)
+        tally.skipped += already_settled
+        note = (
+            f"超過 {ADMIN_QUERY_LIMIT} 筆的 {overflow} 筆這次沒有查，請分批或用 reconcile_payment_orders 指令。"
+            if overflow else ""
+        )
         self.message_user(
             request,
-            f"查詢完成：入帳 {results['paid']} 筆、狀態未變 {results['unchanged']} 筆、"
-            f"略過 {results['skipped']} 筆（已定案、限流暫停中或與目前特店不符）、失敗 {results['errors']} 筆。{note}",
-            messages.SUCCESS if not (results["errors"] or overflow) else messages.WARNING,
+            tally.summary() + note,
+            messages.WARNING if tally.errors or overflow else messages.SUCCESS,
         )

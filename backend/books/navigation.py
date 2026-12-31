@@ -1,7 +1,13 @@
 """探索、作品介紹與閱讀共用的安全返回路徑。"""
+from dataclasses import dataclass
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from django.urls import Resolver404, resolve, reverse
+
+from core.api import clean_id
+from core.texts import site_text
+
+from .models import Book, Chapter
 
 
 def reader_return_url(value):
@@ -38,33 +44,51 @@ def append_journey(url, query):
     return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(params), parts.fragment))
 
 
+@dataclass(frozen=True)
+class _ReadingOrigin:
+    """訪客原本在讀的作品或章節：回去的連結、連結上的字，以及要繼續帶著走的參數。"""
+
+    url: str
+    label: str
+    params: dict
+
+
+def _reading_origin(user, book_id, chapter_id):
+    """重新授權網址帶來的作品與章節；已經讀不到的就當作沒有來源。"""
+    book = Book.objects.for_age(user).readable_by(user).filter(pk=book_id).only("pk").first()
+    if book is None:
+        return None
+    published = Chapter.objects.published().filter(book_id=book.pk)
+    chapter = published.filter(pk=chapter_id).only("pk", "order").first() if chapter_id else None
+    if chapter:
+        number = published.filter(order__lte=chapter.order).count()
+        return _ReadingOrigin(
+            url=reverse("books:reader_chapter", args=[book.pk, number]),
+            label=site_text("journey.back_reading"),
+            params={"return_book": book.pk, "return_chapter": chapter.pk},
+        )
+    if not chapter_id and published.exists():
+        # 限制級作品沒有公開介紹頁；由 reader 再次檢查資格。
+        return _ReadingOrigin(
+            url=reverse("books:reader", args=[book.pk]),
+            label=site_text("journey.back_book"),
+            params={"return_book": book.pk},
+        )
+    return None
+
+
 def journey_context(request, *, seed_book=None, seed_chapter=None):
     """周邊頁只延續白名單探索來源與重新授權的穩定 ID，不保存正文。"""
-    from core.api import clean_id
-    from core.texts import site_text
-
-    from .models import Book, Chapter
-
     source = reader_return_url(request.GET.get("return_to", ""))
     params = {"return_to": source} if source else {}
     book_id = clean_id(request.GET.get("return_book"))
     chapter_id = clean_id(request.GET.get("return_chapter"))
     back = label = ""
     if book_id:
-        book = Book.objects.for_age(request.user).readable_by(request.user).filter(pk=book_id).only("pk").first()
-        if book:
-            published = Chapter.objects.published().filter(book_id=book.pk)
-            chapter = published.filter(pk=chapter_id).only("pk", "order").first() if chapter_id else None
-            if chapter:
-                number = published.filter(order__lte=chapter.order).count()
-                back = reverse("books:reader_chapter", args=[book.pk, number])
-                params.update(return_book=book.pk, return_chapter=chapter.pk)
-                label = site_text("journey.back_reading")
-            elif not chapter_id and published.exists():
-                # 限制級作品沒有公開介紹頁；由 reader 再次檢查資格。
-                back = reverse("books:reader", args=[book.pk])
-                params["return_book"] = book.pk
-                label = site_text("journey.back_book")
+        origin = _reading_origin(request.user, book_id, chapter_id)
+        if origin:
+            back, label = origin.url, origin.label
+            params.update(origin.params)
     elif seed_book:
         # 來源頁已授權的物件只用來建立離開此頁時的參數，不額外查正文。
         params["return_book"] = seed_book.pk

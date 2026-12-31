@@ -27,6 +27,24 @@ def _llm_model_class():
     return apps.get_model("books", "LlmModel")
 
 
+def _actor_link(log, *, anonymous: str):
+    """帳號還在就給連結，刪了就顯示當時保存的名稱快照。"""
+    if log.actor_id:
+        url = reverse("admin:accounts_user_change", args=[log.actor_id])
+        return format_html('<a href="{}">{}</a>', url, log.actor_label or log.actor)
+    return log.actor_label or anonymous
+
+
+def _target_label(log) -> str:
+    """優先顯示當時的人話描述，退而求其次才是「型別 #編號」。"""
+    return log.target_repr or (f"{log.target_type} #{log.target_id}" if log.target_id else "—")
+
+
+def _duration_label(log) -> str:
+    """毫秒加千分位；沒量到就顯示破折號，不要顯示成 0。"""
+    return "—" if log.duration_ms is None else f"{log.duration_ms:,} ms"
+
+
 class RequestIdSearchMixin:
     """兩張表互相跳轉的連結帶的是完整 request_id：直接走索引，不必對十個欄位各做一次全表模糊搜尋。"""
 
@@ -148,23 +166,15 @@ class ActivityLogAdmin(RequestIdSearchMixin, ReadOnlyAdmin):
 
     @admin.display(description="操作者", ordering="actor_label")
     def actor_display(self, obj):
-        """帳號還在就給連結，刪了就顯示當時保存的名稱快照。"""
-        if obj.actor_id:
-            url = reverse("admin:accounts_user_change", args=[obj.actor_id])
-            return format_html('<a href="{}">{}</a>', url, obj.actor_label or obj.actor)
-        return obj.actor_label or "匿名訪客"
+        return _actor_link(obj, anonymous="匿名訪客")
 
     @admin.display(description="操作對象")
     def target_display(self, obj):
-        """優先顯示當時的人話描述，退而求其次才是「型別 #編號」。"""
-        return obj.target_repr or (
-            f"{obj.target_type} #{obj.target_id}" if obj.target_id else "—"
-        )
+        return _target_label(obj)
 
     @admin.display(description="耗時", ordering="duration_ms")
     def duration_display(self, obj):
-        """毫秒加千分位；沒量到就顯示破折號，不要顯示成 0。"""
-        return "—" if obj.duration_ms is None else f"{obj.duration_ms:,} ms"
+        return _duration_label(obj)
 
     @admin.display(description="同一次請求的 AI 呼叫")
     def ai_calls_link(self, obj):
@@ -396,11 +406,7 @@ class AiCallLogAdmin(RequestIdSearchMixin, ReadOnlyAdmin):
 
     @admin.display(description="使用者", ordering="actor_label")
     def actor_display(self, obj):
-        """帳號還在就給連結，刪了就顯示當時保存的名稱快照。"""
-        if obj.actor_id:
-            url = reverse("admin:accounts_user_change", args=[obj.actor_id])
-            return format_html('<a href="{}">{}</a>', url, obj.actor_label or obj.actor)
-        return obj.actor_label or "—"
+        return _actor_link(obj, anonymous="—")
 
     @admin.display(description="狀態", ordering="status")
     def status_display(self, obj):
@@ -431,14 +437,11 @@ class AiCallLogAdmin(RequestIdSearchMixin, ReadOnlyAdmin):
     @admin.display(description="對象")
     def target_display(self, obj):
         """這次呼叫是為了哪一章、哪一個角色或哪一則對話。"""
-        return obj.target_repr or (
-            f"{obj.target_type} #{obj.target_id}" if obj.target_id else "—"
-        )
+        return _target_label(obj)
 
     @admin.display(description="耗時", ordering="duration_ms")
     def duration_display(self, obj):
-        """毫秒加千分位；沒量到就顯示破折號，不要顯示成 0。"""
-        return "—" if obj.duration_ms is None else f"{obj.duration_ms:,} ms"
+        return _duration_label(obj)
 
     @admin.display(description="實扣", ordering="charged_credits")
     def charged_display(self, obj):

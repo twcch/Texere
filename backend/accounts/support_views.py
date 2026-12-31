@@ -30,35 +30,58 @@ class RecoveryRequestForm(EditingFormMixin, forms.Form):
         self.fields["contact_email"].widget.attrs["autocomplete"] = "email"
 
 
+def _session_owner(request):
+    """這個瀏覽器工作階段的申請人代號；第一次進來就發一個。"""
+    if "recovery_request_owner" not in request.session:
+        request.session["recovery_request_owner"] = secrets.token_urlsafe(24)
+    return request.session["recovery_request_owner"]
+
+
+def _receipt_to_show(request):
+    """上一筆申請的收件回條。帶 ``?new=1`` 表示要再送一筆：收掉回條，改給空白表單。"""
+    receipt = request.session.get("recovery_request_receipt")
+    if receipt and request.GET.get("new") == "1":
+        request.session.pop("recovery_request_receipt", None)
+        return None
+    return receipt
+
+
+def _page(request, form, *, receipt=None, status=200):
+    return render(
+        request,
+        "accounts/recovery_request.html",
+        {"form": form, "receipt": receipt},
+        status=status,
+    )
+
+
 @never_cache
 @sensitive_post_parameters("account_name", "contact_email", "details")
 @require_http_methods(["GET", "POST"])
 def recovery_request(request):
-    if "recovery_request_owner" not in request.session:
-        request.session["recovery_request_owner"] = secrets.token_urlsafe(24)
-    form = RecoveryRequestForm(request.POST if request.method == "POST" else None)
-    status = 200
-    if request.method == "POST":
-        status = 400
-        if form.is_valid():
-            try:
-                row = submit_request(owner=owner_digest(request.session["recovery_request_owner"]),
-                                     network=request_network(request), request=request, **form.cleaned_data)
-            except SupportRequestError as error:
-                status = error.status
-                form.add_error(None, site_text("support." + error.code))
-                if error.code == "conflict":
-                    form.renew_request_key()
-            except DatabaseError:
-                status = 503
-                form.add_error(None, site_text("support.busy"))
-            else:
-                request.session["recovery_request_receipt"] = str(row.reference)
-                return redirect("accounts:recovery_request")
-        elif form["request_key"].errors:
+    owner = _session_owner(request)
+    if request.method == "GET":
+        return _page(request, RecoveryRequestForm(), receipt=_receipt_to_show(request))
+
+    form = RecoveryRequestForm(request.POST)
+    if not form.is_valid():
+        if form["request_key"].errors:
             form.renew_request_key()
-    receipt = request.session.get("recovery_request_receipt") if request.method == "GET" else None
-    if receipt and request.GET.get("new") == "1":
-        request.session.pop("recovery_request_receipt", None)
-        receipt = None
-    return render(request, "accounts/recovery_request.html", {"form": form, "receipt": receipt}, status=status)
+        return _page(request, form, status=400)
+    try:
+        row = submit_request(
+            owner=owner_digest(owner),
+            network=request_network(request),
+            request=request,
+            **form.cleaned_data,
+        )
+    except SupportRequestError as error:
+        form.add_error(None, site_text("support." + error.code))
+        if error.code == "conflict":
+            form.renew_request_key()
+        return _page(request, form, status=error.status)
+    except DatabaseError:
+        form.add_error(None, site_text("support.busy"))
+        return _page(request, form, status=503)
+    request.session["recovery_request_receipt"] = str(row.reference)
+    return redirect("accounts:recovery_request")

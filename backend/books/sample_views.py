@@ -16,12 +16,12 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
-from audit.services import set_audit_context
 from core.api import api_error, json_body
 from core.form_fields import EditingFormMixin, PlainTextField
 from core.templatetags.sitetext import kcomma
 from core.texts import site_text
 
+from .endpoints.common import audit_target
 from .models import Book
 from .sample_models import StyleSample
 from .samples import (
@@ -101,16 +101,24 @@ def _budget_text(book) -> str:
     )
 
 
+def _row(sample, index, form=None) -> dict:
+    """一篇範文的卡片。form 是驗證沒過、要原樣帶回畫面的那一份；沒有就以目前存的內容起一份。"""
+    return {
+        "sample": sample,
+        "form": form or StyleSampleForm(initial=_initial(sample), auto_id=_edit_auto_id(sample)),
+        "chars_text": _chars_text(sample),
+        "updated": _updated_text(sample),
+        "label": _label(sample, index),
+        "errors_id": f"sample-{sample.pk}-errors",
+    }
+
+
 def _render(request, book, *, add_form=None, edit_forms=None, confirm=None, status=200):
     """整頁重繪：新增表單、每篇範文一個編輯表單，以及可選的刪除確認區。"""
     edit_forms = edit_forms or {}
     rows, confirm_row = [], None
     for index, sample in enumerate(book.style_samples.all(), start=1):
-        form = edit_forms.get(sample.pk) or StyleSampleForm(initial=_initial(sample), auto_id=_edit_auto_id(sample))
-        row = {
-            "sample": sample, "form": form, "chars_text": _chars_text(sample), "updated": _updated_text(sample),
-            "label": _label(sample, index), "errors_id": f"sample-{sample.pk}-errors",
-        }
+        row = _row(sample, index, edit_forms.get(sample.pk))
         rows.append(row)
         if confirm is not None and sample.pk == confirm.pk:
             confirm_row = row
@@ -131,9 +139,13 @@ def _redirect(book, sample=None):
 
 def _audit(request, book, action, sample):
     """稽核只記編號、長度與啟用狀態，不把範文文字寫進活動明細。"""
-    set_audit_context(
-        request, action=action, target_type="book", target_id=book.pk, target_repr=f"作品 #{book.pk}",
-        details={"sample_id": sample.pk, "chars": len(sample.content), "is_active": sample.is_active},
+    audit_target(
+        request, "book", book.pk, action=action,
+        details={
+            "sample_id": sample.pk,
+            "chars": len(sample.content),
+            "is_active": sample.is_active,
+        },
     )
 
 
@@ -202,6 +214,35 @@ def delete_sample(request, book_id, sample_id):
     return _redirect(book)
 
 
+def _merged_fields(sample, body: dict) -> dict:
+    """自動儲存只送有改的欄位；沒送或型別不對的沿用原值，整份再交給表單驗證。"""
+    data = _initial(sample)
+    for name in ("title", "focus", "content"):
+        if isinstance(body.get(name), str):
+            data[name] = body[name]
+    if isinstance(body.get("is_active"), bool):
+        data["is_active"] = body["is_active"]
+    return data
+
+
+def _invalid(form):
+    """表單驗證沒過：第一則錯誤當作訊息，完整的錯誤依欄位附在 fields。"""
+    errors = {name: [str(error) for error in found] for name, found in form.errors.items()}
+    return api_error("invalid", next(iter(errors.values()))[0], 400, fields=errors)
+
+
+def _card_json(book, sample) -> dict:
+    position = list(book.style_samples.values_list("pk", flat=True)).index(sample.pk) + 1
+    return {
+        "id": sample.pk,
+        "label": _label(sample, position),
+        "chars": _chars_text(sample),
+        "is_active": sample.is_active,
+        "updated_at": _updated_text(sample),
+        "budget": _budget_text(book),
+    }
+
+
 @login_required
 @require_http_methods(["PATCH"])
 def sample_detail(request, book_id, sample_id):
@@ -211,17 +252,9 @@ def sample_detail(request, book_id, sample_id):
     """
     book = own_book(request, book_id)
     sample = get_object_or_404(book.style_samples, pk=sample_id)
-    body = json_body(request)
-    data = _initial(sample)
-    for name in ("title", "focus", "content"):
-        if isinstance(body.get(name), str):
-            data[name] = body[name]
-    if isinstance(body.get("is_active"), bool):
-        data["is_active"] = body["is_active"]
-    form = StyleSampleForm(data)
+    form = StyleSampleForm(_merged_fields(sample, json_body(request)))
     if not form.is_valid():
-        errors = {name: [str(message) for message in messages] for name, messages in form.errors.items()}
-        return api_error("invalid", next(iter(errors.values()))[0], 400, fields=errors)
+        return _invalid(form)
     try:
         sample = update_sample(book, sample, **form.payload())
     except SampleError as exc:
@@ -229,8 +262,4 @@ def sample_detail(request, book_id, sample_id):
     except (StyleSample.DoesNotExist, Book.DoesNotExist):
         raise Http404
     _audit(request, book, "book.style_sample_updated", sample)
-    position = list(book.style_samples.values_list("pk", flat=True)).index(sample.pk) + 1
-    return JsonResponse({
-        "id": sample.pk, "label": _label(sample, position), "chars": _chars_text(sample),
-        "is_active": sample.is_active, "updated_at": _updated_text(sample), "budget": _budget_text(book),
-    })
+    return JsonResponse(_card_json(book, sample))

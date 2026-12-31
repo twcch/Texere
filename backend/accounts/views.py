@@ -71,16 +71,60 @@ def _registration_next_url(request):
     return same_site_url(request, (request.POST.get("next") or request.GET.get("next") or "").strip())
 
 
+def _register_page(request, form, next_url, *, status=200):
+    """註冊頁；form 是 None 代表目前不開放註冊，模板只顯示說明。"""
+    return render(
+        request,
+        "accounts/register.html",
+        {"form": form, "next_url": next_url, "auth_intent": _auth_intent(request)},
+        status=status,
+    )
+
+
+def _throttled_registration(request, next_url):
+    """嘗試太多次：連驗證都不跑——欄位錯誤（帳號／Email 已存在）會變成列舉工具。"""
+    messages.error(request, site_text("auth.too_many_attempts"))
+    set_audit_context(request, succeeded=False, details={"error_code": "throttled"})
+    # 只以未綁定表單回填非機密欄位：不驗證（避免揭露帳號是否存在），不回填密碼與邀請碼。
+    refill = {
+        name: str(request.POST.get(name, ""))[:254]
+        for name in ("username", "email", "pen_name", "birth_date")
+    }
+    form = RegisterForm(request=request, initial=refill)
+    return _register_page(request, form, next_url, status=429)
+
+
+def _create_member(form, registration_credits):
+    """佔用邀請碼、建帳號、發基礎 credits，回傳新會員與實際發放的 credits。
+
+    三件事包在同一個交易裡：邀請碼在驗證通過到真正存檔之間可能被別人用完，
+    這時擲 _InviteTaken 讓整筆回滾，不會出現「碼被扣了但帳號沒建成」或
+    「帳號建了卻沒發點數」的半套狀態。
+    """
+    invite = form.invite
+    with transaction.atomic():
+        # 邀請碼在交易內以條件式 UPDATE 佔用：驗證與遞增是同一個動作，
+        # 兩個人同時拿同一組碼也不會超過設定的次數。
+        if invite is not None and not invite.claim():
+            raise _InviteTaken
+        user = form.save()
+        if invite is not None:
+            InviteRedemption.objects.create(
+                invite_code=invite, user=user, code_snapshot=invite.code,
+            )
+        granted = user.grant_registration_credits(
+            registration_credits,
+            site_text("auth.welcome_grant", n=f"{registration_credits:,}"),
+        )
+    return user, registration_credits if granted else 0
+
+
 @require_http_methods(["GET", "POST"])
 def register(request):
     """註冊。
 
     三種註冊模式都在這裡收斂：關閉時連表單都不給（POST 也擋），限邀請時
     表單會多一個必填欄位，開放時就是一般註冊。
-
-    邀請碼的佔用、建帳號與發放基礎 credits 包在同一個交易裡：邀請碼在驗證通過
-    到真正存檔之間可能被別人用完，這時整筆回滾並退回表單，不會出現「碼被扣了
-    但帳號沒建成」或「帳號建了卻沒發點數」的半套狀態。
     """
     next_url = _registration_next_url(request)
     if request.user.is_authenticated:
@@ -88,72 +132,40 @@ def register(request):
     config = SiteConfiguration.get()
     if not config.registration_allowed:
         # 禁止註冊：連表單都不給，POST 也一樣擋在這裡
-        set_audit_context(
-            request,
-            details={"registration_mode": config.registration_mode},
-        )
-        return render(
-            request, "accounts/register.html", {"form": None, "next_url": next_url, "auth_intent": _auth_intent(request)}, status=403,
-        )
+        set_audit_context(request, details={"registration_mode": config.registration_mode})
+        return _register_page(request, None, next_url, status=403)
+    if request.method != "POST":
+        return _register_page(request, RegisterForm(), next_url)
+
     network = request_network(request)
-    if request.method == "POST":
-        if is_blocked("register", network=network):
-            # 被擋下時連驗證都不跑：欄位錯誤（帳號／Email 已存在）會變成列舉工具
-            messages.error(request, site_text("auth.too_many_attempts"))
-            set_audit_context(request, succeeded=False, details={"error_code": "throttled"})
-            # 只以未綁定表單回填非機密欄位：不驗證（避免揭露帳號是否存在），不回填密碼與邀請碼。
-            refill = {
-                name: str(request.POST.get(name, ""))[:254]
-                for name in ("username", "email", "pen_name", "birth_date")
-            }
-            return render(
-                request, "accounts/register.html",
-                {"form": RegisterForm(request=request, initial=refill), "next_url": next_url,
-                 "auth_intent": _auth_intent(request)}, status=429,
-            )
-        form = RegisterForm(request.POST, request=request)
-        if not form.is_valid():
-            record_failure("register", network=network)
-        if form.is_valid():
-            invite = form.invite
-            try:
-                with transaction.atomic():
-                    # 邀請碼在交易內以條件式 UPDATE 佔用：驗證與遞增是同一個動作，
-                    # 兩個人同時拿同一組碼也不會超過設定的次數。
-                    if invite is not None and not invite.claim():
-                        raise _InviteTaken
-                    user = form.save()
-                    if invite is not None:
-                        InviteRedemption.objects.create(
-                            invite_code=invite, user=user, code_snapshot=invite.code,
-                        )
-                    registration_credits = config.registration_credits
-                    granted = user.grant_registration_credits(
-                        registration_credits,
-                        site_text("auth.welcome_grant", n=f"{registration_credits:,}"),
-                    )
-            except _InviteTaken:
-                # 驗證通過後才被別人用完；退回表單讓對方換一組
-                form.add_error("invite_code", site_text("auth.invite_exhausted"))
-            else:
-                login(request, user)
-                # 驗證信是盡力而為：郵件未啟用或寄不出去都不影響註冊完成。
-                send_verification_email(user, base_url=public_base_url(request))
-                set_audit_context(
-                    request,
-                    target_type="user",
-                    target_id=user.pk,
-                    target_repr=f"會員 #{user.pk}",
-                    details={
-                        "registration_credits": registration_credits if granted else 0,
-                        "registration_mode": config.registration_mode,
-                        "invite_code": invite.code if invite else "",
-                    },
-                )
-                return HttpResponseRedirect(next_url or _auth_destination(request))
-    else:
-        form = RegisterForm()
-    return render(request, "accounts/register.html", {"form": form, "next_url": next_url, "auth_intent": _auth_intent(request)})
+    if is_blocked("register", network=network):
+        return _throttled_registration(request, next_url)
+    form = RegisterForm(request.POST, request=request)
+    if not form.is_valid():
+        record_failure("register", network=network)
+        return _register_page(request, form, next_url)
+    try:
+        user, credits_granted = _create_member(form, config.registration_credits)
+    except _InviteTaken:
+        # 驗證通過後才被別人用完；退回表單讓對方換一組
+        form.add_error("invite_code", site_text("auth.invite_exhausted"))
+        return _register_page(request, form, next_url)
+
+    login(request, user)
+    # 驗證信是盡力而為：郵件未啟用或寄不出去都不影響註冊完成。
+    send_verification_email(user, base_url=public_base_url(request))
+    set_audit_context(
+        request,
+        target_type="user",
+        target_id=user.pk,
+        target_repr=f"會員 #{user.pk}",
+        details={
+            "registration_credits": credits_granted,
+            "registration_mode": config.registration_mode,
+            "invite_code": form.invite.code if form.invite else "",
+        },
+    )
+    return HttpResponseRedirect(next_url or _auth_destination(request))
 
 
 @never_cache
@@ -182,6 +194,61 @@ def complete_birth_date(request):
     return render(request, "accounts/complete_birth_date.html", {"form": form, "next_url": next_url})
 
 
+def _save_profile(request, form):
+    """寫入基本資料表單改得到的欄位，並記下這次改了哪些。"""
+    changed_fields = list(form.changed_data)
+    update_fields = ["email", "pen_name"]
+    if "email" in changed_fields:
+        # 換了信箱就回到未驗證；舊信箱的驗證連結因綁定舊地址而失效。
+        form.instance.email_verified_at = None
+        update_fields.append("email_verified_at")
+    # 個人資料更新只寫此表單的可編輯欄位，生日及即時帳務不被舊頁覆蓋。
+    form.instance.save(update_fields=update_fields)
+    set_audit_context(
+        request,
+        target_type="user",
+        target_id=request.user.pk,
+        target_repr=f"會員 #{request.user.pk}",
+        details={"changed_fields": changed_fields},
+    )
+    messages.success(request, site_text("account.profile_saved"))
+
+
+def _change_password(request, form):
+    """存下新密碼、保住這一次登入，並寄出密碼已變更的安全通知。"""
+    form.save()
+    # 改密碼會使 session 失效，更新雜湊讓使用者保持登入
+    update_session_auth_hash(request, form.user)
+    send_security_notice(form.user, "password_changed")
+    set_audit_context(
+        request,
+        target_type="user",
+        target_id=request.user.pk,
+        target_repr=f"會員 #{request.user.pk}",
+    )
+    messages.success(request, site_text("account.password_saved"))
+
+
+def _account_overview(user, payment_page_number):
+    """會員中心的總覽：作品與購買的統計數字，加上分頁的付款訂單。"""
+    book_stats = user.books.with_chapter_stats().aggregate(
+        book_count=Count("pk"), total_words=Sum("_total_words", default=0),
+    )
+    purchases = user.support_pack_purchases.all()
+    payment_page = Paginator(user.payment_orders.all(), 10).get_page(payment_page_number)
+    return {
+        "book_count": book_stats["book_count"],
+        "total_words": book_stats["total_words"],
+        "purchase_count": purchases.count(),
+        "last_purchase": purchases.first(),
+        "payment_orders": payment_page.object_list,
+        "payment_page_obj": payment_page,
+        "payment_page_range": payment_page.paginator.get_elided_page_range(
+            payment_page.number, on_each_side=1, on_ends=1,
+        ),
+    }
+
+
 @login_required
 @require_http_methods(["GET", "POST"])
 def account(request):
@@ -193,46 +260,17 @@ def account(request):
         form_type = request.POST.get("form_type")
         if form_type == "profile":
             # 綁定重新查出的實例：驗證失敗時頁首與側欄仍顯示已儲存的筆名。
-            profile_form = ProfileForm(request.POST, instance=get_user_model().objects.get(pk=request.user.pk))
+            stored_user = get_user_model().objects.get(pk=request.user.pk)
+            profile_form = ProfileForm(request.POST, instance=stored_user)
             if profile_form.is_valid():
-                changed_fields = list(profile_form.changed_data)
-                update_fields = ["email", "pen_name"]
-                if "email" in changed_fields:
-                    # 換了信箱就回到未驗證；舊信箱的驗證連結因綁定舊地址而失效。
-                    profile_form.instance.email_verified_at = None
-                    update_fields.append("email_verified_at")
-                # 個人資料更新只寫此表單的可編輯欄位，生日及即時帳務不被舊頁覆蓋。
-                profile_form.instance.save(update_fields=update_fields)
-                set_audit_context(
-                    request,
-                    target_type="user",
-                    target_id=request.user.pk,
-                    target_repr=f"會員 #{request.user.pk}",
-                    details={"changed_fields": changed_fields},
-                )
-                messages.success(request, site_text("account.profile_saved"))
+                _save_profile(request, profile_form)
                 return redirect("accounts:account")
         elif form_type == "password":
             password_form = InkPasswordChangeForm(user=request.user, data=request.POST)
             if password_form.is_valid():
-                password_form.save()
-                # 改密碼會使 session 失效，更新雜湊讓使用者保持登入
-                update_session_auth_hash(request, password_form.user)
-                send_security_notice(password_form.user, "password_changed")
-                set_audit_context(
-                    request,
-                    target_type="user",
-                    target_id=request.user.pk,
-                    target_repr=f"會員 #{request.user.pk}",
-                )
-                messages.success(request, site_text("account.password_saved"))
+                _change_password(request, password_form)
                 return redirect("accounts:account")
 
-    book_stats = request.user.books.with_chapter_stats().aggregate(
-        book_count=Count("pk"), total_words=Sum("_total_words", default=0),
-    )
-    purchases = request.user.support_pack_purchases.all()
-    payment_page = Paginator(request.user.payment_orders.all(), 10).get_page(request.GET.get("payment_page"))
     return render(
         request,
         "accounts/account.html",
@@ -240,14 +278,6 @@ def account(request):
             "profile_form": profile_form,
             "password_form": password_form,
             "email_enabled": email_enabled(),
-            "book_count": book_stats["book_count"],
-            "total_words": book_stats["total_words"],
-            "purchase_count": purchases.count(),
-            "last_purchase": purchases.first(),
-            "payment_orders": payment_page.object_list,
-            "payment_page_obj": payment_page,
-            "payment_page_range": payment_page.paginator.get_elided_page_range(
-                payment_page.number, on_each_side=1, on_ends=1,
-            ),
+            **_account_overview(request.user, request.GET.get("payment_page")),
         },
     )

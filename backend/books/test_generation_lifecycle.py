@@ -44,7 +44,7 @@ class GenerationResponseLifecycleTests(TestCase):
         return generations(request, self.book.pk, self.chapter.pk)
 
     def test_closing_an_unconsumed_response_restores_the_original_chapter_once(self):
-        with patch("books.api.services.stream_chat") as provider:
+        with patch("books.services.stream_chat") as provider:
             response = self.response()
             self.chapter.refresh_from_db()
             self.assertEqual(self.chapter.status, Chapter.Status.GENERATING)
@@ -78,7 +78,7 @@ class GenerationResponseLifecycleTests(TestCase):
                 closed.append(True)
 
         upstream = stream()  # 保留參照，防止 GC 意外代替應用層完成 close。
-        with patch("books.api.services.stream_chat", return_value=upstream):
+        with patch("books.services.stream_chat", return_value=upstream):
             response = self.response()
             first = next(iter(response.streaming_content)).decode()
             self.assertEqual(json.loads(first.removeprefix("data: ")), {"delta": "已送到畫面的片段"})
@@ -96,7 +96,7 @@ class GenerationResponseLifecycleTests(TestCase):
         self.assertEqual(self.chapter.model_used_id, self.previous_model.pk)
 
     def test_completed_stream_accepts_iterators_without_close_and_does_not_refund_on_close(self):
-        with patch("books.api.services.stream_chat", return_value=iter(["完成的新正文"])):
+        with patch("books.services.stream_chat", return_value=iter(["完成的新正文"])):
             response = self.response()
             events = [json.loads(part.decode().removeprefix("data: ")) for part in response.streaming_content]
             response.close()
@@ -112,10 +112,10 @@ class GenerationResponseLifecycleTests(TestCase):
         upstream = MagicMock()
         upstream.__iter__.return_value = iter(["已交付片段", "尚未交付"])
         upstream.close.side_effect = RuntimeError("close failed")
-        with patch("books.api.services.stream_chat", return_value=upstream):
+        with patch("books.services.stream_chat", return_value=upstream):
             response = self.response()
             next(iter(response.streaming_content))
-            with self.assertLogs("books.endpoints.generation", level="ERROR"):
+            with self.assertLogs("books.application.generation", level="ERROR"):
                 response.close()
         upstream.close.assert_called_once()
         self.user.refresh_from_db()
@@ -138,7 +138,7 @@ class GenerationResponseLifecycleTests(TestCase):
             LlmModel.objects.filter(pk=self.previous_model.pk).delete()
             raise services.LlmError("模型中斷")
 
-        with patch("books.api.services.stream_chat", side_effect=stream):
+        with patch("books.services.stream_chat", side_effect=stream):
             last = self.events(self.response())[-1]
 
         self.assertIn("error", last)
@@ -152,7 +152,7 @@ class GenerationResponseLifecycleTests(TestCase):
         self.assertEqual(list(self.user.transactions.values_list("delta", flat=True)), [-1])
 
     # 只驗單次模型呼叫；mock 回應很短，關掉未達字數續寫（另見 books.test_generation_continuation）。
-    @patch("books.endpoints.generation.CONTINUATION_MAX_ROUNDS", 0)
+    @patch("books.application.generation.writing.CONTINUATION_MAX_ROUNDS", 0)
     def test_deleting_the_claimed_model_mid_stream_keeps_the_new_text_and_its_billing(self):
         """生成途中模型被刪：新正文照存、照收費，只是章節不再記錄出自哪個模型。"""
         text = "新的完整正文。"
@@ -161,7 +161,7 @@ class GenerationResponseLifecycleTests(TestCase):
             yield text
             LlmModel.objects.filter(pk=self.model.pk).delete()
 
-        with patch("books.api.services.stream_chat", side_effect=stream):
+        with patch("books.services.stream_chat", side_effect=stream):
             events = self.events(self.response())
 
         self.assertTrue(events[-1]["done"])
@@ -187,7 +187,7 @@ class GenerationResponseLifecycleTests(TestCase):
             LlmModel.objects.filter(pk=self.model.pk).delete()
             raise services.LlmError("模型中斷")
 
-        with patch("books.api.services.stream_chat", side_effect=stream):
+        with patch("books.services.stream_chat", side_effect=stream):
             last = self.events(self.response())[-1]
 
         self.assertIn("error", last)
@@ -205,10 +205,10 @@ class GenerationResponseLifecycleTests(TestCase):
             yield "無法保存的片段"
             raise services.LlmError("模型中斷")
 
-        with patch("books.api.services.stream_chat", side_effect=stream):
+        with patch("books.services.stream_chat", side_effect=stream):
             response = self.response()
             with patch("books.revisions.save_revision", side_effect=RevisionStorageError):
-                with self.assertLogs("books.endpoints.generation", level="ERROR"):
+                with self.assertLogs("books.application.generation", level="ERROR"):
                     last = self.events(response)[-1]
             response.close()
             response.close()
@@ -226,11 +226,11 @@ class GenerationResponseLifecycleTests(TestCase):
 
     def test_disconnected_partial_revision_failure_refunds_once(self):
         Chapter.objects.filter(pk=self.chapter.pk).update(status=Chapter.Status.DRAFT)
-        with patch("books.api.services.stream_chat", return_value=iter(["無法保存的片段", "後續內容"])):
+        with patch("books.services.stream_chat", return_value=iter(["無法保存的片段", "後續內容"])):
             response = self.response()
             next(iter(response.streaming_content))
             with patch("books.revisions.save_revision", side_effect=RevisionStorageError):
-                with self.assertLogs("books.endpoints.generation", level="ERROR"):
+                with self.assertLogs("books.application.generation", level="ERROR"):
                     response.close()
                     response.close()
         self.chapter.refresh_from_db()
@@ -243,7 +243,7 @@ class GenerationResponseLifecycleTests(TestCase):
         self.assertEqual((record.status, record.charged_credits), (AiCallLog.Status.DISCONNECTED, 0))
 
     def test_closing_an_unconsumed_response_after_the_original_model_was_deleted_refunds_once(self):
-        with patch("books.api.services.stream_chat") as provider:
+        with patch("books.services.stream_chat") as provider:
             response = self.response()
             LlmModel.objects.filter(pk=self.previous_model.pk).delete()
             response.close()

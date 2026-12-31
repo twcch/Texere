@@ -29,6 +29,13 @@ def _featured_authors(featured, completed):
     return authors
 
 
+def _collections(featured, completed, long_reads, genres):
+    return {
+        "featured": featured, "completed_books": completed, "long_books": long_reads,
+        "home_genres": genres, "featured_authors": _featured_authors(featured, completed),
+    }
+
+
 def _build(user):
     books = _visible_books(user)
     featured = list(books.order_by("-discovery_updated_at", "-pk")[:8])
@@ -41,35 +48,38 @@ def _build(user):
     genres = list(Genre.objects.for_age(user).filter(is_active=True).annotate(
         public_count=Coalesce(Subquery(genre_count), 0),
     ))
+    return _collections(featured, completed, long_reads, genres)
+
+
+def _snapshot_of(collections):
     return {
-        "featured": featured, "completed_books": completed, "long_books": long_reads,
-        "home_genres": genres, "featured_authors": _featured_authors(featured, completed),
+        "featured": [book.pk for book in collections["featured"]],
+        "completed": [book.pk for book in collections["completed_books"]],
+        "long": [book.pk for book in collections["long_books"]],
+        "genres": {genre.pk: genre.public_count for genre in collections["home_genres"]},
     }
+
+
+def _restore(user, snapshot):
+    """照快照的順序，以當下權限重新查出作品；已經失去資格的就不在結果裡。"""
+    wanted = list(dict.fromkeys([*snapshot["featured"], *snapshot["completed"], *snapshot["long"]]))
+    found = _visible_books(user).in_bulk(wanted)
+    featured, completed, long_reads = (
+        [found[pk] for pk in snapshot[row] if pk in found]
+        for row in ("featured", "completed", "long")
+    )
+    genres = list(Genre.objects.for_age(user).filter(is_active=True))
+    for genre in genres:
+        genre.public_count = snapshot["genres"].get(genre.pk, 0)
+    return _collections(featured, completed, long_reads, genres)
 
 
 def home_collections(user):
     key = f"home:{int(meets_age_requirement(user))}"
     version = catalog_version()
     snapshot = get_snapshot(key, version=version)
-    if snapshot is None:
-        result = _build(user)
-        set_snapshot(key, {
-            "featured": [book.pk for book in result["featured"]],
-            "completed": [book.pk for book in result["completed_books"]],
-            "long": [book.pk for book in result["long_books"]],
-            "genres": {genre.pk: genre.public_count for genre in result["home_genres"]},
-        }, version=version)
-        return result
-    books = _visible_books(user)
-    wanted = list(dict.fromkeys([*snapshot["featured"], *snapshot["completed"], *snapshot["long"]]))
-    found = books.in_bulk(wanted)
-    featured = [found[pk] for pk in snapshot["featured"] if pk in found]
-    completed = [found[pk] for pk in snapshot["completed"] if pk in found]
-    long_reads = [found[pk] for pk in snapshot["long"] if pk in found]
-    genres = list(Genre.objects.for_age(user).filter(is_active=True))
-    for genre in genres:
-        genre.public_count = snapshot["genres"].get(genre.pk, 0)
-    return {
-        "featured": featured, "completed_books": completed, "long_books": long_reads,
-        "home_genres": genres, "featured_authors": _featured_authors(featured, completed),
-    }
+    if snapshot is not None:
+        return _restore(user, snapshot)
+    collections = _build(user)
+    set_snapshot(key, _snapshot_of(collections), version=version)
+    return collections

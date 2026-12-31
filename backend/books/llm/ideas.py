@@ -9,6 +9,10 @@ from .contracts import LlmError
 from .parsers import strip_code_fence
 
 SCOPES = {"global": "全局設定", "chapter": "本章提示", "character": "角色設定", "prop": "物件設定"}
+IDEAS_PER_BATCH = 5
+MAX_IDEAS_RESPONSE_CHARS = 16_000
+# 每筆構想的欄位與長度上限。
+IDEA_FIELD_LIMITS = (("title", 60), ("text", 1200), ("reason", 400))
 
 
 def build_idea_messages(book, resource, scope, instruction):
@@ -22,33 +26,36 @@ def build_idea_messages(book, resource, scope, instruction):
     ]
 
 
+def _invalid_ideas() -> LlmError:
+    return LlmError("模型沒有回傳五個完整的構想建議。", text_key="ideas.invalid")
+
+
+def _idea(row) -> dict:
+    """一筆完整的構想；缺欄位、空白或超過長度都不收，也不截斷。"""
+    if not isinstance(row, dict):
+        raise _invalid_ideas()
+    idea = {}
+    for key, limit in IDEA_FIELD_LIMITS:
+        value = row.get(key)
+        if not isinstance(value, str) or not value.strip() or len(value.strip()) > limit:
+            raise _invalid_ideas()
+        idea[key] = value.strip()
+    return idea
+
+
 def parse_ideas(raw, record=None):
     """只接受完整五筆，不救回截斷句子；失敗由服務退款。"""
-    def invalid():
-        raise LlmError("模型沒有回傳五個完整的構想建議。", text_key="ideas.invalid")
-
     text = strip_code_fence(raw) if isinstance(raw, str) else ""
-    if len(text) > 16_000:
-        invalid()
+    if len(text) > MAX_IDEAS_RESPONSE_CHARS:
+        raise _invalid_ideas()
     try:
         payload = json.loads(text)
     except (ValueError, TypeError):
-        invalid()
+        payload = None
     rows = payload.get("ideas") if isinstance(payload, dict) else None
-    if not isinstance(rows, list) or len(rows) != 5:
-        invalid()
-    ideas, seen = [], set()
-    for row in rows:
-        if not isinstance(row, dict):
-            invalid()
-        idea = {}
-        for key, limit in (("title", 60), ("text", 1200), ("reason", 400)):
-            value = row.get(key)
-            if not isinstance(value, str) or not value.strip() or len(value.strip()) > limit:
-                invalid()
-            idea[key] = value.strip()
-        if idea["text"] in seen:
-            invalid()
-        seen.add(idea["text"])
-        ideas.append(idea)
+    if not isinstance(rows, list) or len(rows) != IDEAS_PER_BATCH:
+        raise _invalid_ideas()
+    ideas = [_idea(row) for row in rows]
+    if len({idea["text"] for idea in ideas}) != len(ideas):
+        raise _invalid_ideas()   # 內容重複的構想不算五個
     return ideas

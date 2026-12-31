@@ -26,12 +26,32 @@ FIELD_PATTERN = re.compile(
 SUPPLEMENT_PATTERN = re.compile(r'"supplement"\s*:\s*"((?:[^"\\]|\\.)*)"')
 
 
+def strip_code_fence(text: str) -> str:
+    """模型有時會把 markdown 包在 ``` 圍欄裡，拆掉才不會連圍欄一起寫進提示。"""
+    lines = text.strip().splitlines()
+    if len(lines) >= 2 and lines[0].startswith("```") and lines[-1].strip() == "```":
+        return "\n".join(lines[1:-1]).strip()
+    return text.strip()
+
+
 def _unescape(value: str) -> str:
     """把 regex 撈到的 JSON 字串內容還原（\n、\" 這些）。"""
     try:
         return json.loads(f'"{value}"')
     except ValueError:
         return value
+
+
+def _drop_trailing_comma(out: list[str]) -> None:
+    """去掉收尾括號前多出來的逗號。
+
+    呼叫時已確定不在字串內；全文 regex 會誤改作者寫在 value 裡的「,]」與「,}」。
+    """
+    previous = len(out) - 1
+    while previous >= 0 and out[previous].isspace():
+        previous -= 1
+    if previous >= 0 and out[previous] == ",":
+        del out[previous:]
 
 
 def repair_json(text: str) -> str:
@@ -65,13 +85,7 @@ def repair_json(text: str) -> str:
             if not stack or stack[-1] != ("[" if char == "]" else "{"):
                 continue        # 對不上的收尾括號：丟掉
             stack.pop()
-            # 此處確定不在字串內，才能移除結構上的尾逗號。
-            # 全文 regex 會誤改作者寫在 value 裡的「,]」與「,}」。
-            previous = len(out) - 1
-            while previous >= 0 and out[previous].isspace():
-                previous -= 1
-            if previous >= 0 and out[previous] == ",":
-                del out[previous:]
+            _drop_trailing_comma(out)
         out.append(char)
     repaired = "".join(out)
     if in_string:
@@ -111,6 +125,15 @@ def _load_json_object(text: str) -> tuple[dict, str] | None:
     return None
 
 
+def _record_repair(message: str, repair: str, record) -> None:
+    """JSON 靠修補才讀得出來時記下用到哪一層，方便回頭看某顆模型是不是常吐壞格式。"""
+    if not repair:
+        return
+    logger.warning(message, repair)
+    if record is not None:
+        record.response_received(meta={"json_repair": repair})
+
+
 def _note_character_id(value) -> int | None:
     """只接受正整數及十進位字串，不能把小數截成另一位角色的編號。"""
     if isinstance(value, bool) or not isinstance(value, (int, str)):
@@ -125,6 +148,19 @@ def _note_character_id(value) -> int | None:
     return character_id if character_id > 0 else None
 
 
+def _note_entries(raw_updates) -> list:
+    """updates 的每一筆；形狀不是陣列也不是物件就是不可用的回應。"""
+    if isinstance(raw_updates, list):
+        return raw_updates
+    if isinstance(raw_updates, dict):
+        # 小幅容錯：模型把陣列誤寫成 character_id -> note 的物件時仍可救回。
+        return [
+            {"character_id": character_id, "note": note}
+            for character_id, note in raw_updates.items()
+        ]
+    raise LlmError(CHARACTER_AI_NOTE_ERROR)
+
+
 def parse_character_ai_note_updates(raw: str, allowed_ids, record=None) -> dict[int, str]:
     """解析模型提出的角色註記增量，僅保留呼叫端允許的角色。
 
@@ -136,30 +172,14 @@ def parse_character_ai_note_updates(raw: str, allowed_ids, record=None) -> dict[
     if loaded is None:
         raise LlmError(CHARACTER_AI_NOTE_ERROR)
     payload, repair = loaded
-    if repair:
-        logger.warning("character AI notes JSON needed repair (%s)", repair)
-        if record is not None:
-            record.response_received(meta={"json_repair": repair})
+    _record_repair("character AI notes JSON needed repair (%s)", repair, record)
 
     allowed = {
         character_id for value in allowed_ids
         if (character_id := _note_character_id(value)) is not None
     }
-
-    raw_updates = payload.get("updates")
-    if isinstance(raw_updates, list):
-        entries = raw_updates
-    elif isinstance(raw_updates, dict):
-        # 小幅容錯：模型把陣列誤寫成 character_id -> note 的物件時仍可救回。
-        entries = [
-            {"character_id": character_id, "note": note}
-            for character_id, note in raw_updates.items()
-        ]
-    else:
-        raise LlmError(CHARACTER_AI_NOTE_ERROR)
-
     updates = {}
-    for item in entries:
+    for item in _note_entries(payload.get("updates")):
         if not isinstance(item, dict):
             continue
         character_id = _note_character_id(item.get("character_id"))
@@ -208,35 +228,25 @@ def load_prompt_fill(raw: str) -> tuple[dict, str]:
     raise LlmError(EMPTY_FILL_ERROR, text_key="errors.llm_empty_fields")
 
 
-def parse_prompt_fill(raw: str, record=None) -> tuple[list[dict], str, dict]:
-    """讀出模型整理好的欄位、補充內容，以及（有請它命名時的）章名／角色名等。
+def _text_value(value) -> str:
+    # optional 欄位的 JSON null 代表沒有輸出，不能變成會覆寫作者原稿的「None」。
+    return "" if value is None else str(value)
 
-    欄位由模型自己決定——留、改名、合併、刪掉、多加幾個都可以，
-    所以這裡不再對齊回作者原本那組，只負責把形狀收乾淨：
-    去掉空白欄位、去重、限制數量與長度。真的什麼都沒有才當成失敗。
 
-    JSON 壞掉時會逐層放寬（見 load_prompt_fill），用到哪一層會記進 AI 記錄鏈，
-    方便回頭看某顆模型是不是常吐壞格式。
-    """
-    payload, repair = load_prompt_fill(raw)
-    if repair:
-        logger.warning("prompt fill JSON needed repair (%s)", repair)
-        if record is not None:
-            record.response_received(meta={"json_repair": repair})
-
-    def text_value(value):
-        # optional 欄位的 JSON null 代表沒有輸出，不能變成會覆寫作者原稿的「None」。
-        return "" if value is None else str(value)
-
-    raw_fields = payload.get("fields")
-    given = []
+def _given_fields(raw_fields) -> list[tuple[str, str]]:
+    """模型回的欄位（label, value）；陣列是合約，偶爾回成物件也一併接受。"""
     if isinstance(raw_fields, list):
-        for item in raw_fields:
-            if isinstance(item, dict):
-                given.append((text_value(item.get("label", "")).strip(), text_value(item.get("value", ""))))
-    elif isinstance(raw_fields, dict):   # 模型偶爾回成物件，一併接受
-        given.extend((text_value(k).strip(), text_value(v)) for k, v in raw_fields.items())
+        return [
+            (_text_value(item.get("label", "")).strip(), _text_value(item.get("value", "")))
+            for item in raw_fields if isinstance(item, dict)
+        ]
+    if isinstance(raw_fields, dict):
+        return [(_text_value(label).strip(), _text_value(value)) for label, value in raw_fields.items()]
+    return []
 
+
+def _fill_rows(given: list[tuple[str, str]]) -> list[dict]:
+    """去掉空白欄位、去重，並限制數量與長度。"""
     rows, seen = [], set()
     for label, value in given[:MAX_FILL_FIELDS]:
         value = value.strip()
@@ -249,22 +259,29 @@ def parse_prompt_fill(raw: str, record=None) -> tuple[list[dict], str, dict]:
             "label": label[:MAX_FILL_LABEL_CHARS],
             "value": value[:MAX_FILL_VALUE_CHARS],
         })
+    return rows
 
-    supplement = text_value(payload.get("supplement", "")).strip()
-    extras = {
-        key: text_value(payload.get(key, "")).strip()[:MAX_FILL_NAMING_CHARS]
-        for key in NAMING_KEYS
-        if text_value(payload.get(key, "")).strip()
-    }
+
+def parse_prompt_fill(raw: str, record=None) -> tuple[list[dict], str, dict]:
+    """讀出模型整理好的欄位、補充內容，以及（有請它命名時的）章名／角色名等。
+
+    欄位由模型自己決定——留、改名、合併、刪掉、多加幾個都可以，
+    所以這裡不再對齊回作者原本那組，只負責把形狀收乾淨：
+    去掉空白欄位、去重、限制數量與長度。真的什麼都沒有才當成失敗。
+
+    JSON 壞掉時會逐層放寬（見 load_prompt_fill），用到哪一層會記進 AI 記錄鏈。
+    """
+    payload, repair = load_prompt_fill(raw)
+    _record_repair("prompt fill JSON needed repair (%s)", repair, record)
+
+    rows = _fill_rows(_given_fields(payload.get("fields")))
+    supplement = _text_value(payload.get("supplement", "")).strip()
+    extras = {}
+    for key in NAMING_KEYS:
+        value = _text_value(payload.get(key, "")).strip()
+        if value:
+            extras[key] = value[:MAX_FILL_NAMING_CHARS]
     if not rows and not supplement and not extras:
         # 整份空的：與其把作者原本寫的東西清空，不如當作這次失敗並退款
         raise LlmError(EMPTY_FILL_ERROR, text_key="errors.llm_empty_fields")
     return rows, supplement, extras
-
-
-def strip_code_fence(text: str) -> str:
-    """模型有時會把 markdown 包在 ``` 圍欄裡，拆掉才不會連圍欄一起寫進提示。"""
-    lines = text.strip().splitlines()
-    if len(lines) >= 2 and lines[0].startswith("```") and lines[-1].strip() == "```":
-        return "\n".join(lines[1:-1]).strip()
-    return text.strip()

@@ -14,6 +14,7 @@ from core.form_fields import PlainTextField
 from core.texts import site_text
 
 from .age_access import enforce_book_access
+from .following import BOOK_CARD_FIELDS
 from .list_models import ReadingList, ReadingListItem
 from .models import Book
 
@@ -79,15 +80,12 @@ def reading_list(request, list_id):
     own = request.user.is_authenticated and reading_list.user_id == request.user.pk
     if not own and not reading_list.is_public:
         raise Http404
-    books = _books(request.user, own=own).filter(
-        reading_list_items__reading_list=reading_list,
-    ).select_related("owner", "genre").only(
-        "pk", "title", "blurb", "owner_id", "genre_id", "is_public", "is_finished",
-        "created_at", "updated_at",
-        "cover_key", "default_cover_key", "cover_image",
-        "owner__id", "owner__username", "owner__pen_name",
-        "genre__id", "genre__name", "genre__is_age_restricted",
-    ).with_published_stats().with_discovery_date().order_by("-reading_list_items__created_at", "-pk")
+    books = (
+        _books(request.user, own=own).filter(reading_list_items__reading_list=reading_list)
+        .select_related("owner", "genre").only(*BOOK_CARD_FIELDS)
+        .with_published_stats().with_discovery_date()
+        .order_by("-reading_list_items__created_at", "-pk")
+    )
     page = Paginator(books, 12).get_page(request.GET.get("page"))
     unavailable_count = max(reading_list.items.count() - page.paginator.count, 0) if own else 0
     # 加入選單僅查本人可見收藏；不把私人作品或不合資格作品放入其他訪客的表單。

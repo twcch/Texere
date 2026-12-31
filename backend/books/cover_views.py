@@ -13,6 +13,7 @@ from core.media import MediaError, process_cover, replace_image
 from core.texts import site_text
 
 from .covers import COVER_ARTS, random_cover_key
+from .endpoints.common import audit_target
 from .models import Book
 from .utils import own_book
 
@@ -32,23 +33,54 @@ class BookCoverForm(forms.Form):
             field.error_messages["required"] = site_text("cover.invalid")
 
 
-def _handle_upload(request, book):
-    """上傳或移除自訂封面；回傳 (訊息, 是否成功)。只改 cover_image，不動 updated_at。"""
-    action = request.POST.get("action")
-    if action == "remove":
-        replace_image(book, "cover_image", None, queryset=Book.objects.filter(pk=book.pk, owner=request.user))
-        set_audit_context(request, action="book.cover_upload_removed", target_type="book", target_id=book.pk,
-                          target_repr=f"作品 #{book.pk}")
-        return site_text("cover.upload_removed"), True
+def _render(request, book, form, *, status=200, **extra):
+    context = {"book": book, "form": form, "cover_options": COVER_ARTS, **extra}
+    return render(request, "books/cover.html", context, status=status)
+
+
+def _back_to_cover(request, book, message):
+    messages.success(request, message)
+    return redirect("books:book_cover", book_id=book.pk)
+
+
+def _change_upload(request, book):
+    """上傳或移除自訂封面。只改 cover_image，不動 updated_at。"""
+    own_row = Book.objects.filter(pk=book.pk, owner=request.user)
+    if request.POST.get("action") == "remove":
+        replace_image(book, "cover_image", None, queryset=own_row)
+        audit_target(request, "book", book.pk, action="book.cover_upload_removed")
+        return _back_to_cover(request, book, site_text("cover.upload_removed"))
     try:
         content = process_cover(request.FILES.get("cover_image"))
     except MediaError as exc:
         set_audit_context(request, succeeded=False, details={"error_code": exc.code})
-        return site_text(f"media.error_{exc.code}"), False
-    replace_image(book, "cover_image", content, queryset=Book.objects.filter(pk=book.pk, owner=request.user))
-    set_audit_context(request, action="book.cover_uploaded", target_type="book", target_id=book.pk,
-                      target_repr=f"作品 #{book.pk}", details={"bytes": content.size})
-    return site_text("cover.upload_saved"), True
+        form = BookCoverForm(initial={"cover_key": book.cover_key})
+        message = site_text(f"media.error_{exc.code}")
+        return _render(request, book, form, status=400, upload_error=message)
+    replace_image(book, "cover_image", content, queryset=own_row)
+    audit_target(
+        request, "book", book.pk, action="book.cover_uploaded", details={"bytes": content.size},
+    )
+    return _back_to_cover(request, book, site_text("cover.upload_saved"))
+
+
+def _apply_choice(request, book_id, form):
+    """依表單改用指定的圖庫封面，或重新抽一張預設封面；回傳存好的作品。"""
+    with transaction.atomic():
+        # 鎖住作品列的同時重查權限與最新封面。
+        book = own_book(request, book_id, lock=True)
+        if form.cleaned_data["action"] == "shuffle":
+            book.default_cover_key = random_cover_key(exclude=book.cover_art.key)
+            book.cover_key = ""
+        else:
+            book.cover_key = form.cleaned_data["cover_key"]
+        # 不改 updated_at，換圖不會成為章節更新或改變作品排序。
+        book.save(update_fields=["cover_key", "default_cover_key"])
+        audit_target(
+            request, "book", book.pk, action="book.cover_updated",
+            details={"cover_key": book.cover_art.key, "automatic": not bool(book.cover_key)},
+        )
+    return book
 
 
 @login_required
@@ -56,41 +88,19 @@ def _handle_upload(request, book):
 @require_http_methods(["GET", "POST"])
 def edit_cover(request, book_id):
     book = own_book(request, book_id)
-    if request.method == "POST" and request.POST.get("action") in {"upload", "remove"}:
-        message, ok = _handle_upload(request, book)
-        if ok:
-            messages.success(request, message)
-            return redirect("books:book_cover", book_id=book.pk)
-        form = BookCoverForm(initial={"cover_key": book.cover_key})
-        return render(request, "books/cover.html", {
-            "book": book, "form": form, "cover_options": COVER_ARTS, "upload_error": message,
-        }, status=400)
-    form = BookCoverForm(request.POST if request.method == "POST" else None, initial={"cover_key": book.cover_key})
-    status = 200
-    if request.method == "POST" and form.is_valid():
-        try:
-            with transaction.atomic():
-                # 鎖住作品列的同時重查權限與最新封面。
-                book = own_book(request, book_id, lock=True)
-                if form.cleaned_data["action"] == "shuffle":
-                    book.default_cover_key = random_cover_key(exclude=book.cover_art.key)
-                    book.cover_key = ""
-                else:
-                    book.cover_key = form.cleaned_data["cover_key"]
-                # 不改 updated_at，換圖不會成為章節更新或改變作品排序。
-                book.save(update_fields=["cover_key", "default_cover_key"])
-                set_audit_context(
-                    request, action="book.cover_updated", target_type="book", target_id=book.pk,
-                    target_repr=f"作品 #{book.pk}",
-                    details={"cover_key": book.cover_art.key, "automatic": not bool(book.cover_key)},
-                )
-        except OperationalError as exc:
-            if not is_lock_conflict(exc):
-                raise
-            book = own_book(request, book_id)
-            form.add_error(None, site_text("cover.busy"))
-            status = 409
-        else:
-            messages.success(request, site_text("cover.saved"))
-            return redirect("books:book_cover", book_id=book.pk)
-    return render(request, "books/cover.html", {"book": book, "form": form, "cover_options": COVER_ARTS}, status=status)
+    if request.method == "GET":
+        return _render(request, book, BookCoverForm(initial={"cover_key": book.cover_key}))
+    if request.POST.get("action") in {"upload", "remove"}:
+        return _change_upload(request, book)
+    form = BookCoverForm(request.POST, initial={"cover_key": book.cover_key})
+    if not form.is_valid():
+        return _render(request, book, form)
+    try:
+        book = _apply_choice(request, book_id, form)
+    except OperationalError as exc:
+        if not is_lock_conflict(exc):
+            raise
+        book = own_book(request, book_id)
+        form.add_error(None, site_text("cover.busy"))
+        return _render(request, book, form, status=409)
+    return _back_to_cover(request, book, site_text("cover.saved"))

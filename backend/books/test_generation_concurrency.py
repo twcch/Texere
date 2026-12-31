@@ -42,7 +42,7 @@ class GenerationConcurrencyTests(TestCase):
         slots = concurrency.GenerationSlots(global_limit=5, per_user_limit=1)
         with patch.object(concurrency, "slots", slots):
             slots.acquire(self.user.pk)
-            with patch("books.api.services.stream_chat") as provider:
+            with patch("books.services.stream_chat") as provider:
                 response = self.response()
             provider.assert_not_called()
         self.assertEqual(response.status_code, 429)
@@ -60,7 +60,7 @@ class GenerationConcurrencyTests(TestCase):
     def test_revision_failure_releases_the_slot_without_claiming_or_reserving(self):
         slots = concurrency.GenerationSlots(global_limit=1, per_user_limit=1)
         with patch.object(concurrency, "slots", slots), patch(
-            "books.endpoints.generation.save_revision", side_effect=RevisionStorageError("failed"),
+            "books.application.generation.claim.save_revision", side_effect=RevisionStorageError("failed"),
         ):
             response = self.response()
         self.assertEqual(response.status_code, 503)
@@ -93,14 +93,14 @@ class GenerationConcurrencyTests(TestCase):
     def test_slot_is_released_when_the_stream_closes(self):
         slots = concurrency.GenerationSlots(global_limit=5, per_user_limit=1)
         with patch.object(concurrency, "slots", slots):
-            with patch("books.api.services.stream_chat", return_value=iter(["正文"])):
+            with patch("books.services.stream_chat", return_value=iter(["正文"])):
                 response = self.response()
                 self.assertEqual(slots.active(self.user.pk), 1)
                 list(response.streaming_content)
                 response.close()
             self.assertEqual(slots.active(), 0)
             # 名額釋放後同一位會員可以再生成。
-            with patch("books.api.services.stream_chat", return_value=iter(["續"])):
+            with patch("books.services.stream_chat", return_value=iter(["續"])):
                 second = self.response()
                 self.assertEqual(second.status_code, 200)
                 second.close()
@@ -109,7 +109,7 @@ class GenerationConcurrencyTests(TestCase):
     def test_unconsumed_response_close_releases_the_slot_too(self):
         slots = concurrency.GenerationSlots(global_limit=5, per_user_limit=1)
         with patch.object(concurrency, "slots", slots):
-            with patch("books.api.services.stream_chat"):
+            with patch("books.services.stream_chat"):
                 response = self.response()
                 self.assertEqual(slots.active(), 1)
                 response.close()

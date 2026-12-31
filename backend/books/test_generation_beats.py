@@ -10,7 +10,7 @@ from accounts.models import User
 from audit.models import ActivityLog, AiCallLog
 from books import services
 from books.api import generations
-from books.endpoints.generation import CONTINUATION_MAX_ROUNDS
+from books.application.generation.writing import CONTINUATION_MAX_ROUNDS
 from books.llm.beats import (
     BEAT_SEGMENT_MIN_BEATS,
     BEAT_SEGMENT_MIN_TARGET_CHARS,

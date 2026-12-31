@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import secrets
 from datetime import datetime, time, timedelta
+from typing import TypedDict
 
 from django.contrib.auth.models import AbstractUser
 from django.core.exceptions import ValidationError
@@ -19,7 +20,7 @@ from django.db import IntegrityError, models, transaction
 from django.db.models import F, Q
 from django.utils import timezone
 
-from core.dates import current_time as _current_time
+from core.dates import current_time
 from core.texts import site_text
 
 from .validators import validate_birth_date
@@ -35,8 +36,25 @@ def next_eligible_after(at, interval_days: int):
     if not interval_days:
         return None
     tz = timezone.get_current_timezone()
-    day = timezone.localtime(_current_time(at), tz).date() + timedelta(days=interval_days)
+    day = timezone.localtime(current_time(at), tz).date() + timedelta(days=interval_days)
     return timezone.make_aware(datetime.combine(day, time.min), tz)
+
+
+class PurchaseStatus(TypedDict):
+    """SupportPack.purchase_status() 的回傳格式；購買頁與入帳服務讀的是同一份。"""
+
+    can_purchase: bool
+    code: str
+    next_eligible_at: datetime | None
+
+
+def _purchase_status(code: str, next_eligible_at=None) -> PurchaseStatus:
+    """只有 available 能買；其餘狀態碼都是不能買的原因，等得到的會帶上解鎖時刻。"""
+    return {
+        "can_purchase": code == "available",
+        "code": code,
+        "next_eligible_at": next_eligible_at,
+    }
 
 
 class SupportPackCodeSequence(models.Model):
@@ -176,7 +194,7 @@ class SupportPack(models.Model):
         與 availability_label 拆開，是為了讓程式判斷與畫面文字各走各的——
         文字改了不會弄壞判斷。
         """
-        at = _current_time(at)
+        at = current_time(at)
         if not self.is_active:
             return "inactive"
         if self.available_from and at < self.available_from:
@@ -198,57 +216,45 @@ class SupportPack(models.Model):
             return site_text("plans.sale_until", at=f"{timezone.localtime(self.available_until):%Y/%m/%d %H:%M}")
         return site_text("plans.sale_available")
 
-    def purchase_status(self, user=None, at=None, *, check_sale_window=True) -> dict:
+    def purchase_status(self, user=None, at=None, *, check_sale_window=True) -> PurchaseStatus:
         """回傳前台與服務共用的可購買狀態，不信任畫面結果作為最終授權。
 
         check_sale_window=False 只看個人資格（限購一次、回購冷卻），給已付款的訂單入帳用：
         販售窗在下單當下已經檢查過，23:59 下單、00:01 才付完款的人不能因此變成
         「收了錢卻不給點數」。
         """
-        at = _current_time(at)
+        at = current_time(at)
         availability = self.availability_code(at) if check_sale_window else "available"
         if availability != "available":
-            next_at = self.available_from if availability == "not_started" else None
-            return {
-                "can_purchase": False,
-                "code": availability,
-                "next_eligible_at": next_at,
-            }
+            opens_at = self.available_from if availability == "not_started" else None
+            return _purchase_status(availability, opens_at)
         if user is None or not getattr(user, "is_authenticated", False) or not user.pk:
-            return {
-                "can_purchase": False,
-                "code": "authentication_required",
-                "next_eligible_at": None,
-            }
+            return _purchase_status("authentication_required")
 
         state = SupportPackPurchaseState.objects.filter(
             user_id=user.pk,
             support_pack_id=self.pk,
         ).first()
         if state is None or state.purchase_count == 0:
-            return {"can_purchase": True, "code": "available", "next_eligible_at": None}
+            return _purchase_status("available")
         if self.purchase_interval_days == 0:
-            return {
-                "can_purchase": False,
-                "code": "already_purchased",
-                "next_eligible_at": None,
-            }
+            return _purchase_status("already_purchased")
+        unlocks_at = self._cooldown_ends_at(state, user)
+        if unlocks_at is not None and at < unlocks_at:
+            return _purchase_status("purchase_cooldown", unlocks_at)
+        return _purchase_status("available")
+
+    def _cooldown_ends_at(self, state, user):
+        """這位會員的回購冷卻到什麼時候；查不到上次購買時間就當作沒有冷卻，回 None。"""
         last_purchased_at = state.last_purchased_at
         if last_purchased_at is None:
             last_purchase = self.purchases.filter(user_id=user.pk).first()
             last_purchased_at = last_purchase.purchased_at if last_purchase else None
         if last_purchased_at is None:
-            return {"can_purchase": True, "code": "available", "next_eligible_at": None}
-        next_at = state.next_eligible_at or next_eligible_after(
+            return None
+        return state.next_eligible_at or next_eligible_after(
             last_purchased_at, self.purchase_interval_days
         )
-        if at < next_at:
-            return {
-                "can_purchase": False,
-                "code": "purchase_cooldown",
-                "next_eligible_at": next_at,
-            }
-        return {"can_purchase": True, "code": "available", "next_eligible_at": None}
 
     def locked_field_changes(self) -> set[str]:
         """已有購買紀錄後，會改變交易含義的欄位不可再修改。"""
@@ -345,26 +351,28 @@ class User(AbstractUser):
         years -= (today.month, today.day) < (birthday.month, birthday.day)
         return years >= age
 
+    # 帳務規則寫在 services 與 billing；兩者都匯入本模組，所以下面幾個方法到呼叫時才匯入。
+
     def grant_registration_credits(self, amount=None, action=None) -> int:
-        """相容所有帳號建立入口，實際冪等與原子入帳規則集中在 services。"""
+        """發放一次性的註冊 credits，回傳這次實際入帳的數量；已經發過的帳號回 0。"""
         from .services import grant_registration_credits
 
         return grant_registration_credits(self, amount=amount, action=action)
 
     def add_credits(self, amount: int, action: str, model_name: str = "—"):
-        """入帳／扣帳的相容入口；交易與流水由 billing 管理。"""
+        """入帳（amount 為負則是扣帳）並留下一筆用量紀錄。"""
         from .billing import add_credits
 
         return add_credits(self, amount, action, model_name)
 
     def reserve_credits(self, amount: int) -> bool:
-        """原子預扣的相容入口；餘額不足時不變更帳本。"""
+        """原子預扣：餘額足夠才扣並回 True；不足時帳本不變，回 False。"""
         from .billing import reserve_credits
 
         return reserve_credits(self, amount)
 
     def settle_credits(self, reserved: int, actual_cost: int, action: str, model_name: str = "—"):
-        """預扣結算的相容入口；只留實際收費的流水。"""
+        """結算先前的預扣：多退少補，只留下實際收費的那一筆用量紀錄。"""
         from .billing import settle_credits
 
         return settle_credits(self, reserved, actual_cost, action, model_name)
@@ -598,7 +606,7 @@ class InviteCode(models.Model):
 
     def unusable_reason(self, at=None) -> str:
         """不能用的話回傳原因代碼，可以用則回空字串。"""
-        at = _current_time(at)
+        at = current_time(at)
         if not self.is_active:
             return "inactive"
         if self.valid_from and at < self.valid_from:
@@ -626,7 +634,7 @@ class InviteCode(models.Model):
         以單一條件式 UPDATE 同時驗證與遞增：兩個人同時拿同一組碼註冊，
         也不會超過設定的次數。回傳有沒有搶到。
         """
-        at = _current_time(at)
+        at = current_time(at)
         query = type(self).objects.filter(pk=self.pk, is_active=True)
         query = query.filter(Q(valid_from__isnull=True) | Q(valid_from__lte=at))
         query = query.filter(Q(valid_until__isnull=True) | Q(valid_until__gt=at))

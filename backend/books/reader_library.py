@@ -1,5 +1,6 @@
 """讀者收藏、閱讀書櫃及續讀端點；不經過作者專用的創作 API。"""
 import math
+from dataclasses import dataclass
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
@@ -79,48 +80,86 @@ def set_bookmark(request, book_id):
 @require_GET
 def reading_library(request):
     tab = "recent" if request.GET.get("tab") == "recent" else "bookmarks"
-    books = (
-        Book.objects.for_age(request.user).readable_by(request.user).with_published_chapter()
-        .with_published_stats().select_related("owner", "genre").defer("global_prompt")
-    )
-    valid = _readable_progress(request.user)
-    if tab == "recent":
-        books = books.filter(pk__in=valid.values("book_id")).annotate(
-            _read_at=Subquery(valid.filter(book_id=OuterRef("pk")).values("updated_at")[:1]),
-        ).order_by("-_read_at", "-pk")
-    else:
-        books = books.filter(reader_bookmarks__user=request.user).order_by("-reader_bookmarks__created_at", "-pk")
-    paginator = Paginator(books, 12)
+    progress = _readable_progress(request.user)
+    paginator = Paginator(_library_books(request.user, tab, progress), 12)
     page = paginator.get_page(request.GET.get("page"))
-    books = list(page.object_list)
-    ids = [book.pk for book in books]
-    # 每部作品只載入實際續讀的章節；章次由所有發布章節計數。
-    # 資料回傳量隨本頁作品數有界，不隨各作品的章節總數增加。
-    progresses = {row.book_id: row for row in valid.filter(book_id__in=ids).annotate(
-        _chapter_number=published_number("book_id", "chapter__order"),
-    ).select_related("chapter").only(
-        "book_id", "chapter_id", "ratio", "updated_at", "chapter__book_id", "chapter__order",
-        *("chapter__" + field for field in PUBLISHED_METADATA_FIELDS),
-    )}
-    cards = []
-    for book in books:
-        progress = progresses.get(book.pk)
-        progress_chapter = as_published_chapter(progress.chapter, include_content=False) if progress else None
-        number = progress._chapter_number if progress else None
-        if tab == "recent" and not progress_chapter:
-            continue
-        cards.append({
-            "book": book, "chapter": progress_chapter,
-            "ratio_percent": round(progress.ratio * 100) if progress_chapter else None,
-            "read_at": progress.updated_at if progress_chapter else None,
-            "read_url": _chapter_url(book.pk, number, resume=True) if number else reverse("books:reader", args=[book.pk]),
-            "has_progress": bool(progress_chapter),
-        })
+    cards = _reading_cards(list(page.object_list), progress)
+    if tab == "recent":
+        cards = [card for card in cards if card["has_progress"]]
     return render(request, "reading_library.html", {
         "reading_cards": cards, "reading_tab": tab, "page_obj": page,
         "page_range": paginator.get_elided_page_range(page.number, on_each_side=1, on_ends=1),
         "pagination_query": "tab=" + tab,
     })
+
+
+def _library_books(user, tab, progress):
+    """書櫃兩個分頁各自要列的作品：最近閱讀照閱讀時間排，收藏照收藏時間排。"""
+    books = (
+        Book.objects.for_age(user).readable_by(user).with_published_chapter()
+        .with_published_stats().select_related("owner", "genre").defer("global_prompt")
+    )
+    if tab == "recent":
+        return books.filter(pk__in=progress.values("book_id")).annotate(
+            _read_at=Subquery(progress.filter(book_id=OuterRef("pk")).values("updated_at")[:1]),
+        ).order_by("-_read_at", "-pk")
+    return books.filter(reader_bookmarks__user=user).order_by(
+        "-reader_bookmarks__created_at", "-pk",
+    )
+
+
+def _reading_cards(books, progress):
+    """每部作品一張卡片，附上讀到哪一章。
+
+    每部作品只載入實際續讀的章節；章次由所有發布章節計數。
+    資料回傳量隨本頁作品數有界，不隨各作品的章節總數增加。
+    """
+    latest = {
+        row.book_id: row
+        for row in progress.filter(book_id__in=[book.pk for book in books]).annotate(
+            _chapter_number=published_number("book_id", "chapter__order"),
+        ).select_related("chapter").only(
+            "book_id", "chapter_id", "ratio", "updated_at", "chapter__book_id", "chapter__order",
+            *("chapter__" + field for field in PUBLISHED_METADATA_FIELDS),
+        )
+    }
+    return [_reading_card(book, latest.get(book.pk)) for book in books]
+
+
+def _reading_card(book, progress):
+    chapter = as_published_chapter(progress.chapter, include_content=False) if progress else None
+    number = progress._chapter_number if progress else None
+    return {
+        "book": book,
+        "chapter": chapter,
+        "ratio_percent": round(progress.ratio * 100) if chapter else None,
+        "read_at": progress.updated_at if chapter else None,
+        "read_url": (
+            _chapter_url(book.pk, number, resume=True) if number
+            else reverse("books:reader", args=[book.pk])
+        ),
+        "has_progress": bool(chapter),
+    }
+
+
+@dataclass(frozen=True)
+class _ReadingPosition:
+    """閱讀器回報的位置：讀到哪一章的幾成。"""
+
+    chapter_id: int
+    ratio: float
+
+    @classmethod
+    def parse(cls, body):
+        """只收剛好這兩個欄位；比例要是 0 到 1 之間的有限數字，布林不算數字。不合格回 None。"""
+        chapter_id, ratio = clean_id(body.get("chapterId")), body.get("ratio")
+        if set(body) != {"chapterId", "ratio"} or not chapter_id or chapter_id < 0:
+            return None
+        if isinstance(ratio, bool) or not isinstance(ratio, (int, float)):
+            return None
+        if not 0 <= ratio <= 1 or not math.isfinite(ratio):
+            return None
+        return cls(chapter_id, float(ratio))
 
 
 def _snapshot(book, progress):
@@ -138,34 +177,45 @@ def _snapshot(book, progress):
     return {"progress": result, "chapterIds": readable}
 
 
+def _load_progress(request, book_id):
+    book = _book(request, book_id)
+    progress = ReadingProgress.objects.filter(user=request.user, book=book).first()
+    return JsonResponse(_snapshot(book, progress))
+
+
+@transaction.atomic
+def _save_progress(request, book_id):
+    book = _book(request, book_id, lock=True)
+    position = _ReadingPosition.parse(json_body(request))
+    if position is None:
+        return api_error(
+            "invalid_reading_progress", site_text("reader_library.invalid_progress"), 400,
+        )
+    chapter = get_object_or_404(
+        Chapter.objects.published().filter(book=book).only("pk", "order"),
+        pk=position.chapter_id,
+    )
+    progress, _ = ReadingProgress.objects.update_or_create(
+        user=request.user, book=book, defaults={"chapter": chapter, "ratio": position.ratio},
+    )
+    return JsonResponse(_snapshot(book, progress))
+
+
+@transaction.atomic
+def _clear_progress(request, book_id):
+    book = _book(request, book_id, lock=True)
+    ReadingProgress.objects.filter(user=request.user, book=book).delete()
+    return JsonResponse({"progress": None})
+
+
+_PROGRESS_HANDLERS = {"GET": _load_progress, "PUT": _save_progress, "DELETE": _clear_progress}
+
+
 @never_cache
 def reading_progress(request, book_id):
     if not request.user.is_authenticated:
         return api_error("login_required", site_text("reader_library.login_required"), 401)
-    if request.method not in {"GET", "PUT", "DELETE"}:
+    handler = _PROGRESS_HANDLERS.get(request.method)
+    if handler is None:
         return api_error("method_not_allowed", site_text("reader_library.method_not_allowed"), 405)
-    if request.method == "GET":
-        book = _book(request, book_id)
-        progress = ReadingProgress.objects.filter(user=request.user, book=book).first()
-        return JsonResponse(_snapshot(book, progress))
-    with transaction.atomic():
-        book = _book(request, book_id, lock=True)
-        if request.method == "DELETE":
-            ReadingProgress.objects.filter(user=request.user, book=book).delete()
-            return JsonResponse({"progress": None})
-        body = json_body(request)
-        chapter_id, ratio = clean_id(body.get("chapterId")), body.get("ratio")
-        if (
-            set(body) != {"chapterId", "ratio"} or not chapter_id or chapter_id < 0
-            or isinstance(ratio, bool) or not isinstance(ratio, (int, float))
-            or not 0 <= ratio <= 1 or not math.isfinite(ratio)
-        ):
-            return api_error("invalid_reading_progress", site_text("reader_library.invalid_progress"), 400)
-        chapter = get_object_or_404(
-            Chapter.objects.published().filter(book=book).only("pk", "order"),
-            pk=chapter_id,
-        )
-        progress, _ = ReadingProgress.objects.update_or_create(
-            user=request.user, book=book, defaults={"chapter": chapter, "ratio": float(ratio)},
-        )
-        return JsonResponse(_snapshot(book, progress))
+    return handler(request, book_id)

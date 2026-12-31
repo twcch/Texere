@@ -143,7 +143,7 @@ class BatchOrderingTests(TestCase):
         first = Chapter.objects.create(book=self.book, order=1)
         second = Chapter.objects.create(book=self.book, order=2)
 
-        with patch("books.endpoints.chapters._update_order", side_effect=IntegrityError):
+        with patch("books.endpoints.chapters.update_order", side_effect=IntegrityError):
             with self.assertRaises(IntegrityError):
                 self.reorder("api:chapter_order", [second.pk, first.pk])
 

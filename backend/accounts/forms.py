@@ -24,6 +24,18 @@ from .models import InviteCode, User
 from .throttle import clear_failures, is_blocked, record_failure, request_network
 
 
+def _birth_date_input():
+    """生日用瀏覽器原生的日期欄位；原生欄位只收 ISO 格式的值。"""
+    return forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"})
+
+
+def _limit_to_today(birth_date):
+    """生日不會在未來：日期選擇器最多選到今天，並讓瀏覽器自動帶入生日。"""
+    birth_date.widget.attrs.update({
+        "autocomplete": "bday", "max": timezone.localdate().isoformat(),
+    })
+
+
 class ThrottledLoginMixin:
     """登入表單共用的暴力嘗試節流：同一帳號或同一來源連續失敗達上限就拒絕，成功後歸零。
 
@@ -81,7 +93,7 @@ class RegisterForm(EditableFormCopyMixin, UserCreationForm):
     class Meta(UserCreationForm.Meta):
         model = User
         fields = ("username", "email", "pen_name", "birth_date")
-        widgets = {"birth_date": forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"})}
+        widgets = {"birth_date": _birth_date_input()}
 
     def __init__(self, *args, request=None, **kwargs):
         """依全站設定決定要不要出現邀請碼欄位。
@@ -113,9 +125,7 @@ class RegisterForm(EditableFormCopyMixin, UserCreationForm):
         )
         self.fields["pen_name"].help_text = site_text("auth.pen_name_help")
         self.fields["birth_date"].help_text = site_text("auth.birth_date_help")
-        self.fields["birth_date"].widget.attrs.update({
-            "autocomplete": "bday", "max": timezone.localdate().isoformat(),
-        })
+        _limit_to_today(self.fields["birth_date"])
         self.fields["password1"].help_text = password_help_text()
         self.fields["password2"].help_text = site_text("auth.password_confirm_help")
 
@@ -151,7 +161,7 @@ class BirthDateForm(EditableFormCopyMixin, forms.ModelForm):
     class Meta:
         model = User
         fields = ("birth_date",)
-        widgets = {"birth_date": forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"})}
+        widgets = {"birth_date": _birth_date_input()}
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -159,9 +169,8 @@ class BirthDateForm(EditableFormCopyMixin, forms.ModelForm):
         field.label = site_text("account.birth_date")
         field.help_text = site_text("account.birth_date_help")
         field.disabled = bool(self.instance.birth_date)
-        field.widget.attrs.update({
-            "class": "input", "autocomplete": "bday", "max": timezone.localdate().isoformat(),
-        })
+        field.widget.attrs["class"] = "input"
+        _limit_to_today(field)
 
 
 class ProfileForm(EditableFormCopyMixin, forms.ModelForm):
@@ -170,7 +179,7 @@ class ProfileForm(EditableFormCopyMixin, forms.ModelForm):
     class Meta:
         model = User
         fields = ("email", "pen_name", "birth_date")
-        widgets = {"birth_date": forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"})}
+        widgets = {"birth_date": _birth_date_input()}
 
     def __init__(self, *args, **kwargs):
         """Email 改成必填，並套上站內樣式與可編輯的筆名提示文字。"""
@@ -183,9 +192,7 @@ class ProfileForm(EditableFormCopyMixin, forms.ModelForm):
         self.fields["pen_name"].widget.attrs["placeholder"] = site_text("account.pen_name_ph")
         self.fields["birth_date"].help_text = site_text("account.birth_date_help")
         self.fields["birth_date"].disabled = bool(self.instance.birth_date)
-        self.fields["birth_date"].widget.attrs.update({
-            "autocomplete": "bday", "max": timezone.localdate().isoformat(),
-        })
+        _limit_to_today(self.fields["birth_date"])
 
     def clean_email(self):
         """同樣轉小寫比對，但要排除自己——不然改別的欄位會被自己的 Email 擋下來。"""

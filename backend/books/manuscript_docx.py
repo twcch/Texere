@@ -72,8 +72,8 @@ def _styles():
     return styles
 
 
-def docx_manuscript(book, chapters):
-    """以可編輯的 Title／Heading 1／Normal 樣式輸出有序章節快照。"""
+def _document(book, chapters):
+    """word/document.xml：書名、各章標題與逐行正文，第二章起每章另起一頁。"""
     document = Element(f"{{{WORD_NS}}}document")
     body = _word(document, "body")
     _paragraph(body, " ".join(book.title.splitlines()), "Title")
@@ -87,23 +87,52 @@ def docx_manuscript(book, chapters):
             _paragraph(body, line)
     section = _word(body, "sectPr")
     _word(section, "pgSz", w=12240, h=15840)
-    _word(section, "pgMar", top=1440, right=1440, bottom=1440, left=1440, header=720, footer=720, gutter=0)
+    _word(
+        section, "pgMar",
+        top=1440, right=1440, bottom=1440, left=1440, header=720, footer=720, gutter=0,
+    )
+    return document
 
+
+def _content_types():
     content_types = Element(f"{{{CONTENT_NS}}}Types")
-    SubElement(content_types, f"{{{CONTENT_NS}}}Default", Extension="rels", ContentType="application/vnd.openxmlformats-package.relationships+xml")
-    SubElement(content_types, f"{{{CONTENT_NS}}}Default", Extension="xml", ContentType="application/xml")
+    SubElement(
+        content_types, f"{{{CONTENT_NS}}}Default",
+        Extension="rels", ContentType="application/vnd.openxmlformats-package.relationships+xml",
+    )
+    SubElement(
+        content_types, f"{{{CONTENT_NS}}}Default", Extension="xml", ContentType="application/xml",
+    )
+    word_type = "application/vnd.openxmlformats-officedocument.wordprocessingml"
     for part, kind in (("document", "document.main"), ("styles", "styles")):
-        SubElement(content_types, f"{{{CONTENT_NS}}}Override", PartName=f"/word/{part}.xml", ContentType=f"application/vnd.openxmlformats-officedocument.wordprocessingml.{kind}+xml")
+        SubElement(
+            content_types, f"{{{CONTENT_NS}}}Override",
+            PartName=f"/word/{part}.xml", ContentType=f"{word_type}.{kind}+xml",
+        )
+    return content_types
+
+
+def _relationship(kind, target):
+    """只指向一個檔案的 .rels。"""
     relationships = Element(f"{{{REL_NS}}}Relationships")
-    SubElement(relationships, f"{{{REL_NS}}}Relationship", Id="rId1", Type=OFFICE_REL + "officeDocument", Target="word/document.xml")
-    document_rels = Element(f"{{{REL_NS}}}Relationships")
-    SubElement(document_rels, f"{{{REL_NS}}}Relationship", Id="rId1", Type=OFFICE_REL + "styles", Target="styles.xml")
+    SubElement(
+        relationships, f"{{{REL_NS}}}Relationship",
+        Id="rId1", Type=OFFICE_REL + kind, Target=target,
+    )
+    return relationships
+
+
+def docx_manuscript(book, chapters):
+    """以可編輯的 Title／Heading 1／Normal 樣式輸出有序章節快照。"""
+    parts = {
+        "[Content_Types].xml": _content_types(),
+        "_rels/.rels": _relationship("officeDocument", "word/document.xml"),
+        "word/_rels/document.xml.rels": _relationship("styles", "styles.xml"),
+        "word/document.xml": _document(book, chapters),
+        "word/styles.xml": _styles(),
+    }
     output = BytesIO()
     with ZipFile(output, "w", ZIP_DEFLATED) as package:
-        for path, tree in {
-            "[Content_Types].xml": content_types, "_rels/.rels": relationships,
-            "word/_rels/document.xml.rels": document_rels,
-            "word/document.xml": document, "word/styles.xml": _styles(),
-        }.items():
+        for path, tree in parts.items():
             package.writestr(path, tostring(tree, encoding="utf-8", xml_declaration=True))
     return output.getvalue()

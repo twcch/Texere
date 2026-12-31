@@ -12,6 +12,7 @@
 被放棄的舊單就不會一直佔住名額，讓新的已付款訂單輪不到。
 """
 import time
+from dataclasses import dataclass
 from datetime import timedelta
 
 from django.core.management.base import BaseCommand, CommandError
@@ -31,6 +32,15 @@ from payments.services import (
 REQUERY_AFTER = timedelta(minutes=10)
 
 
+@dataclass
+class _QueryTally:
+    """這一輪補查各種結果的筆數。"""
+
+    paid: int = 0
+    unchanged: int = 0
+    errors: int = 0
+
+
 class Command(BaseCommand):
     """`manage.py reconcile_payment_orders`：補查通知沒送到的付款。"""
 
@@ -47,9 +57,26 @@ class Command(BaseCommand):
         if not ecpay.is_enabled():
             raise CommandError("目前沒有啟用綠界金流（TEXERE_ECPAY_ENABLED）。")
         config = ecpay.EcpayConfig.from_settings()
+        orders = self._orders_due(config, hours=options["hours"], limit=options["limit"])
+        if options["dry_run"]:
+            for order in orders:
+                self.stdout.write(
+                    f"{order.merchant_trade_no}  {order.get_status_display()}  "
+                    f"{order.amount_display}"
+                )
+            self.stdout.write(f"共 {len(orders)} 筆會被查詢。")
+            return
+
+        tally = self._query_in_turn(orders, config)
+        self.stdout.write(
+            f"查詢 {len(orders)} 筆：入帳 {tally.paid}、未變 {tally.unchanged}、失敗 {tally.errors}。"
+        )
+
+    def _orders_due(self, config, *, hours, limit):
+        """這一輪要查的單：還開著、屬於目前的特店與環境，最久沒查過的排最前面。"""
         now = timezone.now()
-        since = now - timedelta(hours=max(1, options["hours"]))
-        orders = list(
+        since = now - timedelta(hours=max(1, hours))
+        return list(
             PaymentOrder.objects.filter(
                 Q(last_queried_at__isnull=True) | Q(last_queried_at__lt=now - REQUERY_AFTER),
                 status__in=PaymentOrder.OPEN_STATUSES,
@@ -58,36 +85,33 @@ class Command(BaseCommand):
                 merchant_id=config.merchant_id,
             )
             .select_related("user")
-            .order_by(F("last_queried_at").asc(nulls_first=True), "-created_at")[: max(1, options["limit"])]
+            .order_by(F("last_queried_at").asc(nulls_first=True), "-created_at")[: max(1, limit)]
         )
-        if options["dry_run"]:
-            for order in orders:
-                self.stdout.write(f"{order.merchant_trade_no}  {order.get_status_display()}  {order.amount_display}")
-            self.stdout.write(f"共 {len(orders)} 筆會被查詢。")
-            return
 
-        counts = {"paid": 0, "unchanged": 0, "errors": 0}
+    def _query_in_turn(self, orders, config) -> _QueryTally:
+        """逐筆向綠界查詢並回報每一筆的結果；被限流就不再往下查。"""
+        tally = _QueryTally()
         for index, order in enumerate(orders):
             if index and not query_blocked():   # 暫停期內一張都不會送出，不必逐筆空等
                 time.sleep(QUERY_GLOBAL_INTERVAL_SECONDS + 0.5)
             try:
                 outcome = reconcile_order(order, config=config, force=True)
             except ecpay.EcpayError as exc:
-                counts["errors"] += 1
+                tally.errors += 1
                 self.stderr.write(f"{order.merchant_trade_no}：{exc.message}")
                 if exc.code == "rate_limited":
                     self.stderr.write("被綠界限流，停止這一輪查詢。")
                     break
                 continue
             except PaymentRetryLater:
-                counts["errors"] += 1
+                tally.errors += 1
                 continue
             if outcome is not None and outcome.credited:
-                counts["paid"] += 1
+                tally.paid += 1
                 credited = outcome.order
-                self.stdout.write(f"{credited.merchant_trade_no}：已付款，入帳 {credited.credits:,} credits。")
+                self.stdout.write(
+                    f"{credited.merchant_trade_no}：已付款，入帳 {credited.credits:,} credits。"
+                )
             else:
-                counts["unchanged"] += 1
-        self.stdout.write(
-            f"查詢 {len(orders)} 筆：入帳 {counts['paid']}、未變 {counts['unchanged']}、失敗 {counts['errors']}。"
-        )
+                tally.unchanged += 1
+        return tally

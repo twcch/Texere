@@ -29,37 +29,47 @@ class MediaError(Exception):
         super().__init__(code)
 
 
-def process_image(uploaded, *, size: tuple, min_size: tuple) -> ContentFile:
-    """驗證並把上傳檔轉成固定尺寸的 WebP；任何不是圖片的內容都在這裡擋下。"""
-    if uploaded is None:
-        raise MediaError("invalid_image")
-    if uploaded.size > MAX_UPLOAD_BYTES:
-        raise MediaError("too_large")
+def _decode(uploaded):
+    """先看檔頭宣告的尺寸，確認不會撐爆記憶體才真的解碼；讀不出來的一律當成不是圖片。"""
     try:
         uploaded.seek(0)
         probe = Image.open(uploaded)
         if probe.width * probe.height > MAX_PIXELS:
             raise MediaError("invalid_image")
         probe.verify()
-        uploaded.seek(0)
+        uploaded.seek(0)   # verify() 之後這個物件不能再用，要重新開一次
         image = Image.open(uploaded)
         image.load()
-    except (Image.DecompressionBombError, UnidentifiedImageError, OSError, ValueError, SyntaxError) as exc:
+    except (
+        Image.DecompressionBombError, UnidentifiedImageError, OSError, ValueError, SyntaxError,
+    ) as exc:
         raise MediaError("invalid_image") from exc
+    return image
+
+
+def _opaque(image):
+    """轉成 RGB；透明區域鋪白底，WebP 輸出一律不透明。"""
+    if image.mode in ("RGBA", "LA", "P"):
+        background = Image.new("RGB", image.size, (255, 255, 255))
+        rgba = image.convert("RGBA")
+        background.paste(rgba, mask=rgba.getchannel("A"))
+        return background
+    return image if image.mode == "RGB" else image.convert("RGB")
+
+
+def process_image(uploaded, *, size: tuple, min_size: tuple) -> ContentFile:
+    """驗證並把上傳檔轉成固定尺寸的 WebP；任何不是圖片的內容都在這裡擋下。"""
+    if uploaded is None:
+        raise MediaError("invalid_image")
+    if uploaded.size > MAX_UPLOAD_BYTES:
+        raise MediaError("too_large")
+    image = _decode(uploaded)
     if (image.format or "").upper() not in ALLOWED_FORMATS:
         raise MediaError("invalid_image")
     ImageOps.exif_transpose(image, in_place=True)
     if image.width < min_size[0] or image.height < min_size[1]:
         raise MediaError("too_small")
-    if image.mode in ("RGBA", "LA", "P"):
-        # 透明區域鋪白底，WebP 輸出一律不透明。
-        background = Image.new("RGB", image.size, (255, 255, 255))
-        rgba = image.convert("RGBA")
-        background.paste(rgba, mask=rgba.getchannel("A"))
-        image = background
-    elif image.mode != "RGB":
-        image = image.convert("RGB")
-    fitted = ImageOps.fit(image, size, Image.Resampling.LANCZOS, centering=(0.5, 0.5))
+    fitted = ImageOps.fit(_opaque(image), size, Image.Resampling.LANCZOS, centering=(0.5, 0.5))
     buffer = BytesIO()
     fitted.save(buffer, "WEBP", quality=82, method=6)
     return ContentFile(buffer.getvalue(), name=f"{uuid4().hex}.webp")

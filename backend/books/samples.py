@@ -6,6 +6,8 @@
 模型不會把範文當成要接續的上一段故事。
 「存進去的啟用範文＝送出去的範文」：篇數、單篇與合計上限在儲存時就擋下，組提示時只做防禦性截斷。
 """
+from contextlib import contextmanager
+
 from django.db import OperationalError, transaction
 from django.db.models import Count, F, Sum
 from django.db.models.functions import Coalesce, Length
@@ -119,15 +121,17 @@ def style_sample_stats(book) -> dict:
     return {"count": row["count"], "chars": row["chars"]}
 
 
-def _locked(book, operation):
-    """在作品的列鎖內執行 operation：先做不改值的 UPDATE 鎖住作品列，
+@contextmanager
+def _locked(book):
+    """在作品的列鎖內寫入範文：先做不改值的 UPDATE 鎖住作品列，
     再重新計算篇數、重複與合計，兩個分頁同時送出也不會一起越過上限。
     遇到鎖定衝突時在交易外轉成「忙碌」，呼叫端保留原稿請作者稍後再試。"""
     try:
         with transaction.atomic():
-            if not Book.objects.filter(pk=book.pk, owner_id=book.owner_id).update(sort_order=F("sort_order")):
+            own_row = Book.objects.filter(pk=book.pk, owner_id=book.owner_id)
+            if not own_row.update(sort_order=F("sort_order")):
                 raise Book.DoesNotExist
-            return operation()
+            yield
     except OperationalError as exc:
         if is_lock_conflict(exc):
             raise SampleError("busy", 409) from exc
@@ -152,15 +156,16 @@ def _check_budget(book, content, is_active, *, exclude_pk=None):
         raise SampleError("budget", max_chars=f"{SAMPLE_CONTEXT_LIMIT:,}")
 
 
-def create_sample(book, *, title: str, focus: str, content: str, is_active: bool) -> tuple[StyleSample, bool]:
+def create_sample(
+    book, *, title: str, focus: str, content: str, is_active: bool,
+) -> tuple[StyleSample, bool]:
     """新增一篇範文，回傳（範文, 是否新建）。
 
     同書已有相同內容時回傳既有那一篇、不改它——表單重送或貼了同一段就不會重複建立。
     單篇、篇數與啟用合計超限時拋出 SampleError，資料庫不會留下任何寫入。
     """
     _check_length(content)
-
-    def operation():
+    with _locked(book):
         existing = book.style_samples.filter(fingerprint=sample_fingerprint(content)).first()
         if existing is not None:
             return existing, False
@@ -172,32 +177,29 @@ def create_sample(book, *, title: str, focus: str, content: str, is_active: bool
         )
         return sample, True
 
-    return _locked(book, operation)
 
-
-def update_sample(book, sample, *, title: str, focus: str, content: str, is_active: bool) -> StyleSample:
+def update_sample(
+    book, sample, *, title: str, focus: str, content: str, is_active: bool,
+) -> StyleSample:
     """改寫一篇範文；超長、改成與他篇相同的內容或啟用後超過合計上限都拒絕，原稿由呼叫端保留。"""
     _check_length(content)
-
-    def operation():
+    with _locked(book):
         current = book.style_samples.filter(pk=sample.pk).first()
         if current is None:
             raise StyleSample.DoesNotExist
-        duplicated = book.style_samples.filter(fingerprint=sample_fingerprint(content)).exclude(pk=current.pk)
+        duplicated = book.style_samples.filter(
+            fingerprint=sample_fingerprint(content),
+        ).exclude(pk=current.pk)
         if duplicated.exists():
             raise SampleError("duplicate")
         _check_budget(book, content, is_active, exclude_pk=current.pk)
-        current.title, current.focus, current.content, current.is_active = title, focus, content, is_active
+        current.title, current.focus, current.content = title, focus, content
+        current.is_active = is_active
         current.save(update_fields=["title", "focus", "content", "is_active", "updated_at"])
         return current
-
-    return _locked(book, operation)
 
 
 def remove_sample(book, sample) -> None:
     """刪除一篇範文；只刪本書底下那一篇，不碰作品的更新時間。"""
-
-    def operation():
+    with _locked(book):
         book.style_samples.filter(pk=sample.pk).delete()
-
-    _locked(book, operation)

@@ -146,12 +146,12 @@ class SettingHistoryTests(TestCase):
             undo_change(change.pk, self.user, fingerprint(change.before))
 
     def test_successful_notes_batch_snapshot_uses_actual_charge_and_undo_does_not_refund(self):
-        from .application.character_notes import _update_character_ai_notes
+        from .application.character_notes import update_character_ai_notes
         reserved = 10
         self.assertTrue(self.user.reserve_credits(reserved))
         raw = json.dumps({"updates": [{"character_id": self.character.pk, "note": "收到新線索"}]})
         with patch("books.services.complete_chat", return_value=raw):
-            updates, _, cost = _update_character_ai_notes(None, self.user, self.book, self.chapter, self.model, SiteConfiguration.get(), [self.character], reserved_credits=reserved)
+            updates, _, cost = update_character_ai_notes(None, self.user, self.book, self.chapter, self.model, SiteConfiguration.get(), [self.character], reserved_credits=reserved)
         self.assertTrue(updates)
         change = SettingChange.objects.get(scope="notes")
         self.assertEqual(change.charged_credits, cost)
@@ -164,11 +164,11 @@ class SettingHistoryTests(TestCase):
         self.assertEqual(list(self.user.transactions.values_list("pk", "delta")), ledger)
 
     def test_notes_snapshot_failure_refunds_only_notes_and_retains_completed_body(self):
-        from .application.character_notes import _update_character_ai_notes
+        from .application.character_notes import update_character_ai_notes
         self.assertTrue(self.user.reserve_credits(10))
         raw = json.dumps({"updates": [{"character_id": self.character.pk, "note": "收到新線索"}]})
         with patch("books.services.complete_chat", return_value=raw), patch("books.application.character_notes.record_note_change", side_effect=DatabaseError("snapshot failed")):
-            updates, warning, cost = _update_character_ai_notes(None, self.user, self.book, self.chapter, self.model, SiteConfiguration.get(), [self.character], reserved_credits=10)
+            updates, warning, cost = update_character_ai_notes(None, self.user, self.book, self.chapter, self.model, SiteConfiguration.get(), [self.character], reserved_credits=10)
         self.assertEqual((updates, cost), ([], 0))
         self.assertTrue(warning)
         self.user.refresh_from_db()

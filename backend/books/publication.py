@@ -14,6 +14,23 @@ from .navigation import append_journey, journey_context, reader_return_url
 from .reader_models import BookBookmark
 
 
+def table_of_contents(book):
+    """已發布章節的目錄：只有章名、章次與字數，不取正文。
+
+    順手把章數與總字數記在作品上，書卡與標題列要顯示統計時不必再查一次章節。
+    """
+    chapters = [
+        as_published_chapter(chapter, include_content=False)
+        for chapter in book.published_chapters().only(
+            "pk", "book_id", "order", *PUBLISHED_METADATA_FIELDS,
+        )
+    ]
+    book._done_count = len(chapters)
+    book._total_words = sum(chapter.word_count for chapter in chapters)
+    book._publication_stats = True
+    return chapters
+
+
 def publication_context(book_id):
     """只取公開作品、署名與完成章節的目錄，固定兩次查詢。
 
@@ -33,14 +50,9 @@ def publication_context(book_id):
         ),
         pk=book_id,
     )
-    chapters = [as_published_chapter(chapter, include_content=False) for chapter in book.published_chapters().only(
-        "pk", "book_id", "order", *PUBLISHED_METADATA_FIELDS,
-    )]
+    chapters = table_of_contents(book)
     if not chapters:
         raise Http404
-    book._done_count = len(chapters)
-    book._publication_stats = True
-    book._total_words = sum(chapter.word_count for chapter in chapters)
     chapter_entries = [
         {
             "chapter": chapter,
@@ -69,14 +81,13 @@ def book_detail(request, book_id):
     return_url = reader_return_url(request.GET.get("return_to", ""))
     context["reader_return_url"] = return_url
     context.update(journey_context(request, seed_book=book))
-    if return_url:
-        for entry in context["chapter_entries"]:
+    # 章節連結帶著訪客的來源走：讀完能回到原本的清單，或接回先前在讀的作品。
+    journey_query = context["journey_query"] if request.GET.get("return_book") else ""
+    for entry in context["chapter_entries"]:
+        if return_url:
             entry["url"] += "?" + urlencode({"return_to": return_url})
-        context["first_chapter_url"] = context["chapter_entries"][0]["url"]
-    if request.GET.get("return_book"):
-        for entry in context["chapter_entries"]:
-            entry["url"] = append_journey(entry["url"], context["journey_query"])
-        context["first_chapter_url"] = context["chapter_entries"][0]["url"]
+        entry["url"] = append_journey(entry["url"], journey_query)
+    context["first_chapter_url"] = context["chapter_entries"][0]["url"]
     context["publication_tags"] = list(book.tag_links.filter(book__owner__is_active=True).select_related("tag"))
     context["is_bookmarked"] = request.user.is_authenticated and BookBookmark.objects.filter(
         user=request.user, book=book,

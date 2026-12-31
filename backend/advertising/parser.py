@@ -3,6 +3,7 @@
 import re
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
+from typing import TypedDict
 
 from django.core.exceptions import ValidationError
 
@@ -18,13 +19,30 @@ _PUSH_RE = re.compile(
 _ATTRIBUTE_SYNTAX = (
     r"(?:\s+[^\s/>=]+(?:\s*=\s*(?:\"[^\"]*\"|'[^']*'|[^\s'\"=<>`]+))?)*"
 )
-_UNIT_ATTRIBUTES = (
-    "data-ad-format",
-    "data-full-width-responsive",
-    "data-ad-layout",
-    "data-ad-layout-key",
-)
-_AD_FORMATS = {"auto", "horizontal", "rectangle", "vertical", "fluid", "autorelaxed"}
+_REQUIRED_UNIT_ATTRIBUTES = {"class", "style", "data-ad-client", "data-ad-slot"}
+# 廣告單元可以另外帶的屬性與允許的值；順序就是交給前台模板的順序。
+_OPTIONAL_UNIT_ATTRIBUTES = {
+    "data-ad-format": r"auto|horizontal|rectangle|vertical|fluid|autorelaxed",
+    "data-full-width-responsive": r"true|false",
+    "data-ad-layout": r"[a-z][a-z0-9-]{0,63}",
+    "data-ad-layout-key": r"[A-Za-z0-9_+\-]{1,200}",
+}
+# 允許的 CSS 屬性：(值的格式, 不合格時的訊息)；順序就是輸出的順序。
+_STYLE_PROPERTIES = {
+    "display": (r"block|inline-block", "廣告 display 只能使用 block 或 inline-block。"),
+    "width": (r"[1-9][0-9]*px", "廣告寬高必須使用大於零的整數像素，例如 300px。"),
+    "height": (r"[1-9][0-9]*px", "廣告寬高必須使用大於零的整數像素，例如 300px。"),
+    "text-align": (r"center", "廣告 text-align 只能使用 center。"),
+}
+
+
+class AdUnit(TypedDict):
+    """從官方廣告單元代碼擷取出來、可以安全交給模板的欄位。"""
+
+    client: str
+    ad_slot: str
+    attributes: list[tuple[str, str]]
+    style: str
 
 
 def _invalid(message):
@@ -180,24 +198,26 @@ def _loader_client(element):
     return match.group(1)
 
 
+def _ad_slot(value):
+    if value is None or not re.fullmatch(r"[0-9]+", value):
+        _invalid("AdSense 廣告單元 ID 必須只包含數字。")
+    return value
+
+
 def _style(value, ad_format=None):
     if value is None:
         _invalid("AdSense 廣告單元必須包含官方的 style 屬性。")
     properties = {}
-    declarations = value.strip().removesuffix(";").split(";")
-    for declaration in declarations:
+    for declaration in value.strip().removesuffix(";").split(";"):
         name, separator, css_value = declaration.partition(":")
         name, css_value = name.strip().lower(), css_value.strip().lower()
-        if not separator or name not in {"display", "width", "height", "text-align"}:
+        if not separator or name not in _STYLE_PROPERTIES:
             _invalid("廣告樣式只接受 display、固定像素寬高與 text-align:center。")
         if name in properties:
             _invalid("廣告樣式不可包含重複的 CSS 屬性。")
-        if name == "display" and css_value not in {"block", "inline-block"}:
-            _invalid("廣告 display 只能使用 block 或 inline-block。")
-        if name in {"width", "height"} and not re.fullmatch(r"[1-9][0-9]*px", css_value):
-            _invalid("廣告寬高必須使用大於零的整數像素，例如 300px。")
-        if name == "text-align" and css_value != "center":
-            _invalid("廣告 text-align 只能使用 center。")
+        pattern, message = _STYLE_PROPERTIES[name]
+        if not re.fullmatch(pattern, css_value):
+            _invalid(message)
         properties[name] = css_value
     if "display" not in properties:
         _invalid("廣告樣式必須指定 display:block 或 display:inline-block。")
@@ -205,10 +225,52 @@ def _style(value, ad_format=None):
     if ("width" in properties) != ("height" in properties) and not fluid_height:
         _invalid("固定尺寸廣告必須同時指定 width 與 height。")
     return ";".join(
-        f"{name}:{properties[name]}"
-        for name in ("display", "width", "height", "text-align")
-        if name in properties
+        f"{name}:{properties[name]}" for name in _STYLE_PROPERTIES if name in properties
     )
+
+
+def _unit_attributes(elements):
+    """整份代碼只能有一個 ins 廣告單元；回傳它的屬性。"""
+    units = [element for element in elements if element.tag == "ins"]
+    if len(units) != 1 or any(element.tag == "meta" for element in elements):
+        _invalid("廣告程式碼必須只包含一個 ins 廣告單元。")
+    attrs = units[0].attributes
+    allowed = _REQUIRED_UNIT_ATTRIBUTES | set(_OPTIONAL_UNIT_ATTRIBUTES)
+    if not _REQUIRED_UNIT_ATTRIBUTES.issubset(attrs) or set(attrs) - allowed:
+        _invalid("廣告單元缺少必要屬性，或含有不支援的 HTML 屬性。")
+    if attrs["class"] is None or attrs["class"].strip() != "adsbygoogle":
+        _invalid("廣告單元的 class 必須是 adsbygoogle。")
+    return attrs
+
+
+def _optional_attributes(attrs):
+    validated = []
+    for name, pattern in _OPTIONAL_UNIT_ATTRIBUTES.items():
+        if name not in attrs:
+            continue
+        value = attrs[name]
+        if value is None or not re.fullmatch(pattern, value):
+            _invalid(f"AdSense 的 {name} 屬性值格式不正確。")
+        validated.append((name, value))
+    return validated
+
+
+def _loader_publisher(elements):
+    """script 只能是一段官方 push 初始化，外加至多一個載入標籤；回傳載入標籤的發布商 ID 或 None。"""
+    loaders = []
+    pushes = 0
+    for element in elements:
+        if element.tag != "script":
+            continue
+        if "src" in element.attributes:
+            loaders.append(_loader_client(element))
+        elif element.attributes or not _PUSH_RE.fullmatch("".join(element.content).strip()):
+            _invalid("廣告初始化只接受官方的 adsbygoogle.push({}) 程式碼。")
+        else:
+            pushes += 1
+    if len(loaders) > 1 or pushes != 1:
+        _invalid("每個廣告單元只能有一段初始化程式，且最多一個載入標籤。")
+    return loaders[0] if loaders else None
 
 
 def parse_site_code(code):
@@ -228,57 +290,19 @@ def parse_site_code(code):
     return _publisher_id(element.attributes["content"])
 
 
-def parse_unit_code(code):
+def parse_unit_code(code) -> AdUnit | None:
     """擷取單一廣告欄位；空白回傳 None，絕不回傳原始 HTML 或 JavaScript。"""
     elements = _parse(code)
     if not elements:
         return None
-    units = [element for element in elements if element.tag == "ins"]
-    if len(units) != 1 or any(element.tag == "meta" for element in elements):
-        _invalid("廣告程式碼必須只包含一個 ins 廣告單元。")
-    attrs = units[0].attributes
-    required = {"class", "style", "data-ad-client", "data-ad-slot"}
-    if not required.issubset(attrs) or set(attrs) - required - set(_UNIT_ATTRIBUTES):
-        _invalid("廣告單元缺少必要屬性，或含有不支援的 HTML 屬性。")
-    if attrs["class"] is None or attrs["class"].strip() != "adsbygoogle":
-        _invalid("廣告單元的 class 必須是 adsbygoogle。")
+    attrs = _unit_attributes(elements)
     client = _publisher_id(attrs["data-ad-client"])
-    slot = attrs["data-ad-slot"]
-    if slot is None or not re.fullmatch(r"[0-9]+", slot):
-        _invalid("AdSense 廣告單元 ID 必須只包含數字。")
-    validated = []
-    for name in _UNIT_ATTRIBUTES:
-        if name not in attrs:
-            continue
-        value = attrs[name]
-        valid = value is not None
-        if name == "data-ad-format":
-            valid = value in _AD_FORMATS
-        elif name == "data-full-width-responsive":
-            valid = value in {"true", "false"}
-        elif name == "data-ad-layout":
-            valid = value is not None and re.fullmatch(r"[a-z][a-z0-9-]{0,63}", value)
-        elif name == "data-ad-layout-key":
-            valid = value is not None and re.fullmatch(r"[A-Za-z0-9_+\-]{1,200}", value)
-        if not valid:
-            _invalid(f"AdSense 的 {name} 屬性值格式不正確。")
-        validated.append((name, value))
-    loaders = []
-    pushes = []
-    for element in elements:
-        if element.tag != "script":
-            continue
-        if "src" in element.attributes:
-            loaders.append(_loader_client(element))
-        else:
-            if element.attributes or not _PUSH_RE.fullmatch("".join(element.content).strip()):
-                _invalid("廣告初始化只接受官方的 adsbygoogle.push({}) 程式碼。")
-            pushes.append(element)
-    if len(loaders) > 1 or len(pushes) != 1:
-        _invalid("每個廣告單元只能有一段初始化程式，且最多一個載入標籤。")
-    if loaders and loaders[0] != client:
+    slot = _ad_slot(attrs["data-ad-slot"])
+    attributes = _optional_attributes(attrs)
+    loader = _loader_publisher(elements)
+    if loader is not None and loader != client:
         _invalid("AdSense 載入程式與廣告單元的發布商 ID 必須一致。")
     return {
-        "client": client, "ad_slot": slot, "attributes": validated,
+        "client": client, "ad_slot": slot, "attributes": attributes,
         "style": _style(attrs["style"], attrs.get("data-ad-format")),
     }

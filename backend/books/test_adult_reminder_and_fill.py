@@ -193,7 +193,7 @@ class AdultPromptFillTests(AdultFixtureMixin, TestCase):
             ("character_profile_suggestions", [book.pk, character.pk]),
             ("prop_profile_suggestions", [book.pk, prop.pk]),
         )
-        with patch("books.api.services.complete_chat", side_effect=complete):
+        with patch("books.services.complete_chat", side_effect=complete):
             for route, args in routes:
                 with self.subTest(route=route):
                     response = self.client.post(

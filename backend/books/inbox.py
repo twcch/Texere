@@ -10,6 +10,7 @@ from django.urls import reverse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
 
+from accounts.emailing import email_enabled
 from core.db_errors import is_lock_conflict
 from core.texts import site_text
 
@@ -52,14 +53,15 @@ def inbox_summary(request):
 @require_GET
 def inbox(request):
     rows, pref = sources(request.user)
-    entries = []
-    for kind, query in rows.items():
-        for row in query.filter(has_unseen_update=True)[:20]:
-            entries.append({"kind": kind, "id": row.pk, "title": row.title, "label": site_text("inbox." + kind),
-                            "at": row.latest_done_at})
+    entries = [
+        {
+            "kind": kind, "id": row.pk, "title": row.title,
+            "label": site_text("inbox." + kind), "at": row.latest_done_at,
+        }
+        for kind, query in rows.items()
+        for row in query.filter(has_unseen_update=True)[:20]
+    ]
     entries.sort(key=lambda row: (row["at"], row["kind"], row["id"]), reverse=True)
-    from accounts.emailing import email_enabled
-
     return render(request, "books/inbox.html", {
         "entries": entries, "inbox_preferences": pref,
         "digest_available": email_enabled() and bool(request.user.email_verified_at),
@@ -76,22 +78,29 @@ def inbox_preferences(request):
     return redirect("books:inbox")
 
 
+@transaction.atomic
+def _open_entry(user, kind, source_id):
+    """把這一筆標成已看過，回傳要帶讀者去的章節網址；來源關掉了或已經讀不到就是 404。"""
+    # 先以不改值的 UPDATE 鎖住會員列；不改會員欄位或即時餘額。
+    get_user_model().objects.filter(pk=user.pk, is_active=True).update(last_login=F("last_login"))
+    rows, _ = sources(user)
+    if kind not in rows:
+        raise Http404
+    row = get_object_or_404(rows[kind], pk=source_id)
+    _advance_seen(user, row.pk, row.latest_done_at)
+    number = Chapter.objects.published().filter(
+        book_id=row.pk, order__lte=row.latest_chapter_order,
+    ).count()
+    return reverse("books:reader_chapter", args=[row.pk, number]) + "?return_to=/my/inbox/"
+
+
 @login_required
 @require_POST
 def inbox_open(request, kind, source_id):
     if kind not in KINDS:
         raise Http404
     try:
-        with transaction.atomic():
-            # 先以不改值的 UPDATE 鎖住會員列；不改會員欄位或即時餘額。
-            get_user_model().objects.filter(pk=request.user.pk, is_active=True).update(last_login=F("last_login"))
-            rows, _ = sources(request.user)
-            if kind not in rows:
-                raise Http404
-            row = get_object_or_404(rows[kind], pk=source_id)
-            _advance_seen(request.user, row.pk, row.latest_done_at)
-            number = Chapter.objects.published().filter(book_id=row.pk, order__lte=row.latest_chapter_order).count()
-            destination = reverse("books:reader_chapter", args=[row.pk, number]) + "?return_to=/my/inbox/"
+        destination = _open_entry(request.user, kind, source_id)
     except OperationalError as exc:
         if not is_lock_conflict(exc):
             raise

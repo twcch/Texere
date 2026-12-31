@@ -70,7 +70,7 @@ class ChatTestCase(TestCase):
         stream = stream or fake_stream("好的", "，我懂了。")
         payload = {"text": text, "model_id": self.model.pk}
         payload.update(extra)
-        with patch("chat.api.llm.stream_chat", stream):
+        with patch("chat.responding.llm.stream_chat", stream):
             response = self.client.post(
                 reverse("api:conversation_messages", args=[conversation.pk]),
                 data=json.dumps(payload),
@@ -195,7 +195,7 @@ class ChatBillingTests(ChatTestCase):
         conversation = self.new_conversation()
 
         called = fake_stream("不該被呼叫")
-        with patch("chat.api.llm.stream_chat", called):
+        with patch("chat.responding.llm.stream_chat", called):
             response = self.client.post(
                 reverse("api:conversation_messages", args=[conversation.pk]),
                 data=json.dumps({"text": "嗨"}),
@@ -216,7 +216,7 @@ class ChatBillingTests(ChatTestCase):
             raise __import__("books.services", fromlist=["LlmError"]).LlmError("供應商掛了")
             yield  # pragma: no cover
 
-        with patch("chat.api.llm.stream_chat", boom):
+        with patch("chat.responding.llm.stream_chat", boom):
             response = self.client.post(
                 reverse("api:conversation_messages", args=[conversation.pk]),
                 data=json.dumps({"text": "嗨"}),
@@ -416,7 +416,7 @@ class BookInChatTests(ChatTestCase):
         conversation = self.new_conversation(book_id=self.book.pk)
 
         stream = fake_stream("好")
-        with patch("chat.api.llm.stream_chat", stream):
+        with patch("chat.responding.llm.stream_chat", stream):
             response = self.client.post(
                 reverse("api:conversation_messages", args=[conversation.pk]),
                 data=json.dumps({"text": "只送文字"}),

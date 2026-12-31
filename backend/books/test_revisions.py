@@ -192,7 +192,7 @@ class ChapterRevisionTests(TestCase):
         return generations(request, self.book.pk, self.chapter.pk)
 
     def generate(self, stream):
-        with patch("books.api.services.stream_chat", return_value=stream):
+        with patch("books.services.stream_chat", return_value=stream):
             response = self.start_generation()
             events = [json.loads(chunk.decode().removeprefix("data: ")) for chunk in response.streaming_content]
             response.close()
@@ -205,9 +205,9 @@ class ChapterRevisionTests(TestCase):
         self.assertEqual(self.chapter.generation_token, "")
 
     # 只驗單次模型呼叫；mock 回應很短，關掉未達字數續寫（另見 books.test_generation_continuation）。
-    @patch("books.endpoints.generation.CONTINUATION_MAX_ROUNDS", 0)
+    @patch("books.application.generation.writing.CONTINUATION_MAX_ROUNDS", 0)
     def test_timed_out_old_stream_cannot_overwrite_the_new_claim_with_the_same_original(self):
-        with patch("books.api.services.stream_chat", side_effect=[iter(["A 的前段", "A 的後段"]), iter(["B 的前段", "B 的後段"])]):
+        with patch("books.services.stream_chat", side_effect=[iter(["A 的前段", "A 的後段"]), iter(["B 的前段", "B 的後段"])]):
             first = self.start_generation()
             first_events = iter(first.streaming_content)
             next(first_events)
@@ -232,7 +232,7 @@ class ChapterRevisionTests(TestCase):
     def test_abandoning_an_unconsumed_old_response_cannot_release_the_new_claim(self):
         first = self.start_generation()
         self.expire_claim()
-        with patch("books.api.services.stream_chat", return_value=iter(["新的生成稿"])):
+        with patch("books.services.stream_chat", return_value=iter(["新的生成稿"])):
             second = self.start_generation()
             second_events = iter(second.streaming_content)
             next(second_events)
@@ -247,12 +247,12 @@ class ChapterRevisionTests(TestCase):
         self.assertEqual(self.chapter.content, "新的生成稿")
 
     # 只驗單次模型呼叫；mock 回應很短，關掉未達字數續寫（另見 books.test_generation_continuation）。
-    @patch("books.endpoints.generation.CONTINUATION_MAX_ROUNDS", 0)
+    @patch("books.application.generation.writing.CONTINUATION_MAX_ROUNDS", 0)
     def test_old_failed_stream_recovery_cannot_clear_the_new_claim(self):
         def broken():
             yield "舊的片段"
             raise RuntimeError("old failure")
-        with patch("books.api.services.stream_chat", side_effect=[broken(), iter(["新稿"])]):
+        with patch("books.services.stream_chat", side_effect=[broken(), iter(["新稿"])]):
             first = self.start_generation()
             first_events = iter(first.streaming_content)
             next(first_events)
@@ -272,7 +272,7 @@ class ChapterRevisionTests(TestCase):
         self.assertEqual(self.chapter.content, "新稿")
 
     def test_editing_title_or_prompt_while_generating_keeps_the_independent_claim(self):
-        with patch("books.api.services.stream_chat", return_value=iter(["合法完成稿"])):
+        with patch("books.services.stream_chat", return_value=iter(["合法完成稿"])):
             response = self.start_generation()
             events = iter(response.streaming_content)
             next(events)
@@ -291,7 +291,7 @@ class ChapterRevisionTests(TestCase):
         self.assertTrue(self.chapter.revisions.filter(content="AI 完成的新稿", source=ChapterRevision.Source.AI).exists())
 
     def test_ai_claim_version_failure_keeps_original_and_does_not_reserve_credits(self):
-        with patch("books.endpoints.generation.save_revision", side_effect=RevisionStorageError):
+        with patch("books.application.generation.claim.save_revision", side_effect=RevisionStorageError):
             response = self.start_generation()
         self.assertEqual(response.status_code, 503)
         self.chapter.refresh_from_db()
@@ -315,7 +315,7 @@ class ChapterRevisionTests(TestCase):
         """片段也存不進版本時，保留草稿的說明與失敗原因是同一句，不重複顯示兩遍。"""
         Chapter.objects.filter(pk=self.chapter.pk).update(content="", word_count=0, status=Chapter.Status.DRAFT)
         with patch("books.revisions.save_revision", side_effect=RevisionStorageError), \
-                self.assertLogs("books.endpoints.generation", "ERROR"):
+                self.assertLogs("books.application.generation", "ERROR"):
             events = self.generate(iter(["版本存不下的新稿"]))
         self.assertEqual(events[-1]["error"], site_text("revision.failed"))
 

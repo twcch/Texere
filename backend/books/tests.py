@@ -1929,7 +1929,7 @@ class ExpandModeTests(TestCase):
             captured["messages"] = messages
             yield "加長後的內文段落。" + varied_text(441)
 
-        with patch("books.api.services.stream_chat", side_effect=fake_stream):
+        with patch("books.services.stream_chat", side_effect=fake_stream):
             response = self.generate({"mode": "expand", "extra_prompt": "多寫對白"})
             b"".join(response.streaming_content)
 
@@ -1943,7 +1943,7 @@ class ExpandModeTests(TestCase):
         self.assertEqual(self.chapter.status, Chapter.Status.DONE)
 
     # 只驗單次模型呼叫；mock 回應很短，關掉未達字數續寫（另見 books.test_generation_continuation）。
-    @patch("books.endpoints.generation.CONTINUATION_MAX_ROUNDS", 0)
+    @patch("books.application.generation.writing.CONTINUATION_MAX_ROUNDS", 0)
     def test_rewrite_mode_still_uses_the_generation_prompt(self):
         """重寫模式仍走一般的生成提示。"""
         captured = {}
@@ -1953,7 +1953,7 @@ class ExpandModeTests(TestCase):
             captured["messages"] = messages
             yield "重寫後的內文。"
 
-        with patch("books.api.services.stream_chat", side_effect=fake_stream):
+        with patch("books.services.stream_chat", side_effect=fake_stream):
             response = self.generate({"mode": "rewrite"})
             b"".join(response.streaming_content)
 
@@ -1969,7 +1969,7 @@ class ExpandModeTests(TestCase):
         self.user.credits = 55   # 夠付重寫（40）但不夠付延伸（60）
         self.user.save(update_fields=["credits"])
 
-        with patch("books.api.services.stream_chat") as mocked:
+        with patch("books.services.stream_chat") as mocked:
             response = self.generate({"mode": "expand"})
 
         self.assertEqual(response.status_code, 402)
@@ -2008,7 +2008,7 @@ class GenerationBillingCapTests(TestCase):
     def test_a_long_output_never_charges_past_the_estimate(self):
         """模型寫超過時，超出的部分不加收——畫面上的預估就是單次上限。"""
         # 目標 4,000 字（預估 40）；模型照「至少」寫了 6,000 字（未封頂是 60）
-        with patch("books.api.services.stream_chat", return_value=iter([varied_text(6000)])):
+        with patch("books.services.stream_chat", return_value=iter([varied_text(6000)])):
             response = self.post()
             b"".join(response.streaming_content)
 
@@ -2030,7 +2030,7 @@ class GenerationBillingCapTests(TestCase):
             yield "偷" * 2000   # 已送到瀏覽器的 2,000 字
             yield "後面還有"
 
-        with patch("books.api.services.stream_chat", side_effect=fake_stream):
+        with patch("books.services.stream_chat", side_effect=fake_stream):
             response = self.post()
             next(iter(response.streaming_content))   # 收到第一段後就斷線
             response.close()   # 觸發 GeneratorExit，等同瀏覽器中斷連線
@@ -2208,7 +2208,7 @@ class FillReferenceContextTests(TestCase):
             captured["messages"] = messages
             return json.dumps({"fields": [], "supplement": ""})
 
-        with patch("books.api.services.complete_chat", side_effect=fake):
+        with patch("books.services.complete_chat", side_effect=fake):
             self.client.post(
                 url,
                 data=json.dumps({
@@ -2715,11 +2715,11 @@ class CharacterAiNotesTests(TestCase):
             else None
         )
         complete_patch = (
-            patch("books.api.services.complete_chat", side_effect=complete)
+            patch("books.services.complete_chat", side_effect=complete)
             if complete is not None
-            else patch("books.api.services.complete_chat", return_value=json.dumps(ai_result))
+            else patch("books.services.complete_chat", return_value=json.dumps(ai_result))
         )
-        with patch("books.api.services.stream_chat", return_value=iter([content])), complete_patch as mocked:
+        with patch("books.services.stream_chat", return_value=iter([content])), complete_patch as mocked:
             response = self.client.post(
                 self.generation_url,
                 data=json.dumps({}),

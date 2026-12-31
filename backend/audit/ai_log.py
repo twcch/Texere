@@ -17,13 +17,14 @@ from __future__ import annotations
 import logging
 import time
 import uuid
+from contextlib import contextmanager
 from typing import Any
 
 from django.db import DatabaseError
 from django.utils import timezone
 
 from .models import AiCallLog
-from .services import ensure_request_id, storable_text
+from .services import ensure_request_id, signed_in_user, storable_text
 
 logger = logging.getLogger(__name__)
 
@@ -32,6 +33,21 @@ HARD_CHAR_LIMIT = 1_000_000
 
 # 送出的 payload 裡這些鍵不保存（目前 payload 本來就不含機密，這是防呆）
 SECRET_PARAM_KEYS = ("api_key", "apikey", "authorization", "key", "token")
+
+
+@contextmanager
+def _fail_open(database_failure: str):
+    """稽核失敗絕不能反過來弄壞正在生成的那一章。
+
+    寫紀錄的任何例外都只留在 log 檔裡，不往上拋——少一筆紀錄是小事，
+    因為記帳出錯而讓作者的整章生成中斷是大事。
+    """
+    try:
+        yield
+    except DatabaseError:
+        logger.exception(database_failure)
+    except Exception:
+        logger.exception("Unexpected AI call logging failure")
 
 
 def _limit() -> int:
@@ -104,27 +120,18 @@ class _NullRecorder:
     log = None
     enabled = False
 
-    def request_sent(self, **kwargs):
+    def _ignore(self, *args, **kwargs) -> None:
         """不記錄時什麼都不做。"""
 
-    def append_delta(self, delta):
-        """不記錄時什麼都不做。"""
-
-    def response_received(self, **kwargs):
-        """不記錄時什麼都不做。"""
-
-    def failed(self, exc, **kwargs):
-        """不記錄時什麼都不做。"""
-
-    def disconnected(self, **kwargs):
-        """不記錄時什麼都不做。"""
-
-    def finish(self, **kwargs):
-        """不記錄時什麼都不做。"""
+    request_sent = append_delta = response_received = failed = disconnected = finish = _ignore
 
 
 class AiCallRecorder:
-    """一次 AI 呼叫的記錄。建立時先落地「送出什麼」，結束時補上「收回什麼」。"""
+    """一次 AI 呼叫的記錄。建立時先落地「送出什麼」，結束時補上「收回什麼」。
+
+    request_sent／append_delta／response_received 由服務層在傳輸途中填入，
+    failed／disconnected／finish 由 API 層結案。
+    """
 
     enabled = True
 
@@ -141,12 +148,10 @@ class AiCallRecorder:
         self._http_status: int | None = None
         self._closed = False
 
-    # ── 服務層填入 ────────────────────────────────────────────────────
     def request_sent(self, *, endpoint: str = "", payload: dict | None = None,
                      streaming: bool | None = None) -> None:
         """真正送出 HTTP 請求的當下，補上傳輸細節。"""
-        def apply():
-            """實際寫回資料庫的那一段，交給 _safe() 包住例外。"""
+        with _fail_open("Unable to persist AI call log"):
             limit = _limit()
             fields = []
             if endpoint:
@@ -173,8 +178,6 @@ class AiCallRecorder:
                 # 上面若沒寫成功就走不到這裡，結案時仍會整份補存。
                 del self.log.request_messages
 
-        self._safe(apply)
-
     def append_delta(self, delta: str) -> None:
         """串流逐段累積；不立刻寫入資料庫，結案時一次存。"""
         self._pieces.append(str(delta))
@@ -190,7 +193,6 @@ class AiCallRecorder:
         if http_status is not None:
             self._http_status = http_status
 
-    # ── API 層結案 ────────────────────────────────────────────────────
     def failed(self, exc: BaseException | str, *, http_status: int | None = None,
                charged_credits: int | None = None) -> None:
         """以失敗結案；已交付的有效片段仍保存實扣費用。"""
@@ -215,25 +217,15 @@ class AiCallRecorder:
         if self._closed:
             return
         self._closed = True
-
-        def apply():
-            """實際寫回資料庫的那一段，交給 _safe() 包住例外。"""
+        with _fail_open("Unable to persist AI call log"):
             limit = _limit()
             if response_text is not None:
                 self._pieces = [str(response_text)]
             body = "".join(self._pieces)
-            clipped, truncated = _clip(body, limit)
-            self.log.response_text = clipped
-            self.log.response_chars = len(body)
-            self.log.stream_chunks = self._chunks
-            self.log.truncated = self.log.truncated or truncated
-            combined = {**self._meta, **(meta or {})}
-            if combined:
-                self.log.response_meta = combined
-            resolved_status = status or (
+            self._set_response(body, limit, meta)
+            self.log.status = status or (
                 AiCallLog.Status.SUCCEEDED if body.strip() else AiCallLog.Status.FAILED
             )
-            self.log.status = resolved_status
             if error_type:
                 self.log.error_type = error_type[:80]
             if error_message:
@@ -249,20 +241,25 @@ class AiCallRecorder:
             self.log.duration_ms = int((time.monotonic() - self._started) * 1000)
             self.log.save()
 
-        self._safe(apply)
+    def _set_response(self, body: str, limit: int, meta: dict | None) -> None:
+        """收回的原文截到保存上限；真實字數、分段數與中繼資料照實記。"""
+        clipped, truncated = _clip(body, limit)
+        self.log.response_text = clipped
+        self.log.response_chars = len(body)
+        self.log.stream_chunks = self._chunks
+        self.log.truncated = self.log.truncated or truncated
+        combined = {**self._meta, **(meta or {})}
+        if combined:
+            self.log.response_meta = combined
 
-    def _safe(self, action) -> None:
-        """稽核失敗絕不能反過來弄壞正在生成的那一章。
 
-        寫紀錄的任何例外都只留在 log 檔裡，不往上拋——少一筆紀錄是小事，
-        因為記帳出錯而讓作者的整章生成中斷是大事。
-        """
-        try:
-            action()
-        except DatabaseError:
-            logger.exception("Unable to persist AI call log")
-        except Exception:
-            logger.exception("Unexpected AI call logging failure")
+def _acting_user(request, actor) -> tuple[int | None, str]:
+    """這次呼叫記在誰名下：呼叫端指名的 actor 優先，沒有才看發出請求的登入會員。"""
+    if actor is None and request is not None:
+        actor = signed_in_user(request)
+    actor_id = actor.pk if getattr(actor, "is_authenticated", False) else None
+    actor_label = actor.get_username() if actor_id else ""
+    return actor_id, actor_label
 
 
 def start_call(
@@ -285,13 +282,8 @@ def start_call(
     """
     if not logging_enabled():
         return _NullRecorder()
-    try:
-        if actor is None and request is not None:
-            candidate = getattr(request, "user", None)
-            if getattr(candidate, "is_authenticated", False):
-                actor = candidate
-        actor_id = actor.pk if getattr(actor, "is_authenticated", False) else None
-        actor_label = actor.get_username() if actor_id else ""
+    with _fail_open("Unable to open AI call log"):
+        actor_id, actor_label = _acting_user(request, actor)
         log = AiCallLog.objects.create(
             request_id=ensure_request_id(request) if request is not None else uuid.uuid4(),
             actor_id=actor_id,
@@ -311,8 +303,4 @@ def start_call(
             ),
         )
         return AiCallRecorder(log)
-    except DatabaseError:
-        logger.exception("Unable to open AI call log")
-    except Exception:
-        logger.exception("Unexpected AI call logging failure")
     return _NullRecorder()

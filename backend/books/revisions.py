@@ -2,7 +2,10 @@
 import hashlib
 import json
 import re
+from contextlib import contextmanager
+from dataclasses import asdict, dataclass
 from datetime import timedelta
+from functools import cached_property
 
 from django.db import DatabaseError, IntegrityError, OperationalError, transaction
 from django.http import Http404
@@ -49,30 +52,75 @@ def clean_edit_session(value):
     return value if _EDIT_SESSION.fullmatch(value) else ""
 
 
-def _merge_into_session(chapter, status, fingerprint, edit_session, baseline, now):
-    """同一工作階段、期限內且仍是最新一筆時，就地更新編修前快照；任何條件不符就回 None。
+@dataclass(frozen=True)
+class _Snapshot:
+    """章節此刻要留進版本的內容；指紋相同就是同一份稿，不另存一列。"""
 
-    編修前快照若是 AI 原稿、舊資料或其他分頁建立的列，工作階段不同，不會被覆寫。
-    指紋與其他列相同（改回某個舊版本）時保留那一列，不合併也不報錯。
+    title: str
+    content: str
+    status: str
+    word_count: int
+    model_used_id: int | None
+
+    @classmethod
+    def of(cls, chapter) -> "_Snapshot":
+        status = chapter.status
+        if status == Chapter.Status.GENERATING:
+            status = chapter.prior_status or Chapter.Status.DRAFT
+        return cls(
+            chapter.title, chapter.content, status, chapter.word_count, chapter.model_used_id,
+        )
+
+    @cached_property
+    def fingerprint(self) -> str:
+        return _digest([self.title, self.content, self.status, self.word_count, self.model_used_id])
+
+
+@contextmanager
+def _storage_transaction():
+    """版本與正文在同一筆交易裡寫；資料庫出錯時整筆回滾，換成呼叫端認得的例外。"""
+    try:
+        with transaction.atomic():
+            yield
+    except DatabaseError as exc:
+        raise RevisionStorageError from exc
+
+
+def _open_checkpoint(baseline, edit_session, now) -> bool:
+    """編修前快照是不是這個工作階段還在期限內的那一筆。
+
+    AI 原稿、舊資料或其他分頁建立的列，工作階段不同，不會被覆寫。
     """
     if not edit_session or baseline is None or baseline.edit_session != edit_session:
-        return None
+        return False
     if baseline.source != ChapterRevision.Source.MANUAL:
+        return False
+    return baseline.coalesce_until is not None and baseline.coalesce_until > now
+
+
+def _merge_into_session(chapter, snapshot, edit_session, baseline, now):
+    """同一工作階段、期限內且仍是最新一筆時，就地更新編修前快照；任何條件不符就回 None。
+
+    指紋與其他列相同（改回某個舊版本）時保留那一列，不合併也不報錯。
+    """
+    if not _open_checkpoint(baseline, edit_session, now):
         return None
-    if baseline.coalesce_until is None or baseline.coalesce_until <= now:
-        return None
-    if baseline.fingerprint == fingerprint:
+    if baseline.fingerprint == snapshot.fingerprint:
         return baseline
     newest = chapter.revisions.order_by("-created_at", "-pk").values_list("pk", flat=True).first()
     if newest != baseline.pk:
         return None
-    if ChapterRevision.objects.filter(chapter_id=chapter.pk, fingerprint=fingerprint).exists():
+    same_content = ChapterRevision.objects.filter(
+        chapter_id=chapter.pk, fingerprint=snapshot.fingerprint,
+    )
+    if same_content.exists():
         return None
     try:
         with transaction.atomic():
-            updated = ChapterRevision.objects.filter(pk=baseline.pk, fingerprint=baseline.fingerprint).update(
-                title=chapter.title, content=chapter.content, status=status, word_count=chapter.word_count,
-                model_used_id=chapter.model_used_id, fingerprint=fingerprint,
+            updated = ChapterRevision.objects.filter(
+                pk=baseline.pk, fingerprint=baseline.fingerprint,
+            ).update(
+                **asdict(snapshot), fingerprint=snapshot.fingerprint,
                 chapter_updated_at=chapter.updated_at, created_at=now,
             )
     except IntegrityError:
@@ -83,6 +131,13 @@ def _merge_into_session(chapter, status, fingerprint, edit_session, baseline, no
     return baseline
 
 
+def _drop_oldest(chapter) -> None:
+    """每章只留最近 MAX_REVISIONS 筆，超出的從最舊的刪起。"""
+    old_ids = list(chapter.revisions.values_list("pk", flat=True)[MAX_REVISIONS:])
+    if old_ids:
+        ChapterRevision.objects.filter(pk__in=old_ids).delete()
+
+
 def save_revision(chapter, source, *, edit_session="", baseline=None):
     """保存已存在的正文；重複快照不另建資料列，不會對空白草稿建立版本。
 
@@ -91,63 +146,64 @@ def save_revision(chapter, source, *, edit_session="", baseline=None):
     """
     if not chapter.content.strip():
         return None
-    status = chapter.status
-    if status == Chapter.Status.GENERATING:
-        status = chapter.prior_status or Chapter.Status.DRAFT
-    fingerprint = _digest([chapter.title, chapter.content, status,
-                           chapter.word_count, chapter.model_used_id])
+    snapshot = _Snapshot.of(chapter)
     session = edit_session if source == ChapterRevision.Source.MANUAL else ""
-    try:
-        with transaction.atomic():
-            now = timezone.now()
-            merged = _merge_into_session(chapter, status, fingerprint, session, baseline, now)
-            if merged is not None:
-                return merged
-            revision, _ = ChapterRevision.objects.get_or_create(
-                chapter_id=chapter.pk, fingerprint=fingerprint,
-                defaults={
-                    "title": chapter.title, "content": chapter.content, "status": status,
-                    "word_count": chapter.word_count, "model_used_id": chapter.model_used_id,
-                    "source": source, "chapter_updated_at": chapter.updated_at,
-                    "edit_session": session,
-                    "coalesce_until": now + COALESCE_WINDOW if session else None,
-                },
-            )
-            old_ids = list(chapter.revisions.values_list("pk", flat=True)[MAX_REVISIONS:])
-            if old_ids:
-                ChapterRevision.objects.filter(pk__in=old_ids).delete()
-            return revision
-    except DatabaseError as exc:
-        raise RevisionStorageError from exc
+    with _storage_transaction():
+        now = timezone.now()
+        merged = _merge_into_session(chapter, snapshot, session, baseline, now)
+        if merged is not None:
+            return merged
+        revision, _ = ChapterRevision.objects.get_or_create(
+            chapter_id=chapter.pk, fingerprint=snapshot.fingerprint,
+            defaults={
+                **asdict(snapshot),
+                "source": source, "chapter_updated_at": chapter.updated_at,
+                "edit_session": session,
+                "coalesce_until": now + COALESCE_WINDOW if session else None,
+            },
+        )
+        _drop_oldest(chapter)
+        return revision
+
+
+def _lock_for_restore(chapter_id, expected_version):
+    """鎖住要還原的章節；生成中不能動，預覽之後又被改過（版本 token 對不上）也不能。"""
+    chapter = Chapter.objects.select_for_update().filter(pk=chapter_id).first()
+    if chapter is None:
+        raise Http404
+    if chapter.status == Chapter.Status.GENERATING:
+        raise RevisionBusy
+    if chapter_version_token(chapter) != expected_version:
+        raise RevisionConflict
+    return chapter
+
+
+def _overwrite(chapter, revision) -> None:
+    """把章節改回某一版的內容並清掉生成狀態；寫入前章節又變了就是衝突。"""
+    values = {
+        "title": revision.title, "content": revision.content, "status": revision.status,
+        "word_count": revision.word_count, "model_used_id": revision.model_used_id,
+        "prior_status": "", "generation_token": "", "updated_at": timezone.now(),
+    }
+    changed = Chapter.objects.filter(
+        pk=chapter.pk, updated_at=chapter.updated_at,
+    ).exclude(status=Chapter.Status.GENERATING).update(**values)
+    if not changed:
+        raise RevisionConflict
+    for field, value in values.items():
+        setattr(chapter, field, value)
 
 
 def restore_revision(chapter_id, revision_id, expected_version):
     """在同一交易保存現稿並還原，CAS 守住其他分頁的新稿及生成權。"""
     try:
         with transaction.atomic():
-            chapter = Chapter.objects.select_for_update().filter(pk=chapter_id).first()
-            if chapter is None:
-                raise Http404
-            if chapter.status == Chapter.Status.GENERATING:
-                raise RevisionBusy
-            if chapter_version_token(chapter) != expected_version:
-                raise RevisionConflict
+            chapter = _lock_for_restore(chapter_id, expected_version)
             revision = ChapterRevision.objects.filter(pk=revision_id, chapter_id=chapter_id).first()
             if revision is None:
                 raise Http404
             save_revision(chapter, ChapterRevision.Source.RESTORE)
-            values = {
-                "title": revision.title, "content": revision.content, "status": revision.status,
-                "word_count": revision.word_count, "model_used_id": revision.model_used_id,
-                "prior_status": "", "generation_token": "", "updated_at": timezone.now(),
-            }
-            changed = Chapter.objects.filter(
-                pk=chapter.pk, updated_at=chapter.updated_at,
-            ).exclude(status=Chapter.Status.GENERATING).update(**values)
-            if not changed:
-                raise RevisionConflict
-            for field, value in values.items():
-                setattr(chapter, field, value)
+            _overwrite(chapter, revision)
             save_revision(chapter, ChapterRevision.Source.RESTORE)
             return chapter
     except OperationalError as exc:
@@ -160,15 +216,12 @@ def restore_revision(chapter_id, revision_id, expected_version):
 
 def write_generated_chapter(chapter, values, source, claim_token):
     """只由持有此生成權的串流寫入；版本失敗或刪除都不會 save() 復活章節。"""
-    try:
-        with transaction.atomic():
-            changed = Chapter.objects.filter(
-                pk=chapter.pk, status=Chapter.Status.GENERATING, generation_token=claim_token,
-            ).update(**values, generation_token="", updated_at=timezone.now())
-            if not changed:
-                raise RevisionConflict
-            chapter.refresh_from_db()
-            save_revision(chapter, source)
-            return chapter
-    except DatabaseError as exc:
-        raise RevisionStorageError from exc
+    with _storage_transaction():
+        changed = Chapter.objects.filter(
+            pk=chapter.pk, status=Chapter.Status.GENERATING, generation_token=claim_token,
+        ).update(**values, generation_token="", updated_at=timezone.now())
+        if not changed:
+            raise RevisionConflict
+        chapter.refresh_from_db()
+        save_revision(chapter, source)
+        return chapter

@@ -12,8 +12,8 @@ from accounts.models import User
 from audit.models import ActivityLog, AiCallLog
 from books import services
 from books.api import generations
-from books.endpoints import generation
-from books.endpoints.generation import (
+from books.application.generation import writing
+from books.application.generation.writing import (
     CONTINUATION_DONE_SENTINEL,
     CONTINUATION_MAX_ROUNDS,
     CONTINUATION_MIN_ADDED_CHARS,
@@ -49,7 +49,7 @@ def chunks(text: str, size: int = 40) -> list[str]:
 class SeamAndSentinelTests(SimpleTestCase):
     def test_constants(self):
         self.assertEqual((CONTINUATION_THRESHOLD, CONTINUATION_MAX_ROUNDS, CONTINUATION_MIN_ADDED_CHARS), (0.8, 2, 200))
-        self.assertIn(CONTINUATION_DONE_SENTINEL, generation.CONTINUATION_PROMPT.format(
+        self.assertIn(CONTINUATION_DONE_SENTINEL, writing.CONTINUATION_PROMPT.format(
             written=1, target=2, sentinel=CONTINUATION_DONE_SENTINEL,
         ))
 

@@ -17,7 +17,7 @@ from django.core.exceptions import ValidationError
 from django.db.models import Count, OuterRef, Subquery, Sum, TextField
 from django.db.models.functions import Coalesce, Length
 
-from core.admin_mixins import SaveChangedFieldsMixin
+from core.admin_mixins import ReadOnlyAdmin, SaveChangedFieldsMixin
 
 from . import catalog_admin, follow_admin  # noqa: F401
 from .age_access import meets_age_requirement
@@ -78,6 +78,38 @@ class AgeRestrictedContentAdminMixin:
         if obj is not None and chapters is not None:
             chapters.queryset = chapters.queryset.filter(book_id=obj.book_id)
         return form
+
+
+class MemberContentAdmin(
+    AgeRestrictedContentAdminMixin, NoDeleteAdminMixin, SaveChangedFieldsMixin, admin.ModelAdmin,
+):
+    """會員創作內容（作品、角色、物件、章節）的後台。
+
+    遵守年齡限制、不給硬刪，修改時只寫回動過的欄位。
+    """
+
+
+class BookPartAdminMixin:
+    """掛在作品底下的角色、物件與章節。"""
+
+    def get_readonly_fields(self, request, obj=None):
+        """建立之後就不能搬到別本書：父關聯一改，權限與章次全部錯亂。"""
+        fields = list(super().get_readonly_fields(request, obj))
+        if obj is not None:
+            fields.append("book")
+        return fields
+
+    @admin.display(description="擁有者", ordering="book__owner__username")
+    def book_owner(self, obj):
+        """作品的擁有者。處理客訴時最先要知道「這是誰的東西」。"""
+        return obj.book.owner
+
+
+@admin.display(description="內容節錄")
+def excerpt(sample):
+    """沒有標題的範文靠開頭幾十字分辨。"""
+    text = sample.content.strip()
+    return text[:40] + ("…" if len(text) > 40 else "")
 
 
 @admin.register(Genre)
@@ -215,7 +247,7 @@ class BookAdminForm(forms.ModelForm):
 
 
 @admin.register(Book)
-class BookAdmin(AgeRestrictedContentAdminMixin, NoDeleteAdminMixin, SaveChangedFieldsMixin, admin.ModelAdmin):
+class BookAdmin(MemberContentAdmin):
     """作品：巡檢用。章節、角色、物件以唯讀 inline 一併列出。"""
 
     form = BookAdminForm
@@ -300,7 +332,7 @@ class BookAdmin(AgeRestrictedContentAdminMixin, NoDeleteAdminMixin, SaveChangedF
 
 
 @admin.register(Character)
-class CharacterAdmin(AgeRestrictedContentAdminMixin, NoDeleteAdminMixin, SaveChangedFieldsMixin, admin.ModelAdmin):
+class CharacterAdmin(BookPartAdminMixin, MemberContentAdmin):
     """角色：巡檢用，清單直接提示是否已有 AI 註記。"""
 
     list_display = (
@@ -357,18 +389,6 @@ class CharacterAdmin(AgeRestrictedContentAdminMixin, NoDeleteAdminMixin, SaveCha
         ("建立與更新", {"fields": ("created_at", "updated_at"), "classes": ("collapse",)}),
     )
 
-    def get_readonly_fields(self, request, obj=None):
-        """建立之後就不能搬到別本書：父關聯一改，權限與章次全部錯亂。"""
-        fields = list(super().get_readonly_fields(request, obj))
-        if obj is not None:
-            fields.append("book")
-        return fields
-
-    @admin.display(description="擁有者", ordering="book__owner__username")
-    def book_owner(self, obj):
-        """作品的擁有者。處理客訴時最先要知道「這是誰的東西」。"""
-        return obj.book.owner
-
     @admin.display(boolean=True, description="有 AI 註記")
     def has_ai_notes(self, obj):
         """AI 是否已經替這個角色累積了故事進程。"""
@@ -376,7 +396,7 @@ class CharacterAdmin(AgeRestrictedContentAdminMixin, NoDeleteAdminMixin, SaveCha
 
 
 @admin.register(Prop)
-class PropAdmin(AgeRestrictedContentAdminMixin, NoDeleteAdminMixin, SaveChangedFieldsMixin, admin.ModelAdmin):
+class PropAdmin(BookPartAdminMixin, MemberContentAdmin):
     """物件：巡檢用。"""
 
     list_display = ("name", "book", "book_owner", "sort_order", "updated_at")
@@ -404,18 +424,6 @@ class PropAdmin(AgeRestrictedContentAdminMixin, NoDeleteAdminMixin, SaveChangedF
         ("建立與更新", {"fields": ("created_at", "updated_at"), "classes": ("collapse",)}),
     )
 
-    def get_readonly_fields(self, request, obj=None):
-        """建立之後就不能搬到別本書：父關聯一改，權限與章次全部錯亂。"""
-        fields = list(super().get_readonly_fields(request, obj))
-        if obj is not None:
-            fields.append("book")
-        return fields
-
-    @admin.display(description="擁有者", ordering="book__owner__username")
-    def book_owner(self, obj):
-        """作品的擁有者。處理客訴時最先要知道「這是誰的東西」。"""
-        return obj.book.owner
-
 
 class ChapterAdminForm(forms.ModelForm):
     class Meta:
@@ -428,7 +436,7 @@ class ChapterAdminForm(forms.ModelForm):
 
 
 @admin.register(Chapter)
-class ChapterAdmin(AgeRestrictedContentAdminMixin, NoDeleteAdminMixin, SaveChangedFieldsMixin, admin.ModelAdmin):
+class ChapterAdmin(BookPartAdminMixin, MemberContentAdmin):
     """章節：巡檢與必要時的人工修文。
 
     生成中的章節整組欄位鎖住——那一刻串流正要整段覆寫內文，這時手改等於白改。
@@ -486,9 +494,7 @@ class ChapterAdmin(AgeRestrictedContentAdminMixin, NoDeleteAdminMixin, SaveChang
 
     def get_readonly_fields(self, request, obj=None):
         """父關聯建立後鎖住；生成中時連內容欄位也一起鎖。"""
-        fields = list(super().get_readonly_fields(request, obj))
-        if obj is not None:
-            fields.append("book")
+        fields = super().get_readonly_fields(request, obj)
         if obj is not None and obj.status == Chapter.Status.GENERATING:
             fields.extend(["title", "prompt", "content", "order"])
         return fields
@@ -499,20 +505,14 @@ class ChapterAdmin(AgeRestrictedContentAdminMixin, NoDeleteAdminMixin, SaveChang
         工作台的 API 本來就會做這件事；後台是另一條路，不補上的話會出現
         「有內文卻還是草稿」或「字數對不上」這種讀者看得到的錯。
         """
-        # 後台若修正文，仍同步維護狀態與字數，避免繞過工作台造成資料不一致。
         if "content" in form.changed_data:
             obj.word_count = count_chars(obj.content)
             obj.status = Chapter.Status.DONE if obj.content.strip() else Chapter.Status.DRAFT
         super().save_model(request, obj, form, change)
 
-    @admin.display(description="擁有者", ordering="book__owner__username")
-    def book_owner(self, obj):
-        """作品的擁有者。處理客訴時最先要知道「這是誰的東西」。"""
-        return obj.book.owner
-
 
 @admin.register(ChapterRecap)
-class ChapterRecapAdmin(AgeRestrictedContentAdminMixin, NoDeleteAdminMixin, admin.ModelAdmin):
+class ChapterRecapAdmin(AgeRestrictedContentAdminMixin, ReadOnlyAdmin):
     """前情摘要只供巡檢：內容由作者頁與生成流程產生，後台不新增也不改寫。"""
 
     list_display = ("chapter", "model_name", "charged_credits", "source_word_count", "updated_at")
@@ -525,35 +525,19 @@ class ChapterRecapAdmin(AgeRestrictedContentAdminMixin, NoDeleteAdminMixin, admi
     )
     ordering = ("-updated_at",)
 
-    def has_add_permission(self, request):
-        return False
-
-    def has_change_permission(self, request, obj=None):
-        return False
-
 
 @admin.register(StyleSample)
-class StyleSampleAdmin(AgeRestrictedContentAdminMixin, NoDeleteAdminMixin, admin.ModelAdmin):
-    """參考範文只供巡檢：內容由作者頁維護，後台不新增、不改寫。"""
+class StyleSampleAdmin(AgeRestrictedContentAdminMixin, ReadOnlyAdmin):
+    """參考範文只供巡檢：內容由作者頁維護，後台不新增、不改寫。完整內容在明細頁唯讀。"""
 
-    list_display = ("book", "title", "excerpt", "is_active", "updated_at")
+    list_display = ("book", "title", excerpt, "is_active", "updated_at")
     list_select_related = ("book", "book__owner")
     list_filter = ("is_active",)
     search_fields = ("title", "book__title", "book__owner__username")
-    readonly_fields = ("book", "title", "focus", "content", "is_active", "fingerprint", "created_at", "updated_at")
+    readonly_fields = (
+        "book", "title", "focus", "content", "is_active", "fingerprint", "created_at", "updated_at",
+    )
     ordering = ("-updated_at",)
-
-    @admin.display(description="內容節錄")
-    def excerpt(self, obj):
-        """沒有標題的範文靠開頭幾十字分辨；完整內容在明細頁唯讀。"""
-        text = obj.content.strip()
-        return text[:40] + ("…" if len(text) > 40 else "")
-
-    def has_add_permission(self, request):
-        return False
-
-    def has_change_permission(self, request, obj=None):
-        return False
 
 
 class GenreStyleSampleForm(forms.ModelForm):
@@ -602,7 +586,7 @@ class GenreStyleSampleAdmin(AgeRestrictedContentAdminMixin, admin.ModelAdmin):
 
     genre_path = "genre"
     form = GenreStyleSampleForm
-    list_display = ("genre", "title", "excerpt", "char_count", "is_active", "updated_at")
+    list_display = ("genre", "title", excerpt, "char_count", "is_active", "updated_at")
     list_select_related = ("genre",)
     list_filter = ("is_active", "genre")
     search_fields = ("title", "focus", "content", "genre__name")
@@ -626,11 +610,6 @@ class GenreStyleSampleAdmin(AgeRestrictedContentAdminMixin, admin.ModelAdmin):
         ),
         ("建立與更新", {"fields": ("created_at", "updated_at"), "classes": ("collapse",)}),
     )
-
-    @admin.display(description="內容節錄")
-    def excerpt(self, obj):
-        text = obj.content.strip()
-        return text[:40] + ("…" if len(text) > 40 else "")
 
     @admin.display(description="字數")
     def char_count(self, obj):

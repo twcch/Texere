@@ -1,11 +1,9 @@
 """物件 CRUD、章節出場關聯與排序。"""
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
-from django.db.models import Max
 from django.http import JsonResponse
 from django.views.decorators.http import require_http_methods, require_POST
 
-from audit.services import set_audit_context
 from core.api import api_error, json_body
 from core.texts import site_text
 
@@ -19,17 +17,20 @@ from ..utils import (
     own_prop,
 )
 from .common import (
-    _clean_order_ids,
-    _part_json,
-    _save_part_relations,
-    _set_part_fields,
-    _update_order,
+    audit_target,
+    clean_order_ids,
+    next_position,
+    part_json,
+    save_part_relations,
+    set_part_fields,
+    update_order,
 )
 
 
 def _prop_json(prop) -> dict:
     """一個物件在 API 裡的形狀。物件沒有定位也沒有 AI 註記，比角色單純。"""
-    return _part_json(prop, "name", "summary", "profile")
+    return part_json(prop, "name", "summary", "profile")
+
 
 @login_required
 @require_POST
@@ -42,18 +43,34 @@ def prop_collection(request, book_id):
         )
     data = json_body(request)
     prop = Prop(book=book, name=site_text("prop.untitled"))
-    _set_part_fields(data, prop, MAX_PROP_PROFILE_CHARS)
-    prop.sort_order = (book.props.aggregate(m=Max("sort_order"))["m"] or 0) + 1
+    set_part_fields(data, prop, MAX_PROP_PROFILE_CHARS)
+    prop.sort_order = next_position(book.props)
     prop.save()
-    _save_part_relations(data, prop)
-    set_audit_context(
-        request,
-        target_type="prop",
-        target_id=prop.pk,
-        target_repr=f"物件 #{prop.pk}",
-        details={"book_id": book.pk},
-    )
+    save_part_relations(data, prop)
+    audit_target(request, "prop", prop.pk, details={"book_id": book.pk})
     return JsonResponse(_prop_json(prop), status=201)
+
+
+def _delete_prop(request, prop) -> JsonResponse:
+    prop_id = prop.pk
+    prop.delete()
+    audit_target(request, "prop", prop_id, details={"book_id": prop.book_id})
+    return JsonResponse({"id": prop_id})
+
+
+def _update_prop(request, prop) -> JsonResponse:
+    data = json_body(request)
+    fields = set_part_fields(data, prop, MAX_PROP_PROFILE_CHARS)
+    if fields:
+        prop.save(update_fields=fields + ["updated_at"])
+    if relations := save_part_relations(data, prop):
+        fields += relations
+        prop.save(update_fields=["updated_at"])
+    audit_target(
+        request, "prop", prop.pk, details={"book_id": prop.book_id, "changed_fields": fields},
+    )
+    return JsonResponse(_prop_json(prop))
+
 
 @login_required
 @require_http_methods(["PATCH", "DELETE"])
@@ -61,49 +78,22 @@ def prop_detail(request, book_id, prop_id):
     """PATCH 修改物件（送什麼改什麼）；DELETE 刪掉物件。"""
     prop = own_prop(request, book_id, prop_id)
     if request.method == "DELETE":
-        prop.delete()
-        set_audit_context(
-            request,
-            target_type="prop",
-            target_id=prop_id,
-            target_repr=f"物件 #{prop_id}",
-            details={"book_id": book_id},
-        )
-        return JsonResponse({"id": prop_id})
-    data = json_body(request)
-    fields = _set_part_fields(data, prop, MAX_PROP_PROFILE_CHARS)
-    if fields:
-        prop.save(update_fields=fields + ["updated_at"])
-    if relations := _save_part_relations(data, prop):
-        fields += relations
-        prop.save(update_fields=["updated_at"])
-    set_audit_context(
-        request,
-        target_type="prop",
-        target_id=prop.pk,
-        target_repr=f"物件 #{prop.pk}",
-        details={"book_id": book_id, "changed_fields": fields},
-    )
-    return JsonResponse(_prop_json(prop))
+        return _delete_prop(request, prop)
+    return _update_prop(request, prop)
+
 
 @login_required
 @require_http_methods(["PUT"])
 def prop_order(request, book_id):
     """PUT：整批調整物件順序；順序即寫進提示的順序。"""
     book = own_book(request, book_id)
-    ids = _clean_order_ids(json_body(request).get("ids"))
+    ids = clean_order_ids(json_body(request).get("ids"))
     existing = set(book.props.values_list("pk", flat=True))
     if ids is None or set(ids) != existing:
         return api_error("invalid_order", site_text("errors.invalid_order"), 400)
     with transaction.atomic():
-        _update_order(book.props.all(), ids)
-    set_audit_context(
-        request,
-        target_type="book",
-        target_id=book.pk,
-        target_repr=f"作品 #{book.pk}",
-        details={"prop_ids": ids},
-    )
+        update_order(book.props.all(), ids)
+    audit_target(request, "book", book.pk, details={"prop_ids": ids})
     return JsonResponse({"ids": ids})
 
 

@@ -26,10 +26,11 @@ from accounts.services import (
     PurchaseTerms,
     SupportPackPurchaseError,
     purchase_error,
-    purchase_error_message,
     purchase_support_pack,
+    require_member,
+    support_pack_id,
 )
-from core.dates import current_time as _current_time
+from core.dates import current_time
 from core.db_errors import is_lock_conflict
 from core.task_return import resolve_return_task
 from core.texts import site_text
@@ -51,6 +52,7 @@ QUERY_BLOCKED_KEY = "payments.ecpay.blocked_until"
 QUERY_SLOT_LOCK = 0x45435041   # 資料庫諮詢鎖的編號（ECPA），只要全站不重複
 # 舊制儲值單付款成功時的待人工處理原因。
 RETIRED_TOPUP_CODE = "coin_topup_retired"
+
 
 class PaymentRetryLater(Exception):
     """暫時性的失敗（資料庫忙碌、併發搶輸）：什麼都沒改，晚點再送一次就好。
@@ -107,22 +109,18 @@ def create_order(*, user, support_pack, config: ecpay.EcpayConfig, at=None, retu
     購買資格（販售窗、回購間隔、終身限購）開單時先檢查一次；付款確認入帳時再依下單快照檢查一次，
     付款前資格就變了（例如同時開了兩張單又都付款）的那張會停在待人工處理，不重複入帳。
     """
-    if user is None or not getattr(user, "is_authenticated", False) or not getattr(user, "pk", None):
-        raise purchase_error({"code": "authentication_required"})
-    try:
-        pack_id = int(getattr(support_pack, "pk", support_pack))
-    except (TypeError, ValueError) as exc:
-        raise purchase_error({"code": "not_found"}) from exc
-    at = _current_time(at)
+    require_member(user)
+    pack_id = support_pack_id(support_pack)
+    at = current_time(at)
     pack = SupportPack.objects.filter(pk=pack_id).first()
     if pack is None:
-        raise purchase_error({"code": "not_found"})
+        raise SupportPackPurchaseError.for_code("not_found")
     status = pack.purchase_status(user, at)
     if not status["can_purchase"]:
         raise purchase_error(status)
     if not pack.price_twd:
         # 免費禮包直接領取，不經金流；走到這裡代表呼叫端選錯入口。
-        raise SupportPackPurchaseError("free_pack", purchase_error_message("free_pack"))
+        raise SupportPackPurchaseError.for_code("free_pack")
     task = resolve_return_task(user, return_task)
     return PaymentOrder.objects.create(
         user=user,
@@ -181,99 +179,135 @@ def _settle(order: PaymentOrder, *, status: str, failure_code: str = "", **field
     return bool(updated)
 
 
+def _reloaded(order: PaymentOrder, *, changed: bool) -> PaymentOutcome:
+    """寫入之後重讀訂單，以它現在的狀態當這一次的結論。"""
+    order.refresh_from_db()
+    return PaymentOutcome(order, order.status, changed=changed)
+
+
+def _credit_order(order: PaymentOrder, at):
+    """照訂單下單當下的快照入帳，回傳購買紀錄；不能入帳時擲 SupportPackPurchaseError。"""
+    if order.kind != PaymentOrder.Kind.SUPPORT_PACK:
+        # 舊制儲值已停用：錢確實收到了，但沒有可入帳的項目，交給人工退款或補發，絕不自動入帳。
+        raise SupportPackPurchaseError(RETIRED_TOPUP_CODE, "")
+    terms = PurchaseTerms(
+        name=order.support_pack_name,
+        credits=order.credits,
+        price_twd=order.amount_twd,
+        action=site_text(
+            "tx.payment_purchase", pack=order.support_pack_name, order=order.merchant_trade_no,
+        ),
+    )
+    return purchase_support_pack(
+        user=order.user, support_pack=order.support_pack_id, at=at, terms=terms,
+    )
+
+
 def _grant(order: PaymentOrder, fields: dict, at) -> PaymentOutcome:
     """已確認付款成功：入帳並把訂單推進到已付款；不能入帳就轉待人工處理。"""
     payment = _payment_fields(fields)
     try:
         with transaction.atomic():
-            if order.kind != PaymentOrder.Kind.SUPPORT_PACK:
-                # 舊制儲值已停用：錢確實收到了，但沒有可入帳的項目，交給人工退款或補發，絕不自動入帳。
-                raise SupportPackPurchaseError(RETIRED_TOPUP_CODE, "")
-            terms = PurchaseTerms(
-                name=order.support_pack_name,
-                credits=order.credits,
-                price_twd=order.amount_twd,
-                action=site_text("tx.payment_purchase", pack=order.support_pack_name, order=order.merchant_trade_no),
-            )
-            ledger = {"purchase": purchase_support_pack(
-                user=order.user, support_pack=order.support_pack_id, at=at, terms=terms,
-            )}
+            purchase = _credit_order(order, at)
             # 購買紀錄與訂單狀態同一個 savepoint：訂單推不動（別條通知搶先了），
             # 剛剛那筆入帳整個撤回，不會多出一份點數。
-            if not _settle(order, status=PaymentOrder.Status.PAID, paid_at=at, **ledger, **payment):
+            paid = _settle(
+                order, status=PaymentOrder.Status.PAID, paid_at=at, purchase=purchase, **payment,
+            )
+            if not paid:
                 raise _AlreadySettled
     except _AlreadySettled:
-        order.refresh_from_db()
-        return PaymentOutcome(order, order.status, changed=False)
+        return _reloaded(order, changed=False)
     except SupportPackPurchaseError as exc:
         if exc.code == "purchase_conflict":
             # 資料庫忙碌或併發搶輸：什麼都沒寫進去，讓通知重送再來一次
             raise PaymentRetryLater(exc.code) from exc
-        if not _settle(order, status=PaymentOrder.Status.NEEDS_REVIEW, failure_code=exc.code, **payment):
-            order.refresh_from_db()
-            return PaymentOutcome(order, order.status, changed=False)
-        logger.warning(
-            "Paid ECPay order %s could not be credited: %s", order.merchant_trade_no, exc.code
+        held = _settle(
+            order, status=PaymentOrder.Status.NEEDS_REVIEW, failure_code=exc.code, **payment,
         )
-        order.refresh_from_db()
-        return PaymentOutcome(order, order.status, changed=True)
-    order.refresh_from_db()
-    return PaymentOutcome(order, order.status, changed=True)
+        if held:
+            logger.warning(
+                "Paid ECPay order %s could not be credited: %s", order.merchant_trade_no, exc.code
+            )
+        return _reloaded(order, changed=held)
+    return _reloaded(order, changed=True)
 
 
-def apply_payment_result(order: PaymentOrder, fields: dict, *, config: ecpay.EcpayConfig, at=None) -> PaymentOutcome:
+def _record_unpaid(order: PaymentOrder, fields: dict, code: str) -> PaymentOutcome:
+    """結果不是付款成功：還在等的保持等待付款，明確失敗的記為付款未完成。"""
+    if code in ecpay.NOT_YET_PAID_CODES:
+        # 還沒付款、綠界那邊還沒有這張單、或付款結果待確認：保持等待付款
+        return PaymentOutcome(order, "pending", changed=False)
+    if order.status == PaymentOrder.Status.FAILED and order.rtn_code == code:
+        return PaymentOutcome(order, order.status, changed=False)
+    _settle(
+        order,
+        status=PaymentOrder.Status.FAILED,
+        failure_code="payment_failed",
+        **_payment_fields(fields),
+    )
+    return _reloaded(order, changed=True)
+
+
+def _hold_amount_mismatch(order: PaymentOrder, fields: dict) -> PaymentOutcome:
+    """付款成功但金額和訂單不符：不照單入帳，轉待人工處理。"""
+    _settle(
+        order,
+        status=PaymentOrder.Status.NEEDS_REVIEW,
+        failure_code="amount_mismatch",
+        **_payment_fields(fields),
+    )
+    logger.warning(
+        "ECPay order %s paid %r but expected %s",
+        order.merchant_trade_no, fields.get("TradeAmt"), order.amount_twd,
+    )
+    return _reloaded(order, changed=True)
+
+
+def _apply_to_open_order(
+    order: PaymentOrder, fields: dict, *, config: ecpay.EcpayConfig, at,
+) -> PaymentOutcome:
+    """訂單已鎖住、還沒定案：依結果代碼入帳、記為付款未完成，或保持等待。"""
+    code = str(fields.get("RtnCode", fields.get("TradeStatus", "")) or "").strip()
+    if code != ecpay.RTN_CODE_PAID:
+        return _record_unpaid(order, fields, code)
+
+    if str(fields.get("SimulatePaid", "0")).strip() == "1":
+        if not config.accept_simulated_payments:
+            # 綠界後台的「模擬付款」：沒有真的收到錢，正式環境絕不入帳
+            PaymentOrder.objects.filter(pk=order.pk).update(simulate_paid=True, updated_at=at)
+            order.refresh_from_db()
+            return PaymentOutcome(order, "simulated_ignored", changed=False)
+        PaymentOrder.objects.filter(pk=order.pk).update(simulate_paid=True)
+        order.simulate_paid = True
+
+    if _as_int(fields.get("TradeAmt")) != order.amount_twd:
+        return _hold_amount_mismatch(order, fields)
+    return _grant(order, fields, at)
+
+
+def apply_payment_result(
+    order: PaymentOrder, fields: dict, *, config: ecpay.EcpayConfig, at=None,
+) -> PaymentOutcome:
     """套用一份**已驗章**的付款結果（ReturnURL、OrderResultURL 或查詢結果）。
 
     fields 的 RtnCode（或查詢結果的 TradeStatus）決定方向：
     成功 → 入帳；失敗 → 記為付款未完成；還沒付 → 不動。
     已經定案的訂單再收到結果一律不動（冪等），重複通知回 changed=False。
     """
-    at = _current_time(at)
-    if fields.get("MerchantID") != order.merchant_id or fields.get("MerchantTradeNo") != order.merchant_trade_no:
+    at = current_time(at)
+    if (
+        fields.get("MerchantID") != order.merchant_id
+        or fields.get("MerchantTradeNo") != order.merchant_trade_no
+    ):
         raise ValueError("付款結果與訂單不一致。")
 
-    code = str(fields.get("RtnCode", fields.get("TradeStatus", "")) or "").strip()
     try:
         with transaction.atomic():
             order = PaymentOrder.objects.select_for_update().select_related("user").get(pk=order.pk)
             if not order.is_open:
                 return PaymentOutcome(order, order.status, changed=False)
-
-            if code != ecpay.RTN_CODE_PAID:
-                if code in ecpay.NOT_YET_PAID_CODES:
-                    # 還沒付款、綠界那邊還沒有這張單、或付款結果待確認：保持等待付款
-                    return PaymentOutcome(order, "pending", changed=False)
-                if order.status == PaymentOrder.Status.FAILED and order.rtn_code == code:
-                    return PaymentOutcome(order, order.status, changed=False)
-                _settle(order, status=PaymentOrder.Status.FAILED, failure_code="payment_failed", **_payment_fields(fields))
-                order.refresh_from_db()
-                return PaymentOutcome(order, order.status, changed=True)
-
-            if str(fields.get("SimulatePaid", "0")).strip() == "1":
-                if not config.accept_simulated_payments:
-                    # 綠界後台的「模擬付款」：沒有真的收到錢，正式環境絕不入帳
-                    PaymentOrder.objects.filter(pk=order.pk).update(simulate_paid=True, updated_at=at)
-                    order.refresh_from_db()
-                    return PaymentOutcome(order, "simulated_ignored", changed=False)
-                PaymentOrder.objects.filter(pk=order.pk).update(simulate_paid=True)
-                order.simulate_paid = True
-
-            paid_amount = _as_int(fields.get("TradeAmt"))
-            if paid_amount != order.amount_twd:
-                _settle(
-                    order,
-                    status=PaymentOrder.Status.NEEDS_REVIEW,
-                    failure_code="amount_mismatch",
-                    **_payment_fields(fields),
-                )
-                logger.warning(
-                    "ECPay order %s paid %r but expected %s",
-                    order.merchant_trade_no, fields.get("TradeAmt"), order.amount_twd,
-                )
-                order.refresh_from_db()
-                return PaymentOutcome(order, order.status, changed=True)
-
-            return _grant(order, fields, at)
+            return _apply_to_open_order(order, fields, config=config, at=at)
     except OperationalError as exc:
         # 兩條通知同時寫入而死結時，PostgreSQL 會中止其中一筆；
         # atomic 已經整個回滾，讓呼叫端請綠界晚點重送。
@@ -313,7 +347,7 @@ def _throttle():
 def query_blocked(at=None) -> bool:
     """是不是還在綠界限流（403）後的 30 分鐘暫停期。"""
     blocked_until = _throttle().get(QUERY_BLOCKED_KEY)
-    return bool(blocked_until and _current_time(at).timestamp() < blocked_until)
+    return bool(blocked_until and current_time(at).timestamp() < blocked_until)
 
 
 def _claim_query_slot(at) -> bool:
@@ -332,7 +366,7 @@ def query_allowed(order: PaymentOrder, *, at=None) -> bool:
 
     全站間隔不在這裡看——它要在真正查詢前以 _claim_query_slot 原子佔位。
     """
-    at = _current_time(at)
+    at = current_time(at)
     if not order.is_open:
         return False
     if order.last_queried_at and at - order.last_queried_at < QUERY_MIN_INTERVAL:
@@ -346,7 +380,7 @@ def reconcile_order(order: PaymentOrder, *, config: ecpay.EcpayConfig, at=None, 
     受節流保護：force 只略過「同一張單 30 秒」的間隔，全站間隔與限流暫停照樣遵守；
     沒有查就回 None。查詢失敗擲 ecpay.EcpayError，被綠界限流時整站暫停查詢 30 分鐘。
     """
-    at = _current_time(at)
+    at = current_time(at)
     if not order.is_open:
         return None
     if force:

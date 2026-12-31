@@ -4,7 +4,9 @@ import json
 import logging
 import re
 import time
+from dataclasses import dataclass
 from datetime import timedelta
+from typing import Any
 from uuid import UUID
 
 from django.db import IntegrityError, OperationalError, transaction
@@ -28,6 +30,9 @@ logger = logging.getLogger(__name__)
 IDEA_ESTIMATE_CHARS = 1_800
 IDEA_MAX_TOKENS = 4_096
 IDEA_LEASE = timedelta(minutes=15)
+# 搶收據遇到鎖定衝突時最多嘗試幾次。
+_CLAIM_ATTEMPTS = 4
+_CONTEXT_VERSION = re.compile(r"[0-9a-f]{64}")
 
 
 class _InsufficientCredits(Exception):
@@ -35,6 +40,10 @@ class _InsufficientCredits(Exception):
 
 
 class _RequestInvalid(Exception):
+    """請求欄位不合規格，或與先前同一把鑰匙的請求對不上。"""
+
+
+class _InstructionTooLong(Exception):
     pass
 
 
@@ -44,6 +53,7 @@ def _idea_error(code, message, status, *, billing_state="not_charged", **extra):
 
 
 def _request_key(raw):
+    """鑰匙只收 "auto" 或 UUID；回正規化後的字串，不合規格回 None。"""
     if raw == "auto":
         return "auto"
     if not isinstance(raw, str) or len(raw) > 64:
@@ -59,7 +69,56 @@ def _context_hash(messages, model, max_tokens):
     return hashlib.sha256(json.dumps(payload, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
 
 
+@dataclass(frozen=True)
+class _IdeaRequest:
+    """一次構想請求：為誰構思，以及用來辨認重送的幾把鑰匙。"""
+
+    request: Any
+    book: Any
+    resource: Any
+    scope: str
+    instruction: str
+    # 同一把 request_key 永遠對到同一份收據；"auto" 表示依脈絡內容去重。
+    request_key: str
+    # 前端每送出一次就換一把；同一把重送時回原本那一份，不再扣款。
+    attempt_key: str | None
+    # 前端指名要哪一份脈絡的結果（context_version）。
+    version: str | None
+
+    @classmethod
+    def parse(cls, request, book, resource, scope, data) -> "_IdeaRequest":
+        instruction = data.get("instruction", "")
+        request_key = _request_key(data.get("request_key", "auto"))
+        attempt_key = _request_key(data["attempt_key"]) if "attempt_key" in data else None
+        if (not isinstance(instruction, str) or request_key is None
+                or ("attempt_key" in data and attempt_key in (None, "auto"))):
+            raise _RequestInvalid
+        if len(instruction) > MAX_AI_INSTRUCTION_CHARS:
+            raise _InstructionTooLong
+        version = data.get("context_version")
+        if version is not None and (not isinstance(version, str) or _CONTEXT_VERSION.fullmatch(version) is None):
+            raise _RequestInvalid
+        return cls(request, book, resource, scope, instruction, request_key, attempt_key, version)
+
+    @property
+    def user(self):
+        return self.request.user
+
+    @property
+    def identity(self) -> dict:
+        """收據的歸屬：誰、哪本書的哪個對象、哪一把 request_key。"""
+        return {
+            "user": self.user, "book": self.book, "scope": self.scope,
+            "resource_id": self.resource.pk, "request_key": self.request_key,
+        }
+
+    @property
+    def target_type(self) -> str:
+        return "book" if self.scope == "global" else self.scope
+
+
 def _attempt_batch(user, attempt_key, identity):
+    """這把 attempt_key 先前綁定的收據；綁的是別的對象時視為不合法的重送。"""
     if attempt_key is None:
         return None
     attempt = PromptIdeaAttempt.objects.filter(user=user, attempt_key=attempt_key).select_related("batch").first()
@@ -74,6 +133,7 @@ def _attempt_batch(user, attempt_key, identity):
 
 
 def _bind_attempt(user, attempt_key, batch, identity):
+    """把這把 attempt_key 綁到收據上；同一把鑰匙已先綁了別份時，回先綁的那一份。"""
     if attempt_key is None:
         return batch
     try:
@@ -90,20 +150,35 @@ def _bind_attempt(user, attempt_key, batch, identity):
         return original
 
 
+def _receipt_filter(lookup: dict) -> dict:
+    """指名 request_key 的請求不看脈絡：同一把鑰匙永遠對到同一份收據。"""
+    if lookup["request_key"] == "auto":
+        return lookup
+    return {key: value for key, value in lookup.items() if key != "context_hash"}
+
+
+def _existing_receipt(user, lookup, attempt_key):
+    """同一次嘗試或同一份脈絡已經有收據時回它，沒有回 None。"""
+    original = _attempt_batch(user, attempt_key, lookup)
+    if original is not None:
+        return original
+    batch = PromptIdeaBatch.objects.filter(**_receipt_filter(lookup)).first()
+    if batch is None:
+        return None
+    return _bind_attempt(user, attempt_key, batch, lookup)
+
+
 def _claim(user, lookup, model, estimate, attempt_key=None):
-    """只有建立唯一收據的請求能預扣與呼叫模型；鎖定衝突不建立第二份。"""
-    for attempt in range(4):
+    """只有建立唯一收據的請求能預扣與呼叫模型；鎖定衝突不建立第二份。
+
+    回傳（收據, 是不是這個請求建立的）。
+    """
+    for attempt in range(_CLAIM_ATTEMPTS):
         try:
             with transaction.atomic():
-                original = _attempt_batch(user, attempt_key, lookup)
-                if original is not None:
-                    return original, False
-                matching = lookup if lookup["request_key"] == "auto" else {
-                    key: value for key, value in lookup.items() if key != "context_hash"
-                }
-                batch = PromptIdeaBatch.objects.filter(**matching).first()
-                if batch is not None:
-                    return _bind_attempt(user, attempt_key, batch, lookup), False
+                existing = _existing_receipt(user, lookup, attempt_key)
+                if existing is not None:
+                    return existing, False
                 batch = PromptIdeaBatch.objects.create(
                     **lookup, model_ref=model.openrouter_id, model_name=model.name,
                     estimated_credits=estimate,
@@ -115,15 +190,12 @@ def _claim(user, lookup, model, estimate, attempt_key=None):
                 return batch, True
         except IntegrityError:
             # 唯一約束的輸家重查贏家的同一份收據。
-            original = _attempt_batch(user, attempt_key, lookup)
-            if original is not None:
-                return original, False
-            batch = PromptIdeaBatch.objects.filter(**matching).first()
-            if batch is not None:
-                return _bind_attempt(user, attempt_key, batch, lookup), False
-            raise
+            existing = _existing_receipt(user, lookup, attempt_key)
+            if existing is None:
+                raise
+            return existing, False
         except OperationalError as error:
-            if not is_lock_conflict(error) or attempt == 3:
+            if not is_lock_conflict(error) or attempt == _CLAIM_ATTEMPTS - 1:
                 raise
             time.sleep(0.03 * (attempt + 1))
 
@@ -166,6 +238,7 @@ def recover_stale_idea_batches(user, limit=100):
 
 
 def _ready(user, batch, *, cached):
+    """已完成的收據：重送拿到的是同一份構想，不再扣款。"""
     user.refresh_from_db(fields=["credits"])
     return JsonResponse({
         "status": "ready", "ideas": batch.ideas, "balance": user.credits,
@@ -175,6 +248,7 @@ def _ready(user, batch, *, cached):
 
 
 def _replay(user, batch):
+    """照收據目前的狀態回應：完成、失敗（已退款）或仍在進行；過期的先收回。"""
     if batch.status == PromptIdeaBatch.Status.PENDING:
         _fail(user, batch, code="ideas_expired", message=site_text("ideas.expired"), expired=True)
     if batch.status == PromptIdeaBatch.Status.SUCCEEDED:
@@ -218,10 +292,11 @@ def _finish(user, batch, ideas, cost, scope):
     return bool(updated)
 
 
-def _audit(request, batch, scope, resource, *, cached):
+def _audit(asked: _IdeaRequest, batch, *, cached: bool) -> None:
+    scope, resource = asked.scope, asked.resource
     set_audit_context(
-        request, category=ActivityLog.Category.AI, action="ai.prompt_ideas_requested",
-        description="取得 AI 構想建議", target_type="book" if scope == "global" else scope,
+        asked.request, category=ActivityLog.Category.AI, action="ai.prompt_ideas_requested",
+        description="取得 AI 構想建議", target_type=asked.target_type,
         target_id=resource.pk, target_repr=f"{'作品' if scope == 'global' else scope} #{resource.pk}",
         details={
             "batch_id": batch.pk, "scope": scope, "cached": cached,
@@ -235,86 +310,89 @@ def run_prompt_ideas(request, *, book, resource, scope, data):
         return _run_prompt_ideas(request, book=book, resource=resource, scope=scope, data=data)
     except _RequestInvalid:
         return _idea_error("ideas_request_invalid", site_text("ideas.request_invalid"), 400)
+    except _InstructionTooLong:
+        return _idea_error(
+            "instruction_too_long", site_text("dialog.ai_fill_too_long", limit=MAX_AI_INSTRUCTION_CHARS), 400,
+        )
     except OperationalError as error:
         if not is_lock_conflict(error):
             raise
         return _idea_error("ideas_busy", site_text("ideas.busy"), 503, billing_state="unknown")
 
 
-def _run_prompt_ideas(request, *, book, resource, scope, data):
-    """只取得五份候選構想；不改動書名、提示、正文、角色或物件。"""
-    instruction = data.get("instruction", "")
-    request_key = _request_key(data.get("request_key", "auto"))
-    attempt_key = _request_key(data["attempt_key"]) if "attempt_key" in data else None
-    if (not isinstance(instruction, str) or request_key is None
-            or ("attempt_key" in data and attempt_key in (None, "auto"))):
-        return _idea_error("ideas_request_invalid", site_text("ideas.request_invalid"), 400)
-    if len(instruction) > MAX_AI_INSTRUCTION_CHARS:
-        return _idea_error(
-            "instruction_too_long", site_text("dialog.ai_fill_too_long", limit=MAX_AI_INSTRUCTION_CHARS), 400,
-        )
-    identity = {
-        "user": request.user, "book": book, "scope": scope,
-        "resource_id": resource.pk, "request_key": request_key,
-    }
-    version = data.get("context_version")
-    if version is not None and (not isinstance(version, str) or re.fullmatch(r"[0-9a-f]{64}", version) is None):
-        raise _RequestInvalid
-    original = _attempt_batch(request.user, attempt_key, identity)
+def _earlier_receipt(asked: _IdeaRequest):
+    """不必重組脈絡就認得出來的舊收據：同一次嘗試、前端指名的脈絡版本，或同一把 request_key。"""
+    user, identity, version = asked.user, asked.identity, asked.version
+    original = _attempt_batch(user, asked.attempt_key, identity)
     if original is not None:
         if version is not None and version != original.context_hash:
             raise _RequestInvalid
-        _audit(request, original, scope, resource, cached=True)
-        return _replay(request.user, original)
+        return original
     if version is not None:
         frozen = PromptIdeaBatch.objects.filter(**identity, context_hash=version).first()
         if frozen is None:
-            return _idea_error("ideas_request_invalid", site_text("ideas.request_invalid"), 400)
-        frozen = _bind_attempt(request.user, attempt_key, frozen, identity)
+            raise _RequestInvalid
+        frozen = _bind_attempt(user, asked.attempt_key, frozen, identity)
         if frozen.context_hash != version:
             raise _RequestInvalid
-        _audit(request, frozen, scope, resource, cached=True)
-        return _replay(request.user, frozen)
-    if request_key != "auto":
+        return frozen
+    if asked.request_key != "auto":
         frozen = PromptIdeaBatch.objects.filter(**identity).first()
         if frozen is not None:
-            frozen = _bind_attempt(request.user, attempt_key, frozen, identity)
-            _audit(request, frozen, scope, resource, cached=True)
-            return _replay(request.user, frozen)
+            return _bind_attempt(user, asked.attempt_key, frozen, identity)
+    return None
+
+
+def _replay_cached(asked: _IdeaRequest, batch):
+    _audit(asked, batch, cached=True)
+    return _replay(asked.user, batch)
+
+
+def _run_prompt_ideas(request, *, book, resource, scope, data):
+    """只取得五份候選構想；不改動書名、提示、正文、角色或物件。"""
+    asked = _IdeaRequest.parse(request, book, resource, scope, data)
+    user = asked.user
+    earlier = _earlier_receipt(asked)
+    if earlier is not None:
+        return _replay_cached(asked, earlier)
+
     model = suggest_model_for(book)
     if model is None:
         return _idea_error("no_model", site_text("errors.no_model"), 400)
     config = SiteConfiguration.get()
     max_tokens = min(config.llm_max_tokens, IDEA_MAX_TOKENS)
-    messages = build_idea_messages(book, resource, scope, instruction)
-    lookup = {**identity, "context_hash": _context_hash(messages, model, max_tokens)}
+    messages = build_idea_messages(book, resource, scope, asked.instruction)
+    lookup = {**asked.identity, "context_hash": _context_hash(messages, model, max_tokens)}
     existing = PromptIdeaBatch.objects.filter(**lookup).first()
     if existing is not None:
-        existing = _bind_attempt(request.user, attempt_key, existing, identity)
-        _audit(request, existing, scope, resource, cached=True)
-        return _replay(request.user, existing)
+        return _replay_cached(asked, _bind_attempt(user, asked.attempt_key, existing, asked.identity))
     if not config.openrouter_api_key or not config.openrouter_api_key.strip():
         return _idea_error("no_api_key", site_text("errors.no_api_key"), 400)
     try:
         batch, owned = _claim(
-            request.user, lookup, model, model.estimate_cost(IDEA_ESTIMATE_CHARS), attempt_key=attempt_key,
+            user, lookup, model, model.estimate_cost(IDEA_ESTIMATE_CHARS), attempt_key=asked.attempt_key,
         )
     except _InsufficientCredits:
-        request.user.refresh_from_db(fields=["credits"])
+        user.refresh_from_db(fields=["credits"])
         return _idea_error(
-            "insufficient_credits", site_text("dialog.insufficient_title"), 402, balance=request.user.credits,
+            "insufficient_credits", site_text("dialog.insufficient_title"), 402, balance=user.credits,
         )
     except OperationalError as error:
         if not is_lock_conflict(error):
             raise
         return _idea_error("ideas_busy", site_text("ideas.busy"), 503, billing_state="unknown")
-    _audit(request, batch, scope, resource, cached=not owned)
+    _audit(asked, batch, cached=not owned)
     if not owned:
-        return _replay(request.user, batch)
+        return _replay(user, batch)
+    return _generate(asked, batch, model, config, messages, max_tokens)
 
+
+def _generate(asked: _IdeaRequest, batch, model, config, messages, max_tokens):
+    """持有收據的請求呼叫模型；失敗一律記在收據上並退款，再照收據回應。"""
+    user = asked.user
     record = start_call(
-        request=request, purpose=AiCallLog.Purpose.PROMPT_IDEAS, model=model,
-        target_type="book" if scope == "global" else scope, target_id=resource.pk,
+        request=asked.request, purpose=AiCallLog.Purpose.PROMPT_IDEAS, model=model,
+        target_type=asked.target_type, target_id=asked.resource.pk,
         target_repr=f"構想建議 #{batch.pk}", estimated_credits=batch.estimated_credits,
     )
     try:
@@ -325,23 +403,23 @@ def _run_prompt_ideas(request, *, book, resource, scope, data):
         ideas = parse_ideas(raw, record=record)
         written = "".join(str(idea[field]) for idea in ideas for field in ("title", "text", "reason"))
         cost = min(model.cost_for_chars(count_chars(written)), batch.estimated_credits)
-        completed = _finish(request.user, batch, ideas, cost, scope)
+        completed = _finish(user, batch, ideas, cost, asked.scope)
     except services.LlmError as error:
         record.failed(error)
         invalid = error.text_key == "ideas.invalid"
         _fail(
-            request.user, batch, code="ideas_invalid" if invalid else "llm_error",
+            user, batch, code="ideas_invalid" if invalid else "llm_error",
             message=services.llm_error_message(error) if error.text_key else site_text("ideas.failed"),
         )
-        return _replay(request.user, batch)
+        return _replay(user, batch)
     except Exception as error:
         record.failed(error)
         logger.exception("Unable to complete prompt idea batch %s", batch.pk)
-        _fail(request.user, batch, code="ideas_failed", message=site_text("ideas.failed"))
-        return _replay(request.user, batch)
+        _fail(user, batch, code="ideas_failed", message=site_text("ideas.failed"))
+        return _replay(user, batch)
     if not completed:
         record.failed(services.LlmError("構想批次已過期或作品已刪除。", text_key="ideas.expired"))
-        return _replay(request.user, batch)
+        return _replay(user, batch)
     record.finish(charged_credits=cost, meta={"ideas": len(ideas), "batch_id": batch.pk})
-    _audit(request, batch, scope, resource, cached=False)
-    return _ready(request.user, batch, cached=False)
+    _audit(asked, batch, cached=False)
+    return _ready(user, batch, cached=False)

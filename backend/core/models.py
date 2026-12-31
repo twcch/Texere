@@ -25,6 +25,16 @@ TEXT_CACHE_SECONDS = 300
 _text_snapshots: dict[str, tuple[str, dict]] = {}
 
 
+def invalidate_cache(key: str, using) -> None:
+    """寫入端的失效：現在清一次，交易提交後再清一次。
+
+    交易提交前，另一請求可能把舊資料重新快取；提交後再清除一次。
+    using 是這次寫入用的資料庫別名，提交回呼要掛在同一條連線的交易上。
+    """
+    cache.delete(key)
+    transaction.on_commit(lambda: cache.delete(key), using=using)
+
+
 def _text_snapshot(key: str, load) -> dict:
     """整張表的 {key: text}；內容沒變就沿用行程裡已經解好的那一份。
 
@@ -190,9 +200,7 @@ class SiteConfiguration(models.Model):
         """存檔時順手做兩件事：釘死主鍵維持單例，並讓快取失效。"""
         self.pk = 1  # 強制單例
         super().save(*args, **kwargs)
-        cache.delete(SITE_CONFIG_CACHE_KEY)
-        # 交易提交前，另一請求可能把舊資料重新快取；提交後再清除一次。
-        transaction.on_commit(lambda: cache.delete(SITE_CONFIG_CACHE_KEY), using=self._state.db)
+        invalidate_cache(SITE_CONFIG_CACHE_KEY, using=self._state.db)
 
     @classmethod
     def get(cls) -> "SiteConfiguration":
@@ -227,15 +235,13 @@ class SiteText(models.Model):
     def save(self, *args, **kwargs):
         """改了文案就讓整份快取失效，前台立刻換字。"""
         super().save(*args, **kwargs)
-        cache.delete(SITE_TEXT_CACHE_KEY)
-        transaction.on_commit(lambda: cache.delete(SITE_TEXT_CACHE_KEY), using=self._state.db)
+        invalidate_cache(SITE_TEXT_CACHE_KEY, using=self._state.db)
 
     def delete(self, using=None, keep_parents=False):
         """刪除同樣要失效，否則刪掉的文案還會在前台留著。"""
         using = using or router.db_for_write(type(self), instance=self)
         result = super().delete(using=using, keep_parents=keep_parents)
-        cache.delete(SITE_TEXT_CACHE_KEY)
-        transaction.on_commit(lambda: cache.delete(SITE_TEXT_CACHE_KEY), using=using)
+        invalidate_cache(SITE_TEXT_CACHE_KEY, using=using)
         return result
 
     @classmethod
@@ -261,8 +267,7 @@ class SiteText(models.Model):
                 key=key, defaults={"description": description, "text": text}
             )
             created += was_created
-        cache.delete(SITE_TEXT_CACHE_KEY)
-        transaction.on_commit(lambda: cache.delete(SITE_TEXT_CACHE_KEY), using=router.db_for_write(cls))
+        invalidate_cache(SITE_TEXT_CACHE_KEY, using=router.db_for_write(cls))
         return created
 
 
@@ -296,15 +301,13 @@ class SystemPrompt(models.Model):
     def save(self, *args, **kwargs):
         """提示詞一改，下一次生成就要用新的，所以存檔即失效快取。"""
         super().save(*args, **kwargs)
-        cache.delete(SYSTEM_PROMPT_CACHE_KEY)
-        transaction.on_commit(lambda: cache.delete(SYSTEM_PROMPT_CACHE_KEY), using=self._state.db)
+        invalidate_cache(SYSTEM_PROMPT_CACHE_KEY, using=self._state.db)
 
     def delete(self, using=None, keep_parents=False):
         """理論上刪不到（後台已關閉刪除），仍留一手以免快取殘留。"""
         using = using or router.db_for_write(type(self), instance=self)
         result = super().delete(using=using, keep_parents=keep_parents)
-        cache.delete(SYSTEM_PROMPT_CACHE_KEY)
-        transaction.on_commit(lambda: cache.delete(SYSTEM_PROMPT_CACHE_KEY), using=using)
+        invalidate_cache(SYSTEM_PROMPT_CACHE_KEY, using=using)
         return result
 
     @property
@@ -341,25 +344,15 @@ class SystemPrompt(models.Model):
         for order, (key, (name, description, text)) in enumerate(
             DEFAULT_SYSTEM_PROMPTS.items(), start=1
         ):
+            code_owned = {"name": name, "description": description, "sort_order": order}
             prompt, was_created = cls.objects.get_or_create(
-                key=key,
-                defaults={
-                    "name": name,
-                    "description": description,
-                    "text": text,
-                    "sort_order": order,
-                },
+                key=key, defaults={**code_owned, "text": text},
             )
             created += was_created
-            if not was_created and (
-                prompt.name,
-                prompt.description,
-                prompt.sort_order,
-            ) != (name, description, order):
-                cls.objects.filter(pk=prompt.pk).update(
-                    name=name, description=description, sort_order=order
-                )
+            if not was_created and any(
+                getattr(prompt, field) != value for field, value in code_owned.items()
+            ):
+                cls.objects.filter(pk=prompt.pk).update(**code_owned)
         if created:
-            cache.delete(SYSTEM_PROMPT_CACHE_KEY)
-            transaction.on_commit(lambda: cache.delete(SYSTEM_PROMPT_CACHE_KEY), using=router.db_for_write(cls))
+            invalidate_cache(SYSTEM_PROMPT_CACHE_KEY, using=router.db_for_write(cls))
         return created

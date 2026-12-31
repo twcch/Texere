@@ -66,32 +66,45 @@ def generate_chapter_recap(request, book_id, chapter_id):
     try:
         release_slot = acquire_generation_slot(request.user.pk)
     except SlotUnavailable as exc:
-        key = "errors.ai_busy_user" if exc.scope == "user" else "errors.ai_busy"
-        messages.error(request, site_text(key))
-        response = render(request, "books/recaps.html", _recaps_context(book, model), status=429)
-        response["Retry-After"] = str(RETRY_AFTER_SECONDS)
-        return response
+        return _busy_page(request, book, model, exc)
     try:
         recap = generate_recap(
             request=request, user=request.user, book=book, chapter=chapter, model=model,
             config=SiteConfiguration.get(),
         )
     except RecapError as exc:
-        set_audit_context(request, succeeded=False, target_type="chapter", target_id=chapter.pk,
-                          target_repr=f"章節 #{chapter.pk}", details={"book_id": book.pk, "error_code": exc.code})
+        _audit_chapter(
+            request, chapter, succeeded=False,
+            details={"book_id": book.pk, "error_code": exc.code},
+        )
         messages.error(request, exc.message())
         return redirect(destination)
     finally:
         release_slot()
-    set_audit_context(
-        request, action="chapter.recap_generated", target_type="chapter", target_id=chapter.pk,
-        target_repr=f"章節 #{chapter.pk}",
+    _audit_chapter(
+        request, chapter, action="chapter.recap_generated",
         details={"book_id": book.pk, "model_id": model.pk, "charged_credits": recap.charged_credits},
     )
     messages.success(request, site_text(
         "recap.success", no=chapter.display_no, title=chapter.title, cost=recap.charged_credits,
     ))
     return redirect(destination)
+
+
+def _busy_page(request, book, model, unavailable):
+    """名額滿了：留在摘要頁說明原因，並告訴瀏覽器多久之後再試。"""
+    key = "errors.ai_busy_user" if unavailable.scope == "user" else "errors.ai_busy"
+    messages.error(request, site_text(key))
+    response = render(request, "books/recaps.html", _recaps_context(book, model), status=429)
+    response["Retry-After"] = str(RETRY_AFTER_SECONDS)
+    return response
+
+
+def _audit_chapter(request, chapter, **event):
+    set_audit_context(
+        request, target_type="chapter", target_id=chapter.pk, target_repr=f"章節 #{chapter.pk}",
+        **event,
+    )
 
 
 @login_required

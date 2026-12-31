@@ -13,4 +13,4 @@ def adsense_setup(context):
 
 @register.inclusion_tag("partials/ad_slot.html", takes_context=True)
 def ad_slot(context, slot):
-    return {"ad": prepare_ads(context)["placements"].get(slot)}
+    return {"ad": prepare_ads(context).placements.get(slot)}

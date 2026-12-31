@@ -19,6 +19,7 @@ from django.db import transaction
 from accounts.models import SupportPack
 from books.chapter_publication import draft_publication_token, publish_chapter
 from books.models import Book, Chapter, Genre, LlmModel
+from books.utils import count_chars
 from core.models import SiteConfiguration, SiteText, SystemPrompt
 
 DEFAULT_ADMIN_PASSWORD = "texere-admin"  # 僅供開發用，README 提醒首次登入後立即更換
@@ -143,6 +144,76 @@ DEMO_BOOKS = [
 ]
 
 
+def _seed_catalogs():
+    """分類、模型與 credit 禮包：只在整張表還是空的時候才種一份起始資料。
+
+    這三者是營運端在後台自己維護的清單；逐筆補的話，後台刻意刪掉的項目
+    會在下次 bootstrap 時復活。
+    """
+    if not Genre.objects.exists():
+        for i, name in enumerate(GENRES, start=1):
+            Genre.objects.create(name=name, sort_order=i)
+
+    if not LlmModel.objects.exists():
+        for i, (name, vendor, desc, or_id, rate) in enumerate(LLM_MODELS, start=1):
+            LlmModel.objects.create(
+                openrouter_id=or_id, name=name, vendor=vendor, description=desc,
+                rate_per_kchars=rate, sort_order=i,
+            )
+
+    if not SupportPack.objects.exists():
+        for spec in SUPPORT_PACKS:
+            SupportPack.objects.create(**spec)
+
+
+def _admin_password():
+    """環境變數指定的密碼優先；沒有指定時，只有開發環境才退回公開的預設密碼。"""
+    password = os.environ.get("TEXERE_BOOTSTRAP_ADMIN_PASSWORD", "")
+    if password:
+        return password
+    # 公開在原始碼裡的密碼不能出現在正式站上：要嘛給密碼，要嘛自己 createsuperuser
+    return DEFAULT_ADMIN_PASSWORD if settings.DEBUG else ""
+
+
+def _demo_author(number, pen_name):
+    """每本示範書專屬的作者；帳號只是展示用的署名，密碼設成不可用，不該真的能登入。"""
+    user, created = get_user_model().objects.get_or_create(
+        username=f"demo_author_{number}",
+        defaults={"pen_name": pen_name, "credits": 0},
+    )
+    if created:
+        user.set_unusable_password()
+        user.save()
+    return user
+
+
+def _publish_demo_book(author, spec, genre, model):
+    book = Book.objects.create(
+        owner=author,
+        title=spec["title"],
+        genre=genre,
+        blurb=spec["blurb"],
+        is_public=True,
+        is_finished=spec["finished"],
+        default_model=model,
+    )
+    for order, (title, paragraphs) in enumerate(spec["chapters"], start=1):
+        content = "\n\n".join(paragraphs)
+        chapter = Chapter.objects.create(
+            book=book,
+            order=order,
+            title=title,
+            content=content,
+            status=Chapter.Status.DONE,
+            word_count=count_chars(content),
+            model_used=model,
+        )
+        publish_chapter(
+            user=author, book_id=book.pk, chapter_id=chapter.pk,
+            expected_token=draft_publication_token(chapter),
+        )
+
+
 class Command(BaseCommand):
     """`manage.py bootstrap`：把一個全新的資料庫種到「可以開站」的狀態。"""
 
@@ -166,22 +237,7 @@ class Command(BaseCommand):
         added = SystemPrompt.sync_defaults()
         self.stdout.write(f"系統提示詞：新增 {added} 則（既有的不覆寫）")
 
-        # 分類／模型／贊助禮包是營運端在後台自己維護的清單，只在整張表還是空的時候
-        # 才種一份起始資料。逐筆補的話，後台刻意刪掉的項目會在下次 bootstrap 時復活。
-        if not Genre.objects.exists():
-            for i, name in enumerate(GENRES, start=1):
-                Genre.objects.create(name=name, sort_order=i)
-
-        if not LlmModel.objects.exists():
-            for i, (name, vendor, desc, or_id, rate) in enumerate(LLM_MODELS, start=1):
-                LlmModel.objects.create(
-                    openrouter_id=or_id, name=name, vendor=vendor, description=desc,
-                    rate_per_kchars=rate, sort_order=i,
-                )
-
-        if not SupportPack.objects.exists():
-            for spec in SUPPORT_PACKS:
-                SupportPack.objects.create(**spec)
+        _seed_catalogs()
 
         if not options["no_admin"]:
             self._ensure_admin(options["admin_birth_date"])
@@ -211,18 +267,20 @@ class Command(BaseCommand):
         except ValidationError:
             self.stdout.write(self.style.WARNING("管理員：生日格式無效或為未來日期，未建立帳號。"))
             return
-        password = os.environ.get("TEXERE_BOOTSTRAP_ADMIN_PASSWORD", "")
+        password = _admin_password()
         if not password:
-            if not settings.DEBUG:
-                # 公開在原始碼裡的密碼不能出現在正式站上：要嘛給密碼，要嘛自己 createsuperuser
-                self.stdout.write(self.style.WARNING(
-                    "管理員：正式環境不建立預設密碼的管理員。請執行 createsuperuser，"
-                    "或以 TEXERE_BOOTSTRAP_ADMIN_PASSWORD 指定密碼後重跑 bootstrap。"
-                ))
-                return
-            password = DEFAULT_ADMIN_PASSWORD
-        User.objects.create_superuser("admin", "admin@example.com", password, pen_name="站長", birth_date=birth_date)
-        shown = DEFAULT_ADMIN_PASSWORD if password == DEFAULT_ADMIN_PASSWORD else "（TEXERE_BOOTSTRAP_ADMIN_PASSWORD）"
+            self.stdout.write(self.style.WARNING(
+                "管理員：正式環境不建立預設密碼的管理員。請執行 createsuperuser，"
+                "或以 TEXERE_BOOTSTRAP_ADMIN_PASSWORD 指定密碼後重跑 bootstrap。"
+            ))
+            return
+        User.objects.create_superuser(
+            "admin", "admin@example.com", password, pen_name="站長", birth_date=birth_date,
+        )
+        shown = (
+            DEFAULT_ADMIN_PASSWORD if password == DEFAULT_ADMIN_PASSWORD
+            else "（TEXERE_BOOTSTRAP_ADMIN_PASSWORD）"
+        )
         self.stdout.write(
             self.style.WARNING(f"管理員：已建立 admin / {shown} —— 請登入後立即修改密碼！")
         )
@@ -230,45 +288,15 @@ class Command(BaseCommand):
     def _seed_demo_books(self):
         """種一批公開的示範作品，讓全新的站台一打開就有東西可看。
 
-        每本書配一個專屬的示範作者，密碼設成不可用——這些帳號只是展示用的署名，
-        不該真的能登入。書名重複時跳過，所以重跑不會長出第二套。
+        書名重複時跳過，所以重跑不會長出第二套。
         """
-        User = get_user_model()
         model_by_name = {m.name: m for m in LlmModel.objects.all()}
         genre_by_name = {g.name: g for g in Genre.objects.all()}
-        for i, spec in enumerate(DEMO_BOOKS, start=1):
-            username = f"demo_author_{i}"
-            user, user_created = User.objects.get_or_create(
-                username=username,
-                defaults={"pen_name": spec["author"], "credits": 0},
-            )
-            if user_created:
-                user.set_unusable_password()  # 示範帳號不可登入
-                user.save()
-            if Book.objects.filter(owner=user, title=spec["title"]).exists():
+        for number, spec in enumerate(DEMO_BOOKS, start=1):
+            author = _demo_author(number, spec["author"])
+            if Book.objects.filter(owner=author, title=spec["title"]).exists():
                 continue
-            book = Book.objects.create(
-                owner=user,
-                title=spec["title"],
-                genre=genre_by_name.get(spec["genre"]),
-                blurb=spec["blurb"],
-                is_public=True,
-                is_finished=spec["finished"],
-                default_model=model_by_name.get(spec["model"]),
+            _publish_demo_book(
+                author, spec, genre_by_name.get(spec["genre"]), model_by_name.get(spec["model"]),
             )
-            for order, (title, paras) in enumerate(spec["chapters"], start=1):
-                content = "\n\n".join(paras)
-                chapter = Chapter.objects.create(
-                    book=book,
-                    order=order,
-                    title=title,
-                    content=content,
-                    status=Chapter.Status.DONE,
-                    word_count=sum(1 for ch in content if not ch.isspace()),
-                    model_used=model_by_name.get(spec["model"]),
-                )
-                publish_chapter(
-                    user=user, book_id=book.pk, chapter_id=chapter.pk,
-                    expected_token=draft_publication_token(chapter),
-                )
         self.stdout.write("示範書櫃：已就緒")

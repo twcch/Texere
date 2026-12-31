@@ -47,21 +47,24 @@ def _endpoint(config: LlmConfiguration) -> str:
     return config.openrouter_base_url.rstrip("/") + "/chat/completions"
 
 
+# 常見狀態碼各有對應說法：「金鑰過期」要找站長、「額度不足」要去儲值、「流量限制」等一下再試，
+# 處理方式完全不同，混成一句「生成失敗」等於什麼都沒說。
+_STATUS_ERRORS = {
+    401: ("OpenRouter API Key 無效或已過期，請至後台確認。", "errors.llm_key_invalid"),
+    402: ("OpenRouter 帳戶額度不足，請至 openrouter.ai 儲值。", "errors.llm_provider_credits"),
+    404: ("OpenRouter 找不到這個模型 ID，請至後台確認模型設定。", "errors.llm_model_missing"),
+    429: ("OpenRouter 流量限制中，請稍後再試。", "errors.llm_rate_limited"),
+}
+
+
 def _raise_for_response(resp: requests.Response):
     """把 HTTP 錯誤翻成看得懂、而且知道該找誰處理的訊息。
 
-    原始訊息留給稽核；展示層再依 text_key 取得後台文案。常見狀態碼各有對應說法：
-    「金鑰過期」要找站長、「額度不足」要去儲值、「流量限制」等一下再試，
-    三件事的處理方式完全不同，混成一句「生成失敗」等於什麼都沒說。
+    原始訊息留給稽核；展示層再依 text_key 取得後台文案。
     """
-    if resp.status_code == 401:
-        raise LlmError("OpenRouter API Key 無效或已過期，請至後台確認。", text_key="errors.llm_key_invalid")
-    if resp.status_code == 402:
-        raise LlmError("OpenRouter 帳戶額度不足，請至 openrouter.ai 儲值。", text_key="errors.llm_provider_credits")
-    if resp.status_code == 404:
-        raise LlmError("OpenRouter 找不到這個模型 ID，請至後台確認模型設定。", text_key="errors.llm_model_missing")
-    if resp.status_code == 429:
-        raise LlmError("OpenRouter 流量限制中，請稍後再試。", text_key="errors.llm_rate_limited")
+    if resp.status_code in _STATUS_ERRORS:
+        message, text_key = _STATUS_ERRORS[resp.status_code]
+        raise LlmError(message, text_key=text_key)
     if resp.status_code >= 400:
         detail = ""
         try:
@@ -141,14 +144,60 @@ def _collect_stream_meta(meta: dict, event: dict) -> None:
                 meta[key] = choice[key]
 
 
+def _stream_format_error() -> LlmError:
+    return LlmError("OpenRouter 串流回應格式異常，請稍後再試。", text_key="errors.llm_stream_format")
+
+
 # 允許 usage-only、心跳或停止事件沒有 choices，但不讓錯誤形狀流進業務邏輯。
 def _stream_choices(event: dict) -> list[dict]:
     choices = event.get("choices")
     if choices is None:
         return []
     if not isinstance(choices, list) or any(not isinstance(choice, dict) for choice in choices):
-        raise LlmError("OpenRouter 串流回應格式異常，請稍後再試。", text_key="errors.llm_stream_format")
+        raise _stream_format_error()
     return choices
+
+
+def _stream_events(resp: requests.Response) -> Iterator[dict]:
+    """把 SSE 的 data 行逐筆讀成事件；註解行、心跳與讀不懂的行略過，讀到 [DONE] 為止。"""
+    for raw_line in resp.iter_lines(decode_unicode=True):
+        if not raw_line or not raw_line.startswith("data:"):
+            continue
+        data = raw_line[len("data:"):].strip()
+        if data == "[DONE]":
+            return
+        try:
+            event = json.loads(data)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(event, dict):
+            raise _stream_format_error()
+        yield event
+
+
+def _raise_for_stream_error(event: dict) -> None:
+    """供應商在串流途中回報的錯誤（HTTP 狀態早已是 200）。"""
+    error = event.get("error")
+    if not error:
+        return
+    detail = error.get("message", "未知錯誤") if isinstance(error, dict) else error
+    missing_detail = isinstance(error, dict) and "message" not in error
+    raise LlmError(
+        "模型回應中斷：" + str(detail),
+        text_key="errors.llm_stream_unknown" if missing_detail else "errors.llm_stream_interrupted",
+        params={} if missing_detail else {"detail": detail},
+    )
+
+
+def _delta_content(choice: dict) -> str:
+    """這個 choice 帶來的新文字；沒有就是空字串。"""
+    delta = choice.get("delta") or {}
+    if not isinstance(delta, dict):
+        raise _stream_format_error()
+    content = delta.get("content")
+    if content is not None and not isinstance(content, str):
+        raise _stream_format_error()
+    return content or ""
 
 
 # 供應商不支援 response_format 時只重送一次。
@@ -164,7 +213,6 @@ class OpenRouterClient:
     def __init__(self, config: LlmConfiguration, *, post: Callable | None = None):
         self.config = config
         self._post = post if post is not None else _post
-
 
     def stream_chat(
         self, model_id: str, messages: list[dict], record: CallRecord | None = None,
@@ -192,35 +240,11 @@ class OpenRouterClient:
                 # SSE 未帶 charset 時 requests 會猜 ISO-8859-1；供應商一律回 UTF-8。
                 resp.encoding = "utf-8"
                 meta = {}
-                for raw_line in resp.iter_lines(decode_unicode=True):
-                    if not raw_line or not raw_line.startswith("data:"):
-                        continue
-                    data = raw_line[len("data:"):].strip()
-                    if data == "[DONE]":
-                        break
-                    try:
-                        event = json.loads(data)
-                    except json.JSONDecodeError:
-                        continue
-                    if not isinstance(event, dict):
-                        raise LlmError("OpenRouter 串流回應格式異常，請稍後再試。", text_key="errors.llm_stream_format")
-                    error = event.get("error")
-                    if error:
-                        detail = error.get("message", "未知錯誤") if isinstance(error, dict) else error
-                        missing_detail = isinstance(error, dict) and "message" not in error
-                        raise LlmError(
-                            "模型回應中斷：" + str(detail),
-                            text_key="errors.llm_stream_unknown" if missing_detail else "errors.llm_stream_interrupted",
-                            params={} if missing_detail else {"detail": detail},
-                        )
+                for event in _stream_events(resp):
+                    _raise_for_stream_error(event)
                     _collect_stream_meta(meta, event)
                     for choice in _stream_choices(event):
-                        delta = choice.get("delta") or {}
-                        if not isinstance(delta, dict):
-                            raise LlmError("OpenRouter 串流回應格式異常，請稍後再試。", text_key="errors.llm_stream_format")
-                        content = delta.get("content")
-                        if content is not None and not isinstance(content, str):
-                            raise LlmError("OpenRouter 串流回應格式異常，請稍後再試。", text_key="errors.llm_stream_format")
+                        content = _delta_content(choice)
                         if content:
                             record.append_delta(content)
                             yield content
@@ -231,7 +255,6 @@ class OpenRouterClient:
                 f"OpenRouter 串流連線中斷：{exc.__class__.__name__}",
                 text_key="errors.llm_stream_connection", params={"error_type": exc.__class__.__name__},
             ) from exc
-
 
     def complete_chat(
         self, model_id: str, messages: list[dict], max_tokens: int | None = None,

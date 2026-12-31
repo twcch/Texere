@@ -1,6 +1,8 @@
 """作者稿件下載：只輸出章節正文，不帶創作提示與帳務資料。"""
 import re
 import unicodedata
+from collections.abc import Callable
+from dataclasses import dataclass
 
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
@@ -33,20 +35,43 @@ def _filename(title, extension):
     return f"{title or 'manuscript'}-稿件.{extension}"
 
 
-def _manuscript(book, chapters, file_format):
-    markdown = file_format == "md"
-    title = _heading(book.title)
-    sections = ["# " + _markdown_text(title) if markdown else title]
-    for chapter in chapters:
-        heading = f"{_heading(chapter.display_no)}　{_heading(chapter.title)}"
-        if chapter.status == Chapter.Status.DRAFT:
-            heading += f"（{_heading(site_text('book.export_draft'))}）"
-        content = chapter.content or site_text("book.export_empty")
-        if markdown:
-            sections.append("## " + _markdown_text(heading) + "\n\n" + _markdown_text(content))
-        else:
-            sections.append(heading + "\n\n" + content)
+def _chapter_parts(chapter) -> tuple[str, str]:
+    """一章的標題與正文；草稿在標題上註明，還沒有內容的章節以說明文字代替。"""
+    heading = f"{_heading(chapter.display_no)}　{_heading(chapter.title)}"
+    if chapter.status == Chapter.Status.DRAFT:
+        heading += f"（{_heading(site_text('book.export_draft'))}）"
+    return heading, chapter.content or site_text("book.export_empty")
+
+
+def _plain_text(book, chapters) -> str:
+    sections = [_heading(book.title)]
+    sections += [heading + "\n\n" + content for heading, content in map(_chapter_parts, chapters)]
     return "\n\n".join(sections) + "\n"
+
+
+def _markdown(book, chapters) -> str:
+    sections = ["# " + _markdown_text(_heading(book.title))]
+    sections += [
+        "## " + _markdown_text(heading) + "\n\n" + _markdown_text(content)
+        for heading, content in map(_chapter_parts, chapters)
+    ]
+    return "\n\n".join(sections) + "\n"
+
+
+@dataclass(frozen=True)
+class ExportFormat:
+    """一種下載格式：回應的內容類型，以及把作品與章節轉成檔案內容的方法。"""
+
+    content_type: str
+    render: Callable
+
+
+# 鍵同時是網址上的 format 參數與下載檔的副檔名。
+FORMATS = {
+    "txt": ExportFormat("text/plain; charset=utf-8", _plain_text),
+    "md": ExportFormat("text/markdown; charset=utf-8", _markdown),
+    "docx": ExportFormat(DOCX_TYPE, docx_manuscript),
+}
 
 
 @never_cache
@@ -57,19 +82,17 @@ def export_book(request, book_id):
     """下載當下稿件快照；只有作者本人能匯出，閱讀權不等於匯出權限。"""
     book = own_book(request, book_id)
     file_format = request.GET.get("format", "txt")
-    if file_format not in ("txt", "md", "docx"):
+    export = FORMATS.get(file_format)
+    if export is None:
         return api_error("invalid_format", site_text("book.export_invalid_format"), 400)
     # 一次取回狀態與正文，以同一份查詢快照驗證；不先查狀態再取可能變動的正文。
-    chapters = list(book.chapters.only("book", "order", "title", "content", "status").order_by("order"))
+    chapters = list(
+        book.chapters.only("book", "order", "title", "content", "status").order_by("order")
+    )
     if any(chapter.status == Chapter.Status.GENERATING for chapter in chapters):
         return api_error("generating", site_text("book.export_generating"), 409)
-    if file_format == "docx":
-        response = HttpResponse(docx_manuscript(book, chapters), content_type=DOCX_TYPE)
-    else:
-        content_type = "text/markdown" if file_format == "md" else "text/plain"
-        response = HttpResponse(
-            _manuscript(book, chapters, file_format), content_type=f"{content_type}; charset=utf-8",
-        )
-    response["Content-Disposition"] = content_disposition_header(True, _filename(book.title, file_format))
+    response = HttpResponse(export.render(book, chapters), content_type=export.content_type)
+    filename = _filename(book.title, file_format)
+    response["Content-Disposition"] = content_disposition_header(True, filename)
     response["X-Content-Type-Options"] = "nosniff"
     return response

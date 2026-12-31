@@ -5,11 +5,10 @@ from django.shortcuts import get_object_or_404
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
 
-from audit.services import set_audit_context
 from core.api import api_error, json_body
 from core.texts import site_text
 
-from .endpoints.common import _busy
+from .endpoints.common import audit_target, chapter_busy
 from .revision_models import ChapterRevision
 from .revisions import (
     MAX_REVISIONS,
@@ -65,14 +64,13 @@ def chapter_revision_restore(request, book_id, chapter_id, revision_id):
     try:
         chapter = restore_revision(chapter.pk, revision_id, expected)
     except RevisionBusy:
-        return _busy()
+        return chapter_busy()
     except RevisionConflict:
         return api_error("revision_conflict", site_text("revision.conflict"), 409)
     except RevisionStorageError:
         return api_error("revision_failed", site_text("revision.failed"), 503)
-    set_audit_context(
-        request, target_type="chapter", target_id=chapter.pk, target_repr=f"章節 #{chapter.pk}",
-        details={"book_id": book_id, "revision_id": revision_id},
+    audit_target(
+        request, "chapter", chapter.pk, details={"book_id": book_id, "revision_id": revision_id},
     )
     return JsonResponse({
         "id": chapter.pk, "title": chapter.title, "status": chapter.status,

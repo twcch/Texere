@@ -139,6 +139,23 @@ def _render_checkout(request, order, config, site_name):
     return response
 
 
+def _query_ecpay(request, order: PaymentOrder) -> str:
+    """訂單頁順便向綠界查一次；回傳查詢失敗的代碼，查成了或這次不必查都是空字串。
+
+    查到付款成功會當場入帳，會員的餘額也跟著重讀，頁首才不會還是入帳前的數字。
+    """
+    try:
+        outcome = reconcile_order(order, config=ecpay.EcpayConfig.from_settings())
+    except ecpay.EcpayError as exc:
+        logger.info("ECPay query for %s failed: %s", order.merchant_trade_no, exc.code)
+        return exc.code
+    except PaymentRetryLater:
+        return "retry_later"
+    if outcome is not None and outcome.credited:
+        request.user.refresh_from_db(fields=["credits"])
+    return ""
+
+
 @login_required
 @require_GET
 def order_detail(request, merchant_trade_no):
@@ -149,18 +166,7 @@ def order_detail(request, merchant_trade_no):
     order = get_object_or_404(PaymentOrder, merchant_trade_no=merchant_trade_no, user=request.user)
     query_error = ""
     if order.is_open and ecpay.is_enabled():
-        try:
-            outcome = reconcile_order(order, config=ecpay.EcpayConfig.from_settings())
-        except ecpay.EcpayError as exc:
-            query_error = exc.code
-            logger.info("ECPay query for %s failed: %s", order.merchant_trade_no, exc.code)
-        except PaymentRetryLater:
-            query_error = "retry_later"
-        else:
-            if outcome is not None:
-                order = outcome.order
-                if outcome.credited:
-                    request.user.refresh_from_db(fields=["credits"])
+        query_error = _query_ecpay(request, order)
         order.refresh_from_db()   # 等綠界回覆的這段時間，付款通知可能已經先入帳
     set_audit_context(
         request,
@@ -198,44 +204,82 @@ def return_task(request):
     return redirect(task.destination)
 
 
-def _callback_denied(request, error_code: str, *, action: str, description: str):
-    """驗章失敗、特店不符或找不到訂單：留下稽核紀錄，回綠界看得懂的失敗。"""
-    set_audit_context(
-        request,
-        action=action,
-        description=description,
-        succeeded=False,
-        target_type="payment_order",
-        target_id=str(request.POST.get("MerchantTradeNo", ""))[:20],
-        details={"error_code": error_code},
-    )
+class _EcpayCallback:
+    """一次綠界回呼：送來的欄位、目前的金流設定，以及驗章後對到的訂單。
 
+    order 是 None 代表驗不過（原因在 error_code），這時什麼資料都不碰，只留下稽核紀錄。
+    驗過的回呼，稽核一律歸在付錢的那位會員名下——回呼本身沒有登入身分。
+    """
 
-def _audit_outcome(request, order, outcome, *, action: str, description: str, fields: dict):
-    """把一次付款結果寫進活動紀錄，歸在付錢的那位會員名下。"""
-    set_audit_context(
-        request,
-        actor=order.user,
-        action=action,
-        description=description,
-        succeeded=outcome.code != PaymentOrder.Status.NEEDS_REVIEW,
-        target_type="payment_order",
-        target_id=order.merchant_trade_no,
-        details={
-            "outcome": outcome.code,
-            "changed": outcome.changed,
-            "credited": outcome.credited,
-            "rtn_code": str(fields.get("RtnCode", ""))[:20],
-            "payment_type": str(fields.get("PaymentType", ""))[:40],
-            "simulate_paid": str(fields.get("SimulatePaid", "")) == "1",
-            "failure_code": outcome.order.failure_code,
-        },
-    )
+    def __init__(self, request):
+        self.request = request
+        self.fields = request.POST.dict()
+        self.config = ecpay.EcpayConfig.from_settings()
+        self.order, self.error_code = order_for_callback(self.fields, self.config)
+
+    def audit_rejected(self, *, action: str, description: str) -> None:
+        """驗章失敗、特店不符或找不到訂單：記下對方聲稱的訂單編號與拒絕原因。"""
+        set_audit_context(
+            self.request,
+            action=action,
+            description=description,
+            succeeded=False,
+            target_type="payment_order",
+            target_id=str(self.fields.get("MerchantTradeNo", ""))[:20],
+            details={"error_code": self.error_code},
+        )
+
+    def audit_deferred(self, error_code: str) -> None:
+        """暫時處理不了（資料庫忙碌、併發搶輸）：紀錄上是一次沒處理成的回呼。"""
+        self._audit(succeeded=False, details={"error_code": error_code})
+
+    def audit_outcome(self, outcome, *, action: str, description: str) -> None:
+        """把一次付款結果寫進活動紀錄；轉待人工處理的算沒處理成。"""
+        self._audit(
+            action=action,
+            description=description,
+            succeeded=outcome.code != PaymentOrder.Status.NEEDS_REVIEW,
+            details={
+                "outcome": outcome.code,
+                "changed": outcome.changed,
+                "credited": outcome.credited,
+                "rtn_code": str(self.fields.get("RtnCode", ""))[:20],
+                "payment_type": str(self.fields.get("PaymentType", ""))[:40],
+                "simulate_paid": str(self.fields.get("SimulatePaid", "")) == "1",
+                "failure_code": outcome.order.failure_code,
+            },
+        )
+
+    def audit_payment_info(self, saved: bool) -> None:
+        """取號結果有沒有存下來。"""
+        self._audit(
+            details={
+                "rtn_code": str(self.fields.get("RtnCode", ""))[:20],
+                "payment_type": str(self.fields.get("PaymentType", ""))[:40],
+                "saved": saved,
+            },
+        )
+
+    def _audit(self, **context) -> None:
+        set_audit_context(
+            self.request,
+            actor=self.order.user,
+            target_type="payment_order",
+            target_id=self.order.merchant_trade_no,
+            **context,
+        )
 
 
 def _plain(text: str, status: int = 200) -> HttpResponse:
     """綠界只認純文字的 1|OK；其他內容一律視為沒收到，會照規則重送。"""
     return HttpResponse(text, status=status, content_type="text/plain; charset=utf-8")
+
+
+def _see_other(url: str) -> HttpResponseRedirect:
+    """303：綠界導回是跨站 POST，讓瀏覽器改用 GET 去目的頁。"""
+    response = HttpResponseRedirect(url)
+    response.status_code = 303
+    return response
 
 
 @csrf_exempt
@@ -246,30 +290,22 @@ def ecpay_notification(request):
     回 1|OK 表示「收到且處理完了」，包括重複通知與付款失敗——綠界就不會再送。
     驗章失敗回 400；資料庫忙碌回 503，讓綠界照它的規則（每 5–15 分鐘、當天 4 次）重送。
     """
-    fields = request.POST.dict()
-    config = ecpay.EcpayConfig.from_settings()
-    order, error_code = order_for_callback(fields, config)
-    if order is None:
-        _callback_denied(
-            request, error_code,
+    callback = _EcpayCallback(request)
+    if callback.order is None:
+        callback.audit_rejected(
             action="billing.ecpay_notification_rejected",
             description="拒絕無法驗證的綠界付款通知",
         )
-        return _plain(f"0|{error_code}", status=400)
+        return _plain(f"0|{callback.error_code}", status=400)
     try:
-        outcome = apply_payment_result(order, fields, config=config)
+        outcome = apply_payment_result(callback.order, callback.fields, config=callback.config)
     except PaymentRetryLater as exc:
-        set_audit_context(
-            request, actor=order.user, succeeded=False,
-            target_type="payment_order", target_id=order.merchant_trade_no,
-            details={"error_code": str(exc)},
-        )
+        callback.audit_deferred(str(exc))
         return _plain("0|RetryLater", status=503)
-    _audit_outcome(
-        request, order, outcome,
+    callback.audit_outcome(
+        outcome,
         action="billing.ecpay_notification_received",
         description="收到綠界付款結果通知",
-        fields=fields,
     )
     return _plain("1|OK")
 
@@ -282,63 +318,38 @@ def ecpay_result(request):
     帶的是與付款結果通知同一組、同樣簽過章的資料，所以驗章通過就照樣套用——
     本機沒有公開網址、收不到伺服器通知時，入帳就靠這一條。之後 303 轉到訂單頁。
     """
-    fields = request.POST.dict()
-    config = ecpay.EcpayConfig.from_settings()
-    order, error_code = order_for_callback(fields, config)
-    if order is None:
-        _callback_denied(
-            request, error_code,
+    callback = _EcpayCallback(request)
+    if callback.order is None:
+        callback.audit_rejected(
             action="billing.ecpay_result_rejected",
             description="拒絕無法驗證的綠界付款導回",
         )
-        response = HttpResponseRedirect(reverse("books:support_packs"))
-        response.status_code = 303
-        return response
+        return _see_other(reverse("books:support_packs"))
     try:
-        outcome = apply_payment_result(order, fields, config=config)
+        outcome = apply_payment_result(callback.order, callback.fields, config=callback.config)
     except PaymentRetryLater:
         # 伺服器通知或訂單頁的查詢會補上，這裡不必讓會員卡住；紀錄上仍是一次沒處理成的導回
-        set_audit_context(
-            request, actor=order.user, succeeded=False,
-            target_type="payment_order", target_id=order.merchant_trade_no,
-            details={"error_code": "retry_later"},
-        )
+        callback.audit_deferred("retry_later")
     else:
-        _audit_outcome(
-            request, order, outcome,
+        callback.audit_outcome(
+            outcome,
             action="billing.ecpay_result_received",
             description="付款後由綠界導回",
-            fields=fields,
         )
-    response = HttpResponseRedirect(_order_url(order))
-    response.status_code = 303
-    return response
+    return _see_other(_order_url(callback.order))
 
 
 @csrf_exempt
 @require_POST
 def ecpay_payment_info(request):
     """ATM／超商代碼／條碼的取號結果（PaymentInfoURL）：記下繳費資訊，付款還沒發生。"""
-    fields = request.POST.dict()
-    config = ecpay.EcpayConfig.from_settings()
-    order, error_code = order_for_callback(fields, config)
-    if order is None:
-        _callback_denied(
-            request, error_code,
+    callback = _EcpayCallback(request)
+    if callback.order is None:
+        callback.audit_rejected(
             action="billing.ecpay_payment_info_rejected",
             description="拒絕無法驗證的綠界取號通知",
         )
-        return _plain(f"0|{error_code}", status=400)
-    saved = record_payment_info(order, fields)
-    set_audit_context(
-        request,
-        actor=order.user,
-        target_type="payment_order",
-        target_id=order.merchant_trade_no,
-        details={
-            "rtn_code": str(fields.get("RtnCode", ""))[:20],
-            "payment_type": str(fields.get("PaymentType", ""))[:40],
-            "saved": saved,
-        },
-    )
+        return _plain(f"0|{callback.error_code}", status=400)
+    saved = record_payment_info(callback.order, callback.fields)
+    callback.audit_payment_info(saved)
     return _plain("1|OK")

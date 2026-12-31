@@ -22,7 +22,13 @@ from django.core.signing import salted_hmac
 from django.urls import Resolver404, resolve
 
 from .models import ActivityLog
-from .services import ensure_request_id, log_event, session_fingerprint, storable_text
+from .services import (
+    actor_snapshot,
+    ensure_request_id,
+    log_event,
+    session_fingerprint,
+    storable_text,
+)
 
 # (分類, 穩定事件代碼, 後台中文說明, 主要對象類型)
 ROUTE_EVENTS = {
@@ -85,6 +91,24 @@ ROUTE_EVENTS = {
     ("api:conversation_messages", "POST"): ("ai", "chat.message_sent", "送出 AI 對話訊息", "conversation"),
 }
 
+# 後台網址結尾: (只是打開來看, 真的送出)。清單頁的 POST 是批次動作或列表編輯，不是瀏覽。
+ADMIN_ROUTE_EVENTS = {
+    "_changelist": (
+        ("admin.list_viewed", "查看後台資料列表"),
+        ("admin.list_submitted", "在後台送出資料列表（批次動作或列表編輯）"),
+    ),
+    "_add": (("admin.add_form_viewed", "在後台查看新增資料"), ("admin.add", "在後台新增資料")),
+    "_change": (
+        ("admin.change_form_viewed", "在後台查看或修改資料"),
+        ("admin.change", "在後台查看或修改資料"),
+    ),
+    "_delete": (
+        ("admin.delete_form_viewed", "在後台查看刪除確認頁"),
+        ("admin.delete", "在後台刪除資料"),
+    ),
+    "_history": (("admin.history_viewed", "查看後台異動歷史"),) * 2,
+}
+
 TARGET_KWARGS = {
     "conversation": "conversation_id",
     "character": "character_id",
@@ -118,13 +142,6 @@ ALWAYS_LOGGED_ROUTES = {
     "payments:ecpay_result",
     "payments:ecpay_payment_info",
 }
-
-
-def _actor_snapshot(user):
-    """（id, 帳號名）。帳號日後被刪掉時，名稱快照讓歷史仍看得出是誰。"""
-    if user is not None and getattr(user, "is_authenticated", False):
-        return user.pk, user.get_username()
-    return None, ""
 
 
 def _identifier_fingerprint(value: str) -> str:
@@ -174,47 +191,15 @@ def _redirect_kwargs(response) -> dict:
         return {}
 
 
-def _default_success(request, response, *, after_actor_id=None) -> bool:
-    """這次請求算不算成功。
-
-    狀態碼是第一道判斷，但不夠：HTML 表單驗證失敗時 Django 會以 200 重畫表單，
-    看起來完全成功。所以非讀取的 HTML 請求以「有沒有轉址」為準——成功才 redirect。
-    登入與註冊再加一條：使用者身分真的變了才算數。
-    """
-    status = response.status_code
-    if status >= 400:
-        return False
-    route_name = getattr(getattr(request, "resolver_match", None), "view_name", "")
-    if route_name in ("accounts:login", "accounts:register") and request.method == "POST":
-        return after_actor_id is not None and 300 <= status < 400
-    if request.method not in ("GET", "HEAD", "OPTIONS"):
-        content_type = response.get("Content-Type", "")
-        # HTML 表單驗證失敗通常以 200 重畫表單；成功則 redirect。
-        if "text/html" in content_type and status == 200:
-            return False
-    return True
-
-
 def _admin_event(route_name: str, method: str):
-    """後台路由沒有一張對應表可查，只能從網址結尾推事件。
+    """後台路由每個 model 各有一組，沒有逐條的對應表可查，只能從網址結尾推事件。
 
     打開新增／修改／刪除的頁面只是「看了一眼」，要和真的送出區分開來，
     否則後台紀錄會被一堆沒有實際異動的事件灌滿。
     """
-    suffixes = {
-        # 網址結尾: (只是打開來看, 真的送出)。清單頁的 POST 是批次動作或列表編輯，不是瀏覽。
-        "_changelist": (
-            ("admin.list_viewed", "查看後台資料列表"),
-            ("admin.list_submitted", "在後台送出資料列表（批次動作或列表編輯）"),
-        ),
-        "_add": (("admin.add_form_viewed", "在後台查看新增資料"), ("admin.add", "在後台新增資料")),
-        "_change": (("admin.change_form_viewed", "在後台查看或修改資料"), ("admin.change", "在後台查看或修改資料")),
-        "_delete": (("admin.delete_form_viewed", "在後台查看刪除確認頁"), ("admin.delete", "在後台刪除資料")),
-        "_history": (("admin.history_viewed", "查看後台異動歷史"),) * 2,
-    }
-    for suffix, events in suffixes.items():
+    for suffix, (viewed, submitted) in ADMIN_ROUTE_EVENTS.items():
         if route_name.endswith(suffix):
-            action, description = events[method not in ("GET", "HEAD")]
+            action, description = viewed if method in ("GET", "HEAD") else submitted
             return ActivityLog.Category.ADMIN, action, description, ""
     return ActivityLog.Category.ADMIN, "admin.page_viewed", "使用 Django 後台", ""
 
@@ -230,98 +215,137 @@ def _parameters(request, source: str):
         return {}
 
 
-def _request_details(request, response, response_data, action, kwargs) -> dict:
-    """每種請求都記的白名單明細：錯誤代碼、查詢參數的名稱（不含值）與路由參數。"""
-    details = {}
-    error = response_data.get("error")
-    if isinstance(error, dict) and error.get("code"):
-        details["error_code"] = str(error["code"])[:80]
-    query = _parameters(request, "GET")
-    if query:
-        details["query_keys"] = sorted(str(key)[:80] for key in query)[:30]
-    route_parameters = {key: value for key, value in kwargs.items() if key in LOGGED_ROUTE_PARAMETERS}
-    if route_parameters:
-        details["route_parameters"] = route_parameters
-    if action == "admin.list_submitted" and response.status_code < 400:
-        details["admin_action"] = _parameters(request, "POST").get("action", "")[:80]   # 執行了哪個批次動作
-    return details
+class _Exchange:
+    """一次請求與它的回應：事件的每一欄都從這兩者推出來。"""
 
+    def __init__(self, request, response):
+        self.request = request
+        self.response = response
+        match = getattr(request, "resolver_match", None)
+        self.route_name = getattr(match, "view_name", "") or ""
+        self.route_kwargs = dict(getattr(match, "kwargs", {}) or {})
+        self.response_data = _response_json(response)
 
-def _account_form_event(request, route_name, succeeded):
-    """登入、註冊與會員資料表單：同一個網址依結果或表單種類分成不同事件；其他請求回 None。"""
-    if request.method != "POST":
-        return None
-    if route_name == "accounts:login":
-        fingerprint = _identifier_fingerprint(_parameters(request, "POST").get("username", ""))
-        return (
-            "auth.login_succeeded" if succeeded else "auth.login_failed",
-            "登入成功" if succeeded else "登入失敗",
-            {"identifier_fingerprint": fingerprint} if fingerprint else {},
-        )
-    if route_name == "accounts:register":
-        return ("auth.registered", "註冊會員", {}) if succeeded else ("auth.registration_failed", "註冊失敗", {})
-    if route_name == "accounts:account":
-        form_type = _parameters(request, "POST").get("form_type", "")
-        if form_type == "password":
-            return "account.password_changed", "修改密碼", {"form_type": form_type}
-        return "account.profile_updated", "更新會員資料", {"form_type": form_type[:30]}
-    return None
+    def as_event(self, *, before_actor_id, after_actor_id) -> dict:
+        """整理成 log_event() 要的那組欄位。
 
+        優先序：view 用 set_audit_context() 明講的最大，其次是 ROUTE_EVENTS 的對應，
+        都沒有就退回「其他請求」這個泛用分類——寧可粗略，也不要漏記。
+        """
+        category, action, description, target_type = self._route_event()
+        succeeded = self._succeeded(after_actor_id)
+        details = self._details(action)
+        form_event = self._account_form_event(succeeded)
+        if form_event:
+            action, description, extra = form_event
+            details.update(extra)
+        event = {
+            "category": category, "action": action, "description": description,
+            "succeeded": succeeded, "target_type": target_type, "target_repr": "",
+            "target_id": self._target_id(target_type, action, after_actor_id or before_actor_id),
+        }
+        return self._with_view_context(event, details)
 
-def _target_id(request, response, response_data, target_type, action, kwargs, actor_id):
-    """這次請求的對象：先看路由參數，新建的資源再從回應內容或轉址目的地取得 id。"""
-    if target_type == "user":
-        target_id = actor_id or ""
-    elif target_type == "support_pack" and request.method == "POST":
-        posted = _parameters(request, "POST")
-        target_id = posted.get("support_pack", "") or posted.get("pack", "")
-    else:
-        target_id = kwargs.get(TARGET_KWARGS.get(target_type, ""), "")
-    if not target_id and action.endswith(".created"):
-        target_id = response_data.get("id", "") or _redirect_kwargs(response).get(TARGET_KWARGS.get(target_type, ""), "")
-    return target_id
-
-
-def _event_context(request, response, *, before_actor_id, after_actor_id) -> dict:
-    """把一次請求整理成 log_event() 要的那組欄位。
-
-    優先序：view 用 set_audit_context() 明講的最大，其次是 ROUTE_EVENTS 的對應，
-    都沒有就退回「其他請求」這個泛用分類——寧可粗略，也不要漏記。
-    """
-    match = getattr(request, "resolver_match", None)
-    route_name = getattr(match, "view_name", "") or ""
-    kwargs = dict(getattr(match, "kwargs", {}) or {})
-    method = request.method
-    if route_name.startswith("admin:"):
-        category, action, description, target_type = _admin_event(route_name, method)
-    else:
-        category, action, description, target_type = ROUTE_EVENTS.get((route_name, method), (
+    def _route_event(self):
+        """這條路由的 (分類, 事件代碼, 中文說明, 對象類型)；表上沒有的算泛用請求。"""
+        method = self.request.method
+        if self.route_name.startswith("admin:"):
+            return _admin_event(self.route_name, method)
+        return ROUTE_EVENTS.get((self.route_name, method), (
             ActivityLog.Category.HTTP, "http.request",
             "瀏覽頁面" if method in ("GET", "HEAD") else "送出請求", "",
         ))
 
-    succeeded = _default_success(request, response, after_actor_id=after_actor_id)
-    response_data = _response_json(response)
-    details = _request_details(request, response, response_data, action, kwargs)
-    form_event = _account_form_event(request, route_name, succeeded)
-    if form_event:
-        action, description, extra = form_event
-        details.update(extra)
-    event = {
-        "category": category, "action": action, "description": description, "succeeded": succeeded,
-        "target_type": target_type, "target_repr": "",
-        "target_id": _target_id(
-            request, response, response_data, target_type, action, kwargs, after_actor_id or before_actor_id,
-        ),
-    }
+    def _succeeded(self, after_actor_id) -> bool:
+        """這次請求算不算成功。
 
-    context = getattr(request, "activity_context", {}) or {}
-    details.update(context.get("details") or {})
-    event.update({key: context[key] for key in event if key in context})
-    if not event["target_repr"] and event["target_type"] and event["target_id"]:
-        label = TARGET_LABELS.get(event["target_type"], event["target_type"])
-        event["target_repr"] = f"{label} #{event['target_id']}"
-    return {**event, "details": details}
+        狀態碼是第一道判斷，但不夠：HTML 表單驗證失敗時 Django 會以 200 重畫表單，
+        看起來完全成功。所以非讀取的 HTML 請求以「有沒有轉址」為準——成功才 redirect。
+        登入與註冊再加一條：使用者身分真的變了才算數。
+        """
+        status = self.response.status_code
+        if status >= 400:
+            return False
+        method = self.request.method
+        if self.route_name in ("accounts:login", "accounts:register") and method == "POST":
+            return after_actor_id is not None and 300 <= status < 400
+        if method not in ("GET", "HEAD", "OPTIONS"):
+            content_type = self.response.get("Content-Type", "")
+            # HTML 表單驗證失敗通常以 200 重畫表單；成功則 redirect。
+            if "text/html" in content_type and status == 200:
+                return False
+        return True
+
+    def _details(self, action) -> dict:
+        """每種請求都記的白名單明細：錯誤代碼、查詢參數的名稱（不含值）與路由參數。"""
+        details = {}
+        error = self.response_data.get("error")
+        if isinstance(error, dict) and error.get("code"):
+            details["error_code"] = str(error["code"])[:80]
+        query = _parameters(self.request, "GET")
+        if query:
+            details["query_keys"] = sorted(str(key)[:80] for key in query)[:30]
+        route_parameters = {
+            key: value for key, value in self.route_kwargs.items()
+            if key in LOGGED_ROUTE_PARAMETERS
+        }
+        if route_parameters:
+            details["route_parameters"] = route_parameters
+        if action == "admin.list_submitted" and self.response.status_code < 400:
+            # 執行了哪個批次動作
+            posted = _parameters(self.request, "POST")
+            details["admin_action"] = posted.get("action", "")[:80]
+        return details
+
+    def _account_form_event(self, succeeded):
+        """登入、註冊與會員資料表單：同一個網址依結果或表單種類分成不同事件；其他請求回 None。"""
+        if self.request.method != "POST":
+            return None
+        if self.route_name == "accounts:login":
+            username = _parameters(self.request, "POST").get("username", "")
+            fingerprint = _identifier_fingerprint(username)
+            return (
+                "auth.login_succeeded" if succeeded else "auth.login_failed",
+                "登入成功" if succeeded else "登入失敗",
+                {"identifier_fingerprint": fingerprint} if fingerprint else {},
+            )
+        if self.route_name == "accounts:register":
+            if succeeded:
+                return "auth.registered", "註冊會員", {}
+            return "auth.registration_failed", "註冊失敗", {}
+        if self.route_name == "accounts:account":
+            form_type = _parameters(self.request, "POST").get("form_type", "")
+            if form_type == "password":
+                return "account.password_changed", "修改密碼", {"form_type": form_type}
+            return "account.profile_updated", "更新會員資料", {"form_type": form_type[:30]}
+        return None
+
+    def _target_id(self, target_type, action, actor_id):
+        """這次請求的對象：先看路由參數，新建的資源再從回應內容或轉址目的地取得 id。"""
+        route_key = TARGET_KWARGS.get(target_type, "")
+        if target_type == "user":
+            target_id = actor_id or ""
+        elif target_type == "support_pack" and self.request.method == "POST":
+            posted = _parameters(self.request, "POST")
+            target_id = posted.get("support_pack", "") or posted.get("pack", "")
+        else:
+            target_id = self.route_kwargs.get(route_key, "")
+        if not target_id and action.endswith(".created"):
+            target_id = (
+                self.response_data.get("id", "")
+                or _redirect_kwargs(self.response).get(route_key, "")
+            )
+        return target_id
+
+    def _with_view_context(self, event: dict, details: dict) -> dict:
+        """view 明講的欄位蓋過推斷出來的；對象還沒有描述時補上「類型 #編號」。"""
+        context = getattr(self.request, "activity_context", {}) or {}
+        details.update(context.get("details") or {})
+        event.update({key: context[key] for key in event if key in context})
+        if not event["target_repr"] and event["target_type"] and event["target_id"]:
+            label = TARGET_LABELS.get(event["target_type"], event["target_type"])
+            event["target_repr"] = f"{label} #{event['target_id']}"
+        return {**event, "details": details}
 
 
 class ActivityLogMiddleware:
@@ -361,25 +385,22 @@ class ActivityLogMiddleware:
         """
         started = time.monotonic()
         request_id = ensure_request_id(request)
-        before_actor_id, before_actor_label = _actor_snapshot(getattr(request, "user", None))
+        before_actor_id, before_actor_label = actor_snapshot(getattr(request, "user", None))
         before_session_hash = session_fingerprint(request)
         response = self.get_response(request)
-        after_actor_id, after_actor_label = _actor_snapshot(getattr(request, "user", None))
+        after_actor_id, after_actor_label = actor_snapshot(getattr(request, "user", None))
         actor_id = before_actor_id or after_actor_id
         actor_label = before_actor_label or after_actor_label
         # 沒有登入身分、但 view 確知是替誰辦事的請求（綠界的付款通知）：
         # 由 view 以 set_audit_context(actor=...) 指名，紀錄才歸得到那位會員名下。
         context_actor = (getattr(request, "activity_context", {}) or {}).get("actor")
         if actor_id is None and context_actor is not None:
-            actor_id, actor_label = _actor_snapshot(context_actor)
+            actor_id, actor_label = actor_snapshot(context_actor)
         duration_ms = round((time.monotonic() - started) * 1000)
 
         if self._should_log(request, actor_id):
-            context = _event_context(
-                request,
-                response,
-                before_actor_id=before_actor_id,
-                after_actor_id=after_actor_id,
+            event = _Exchange(request, response).as_event(
+                before_actor_id=before_actor_id, after_actor_id=after_actor_id,
             )
             log_event(
                 request=request,
@@ -389,7 +410,7 @@ class ActivityLogMiddleware:
                 status_code=response.status_code,
                 duration_ms=duration_ms,
                 session_hash=before_session_hash,
-                **context,
+                **event,
             )
         response["X-Request-ID"] = str(request_id)
         return response

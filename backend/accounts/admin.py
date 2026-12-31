@@ -425,15 +425,13 @@ class SupportPackAdmin(admin.ModelAdmin):
         return tuple(dict.fromkeys(fields))
 
     def has_delete_permission(self, request, obj=None):
-        """賣出過的不能刪，一次都沒賣出的可以。
+        """賣出過、或有人下過付款訂單的不能刪，其餘可以。
 
         打錯字、重複建立、試賣沒開賣的禮包留著只會礙眼；但只要有一筆購買紀錄，
         它就是帳務事實的一部分，只能停用或設定結束販售時間下架。
+        付款訂單也算：那張單可能還在等綠界的付款通知，訂單是對帳依據，
+        不能因為商品被刪而跟著斷線。
         """
-        # 已經賣出的禮包是帳務事實的一部分，只能停用或設定結束販售時間；
-        # 沒有任何購買紀錄的禮包（打錯字、重複建立、試賣沒開賣）可以直接刪掉。
-        # 有人下過付款訂單的也不能刪：那張單可能還在等綠界的付款通知，
-        # 訂單是對帳依據，不能因為商品被刪而跟著斷線。
         if obj is not None and (
             SupportPackPurchase.objects.filter(support_pack_id=obj.pk).exists()
             or obj.payment_orders.exists()

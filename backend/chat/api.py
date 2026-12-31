@@ -20,7 +20,6 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_POST
 
 from audit.services import set_audit_context
-from books import services as llm  # noqa: F401 - 相容既有呼叫端的測試替身
 from books.age_access import enforce_book_access
 from books.models import Book, LlmModel
 from books.utils import active_models
@@ -36,15 +35,7 @@ from .models import (
     Conversation,
 )
 from .responding import InsufficientCredits, ReplyBusy, prepare_reply
-from .serializers import (
-    conversation_json as _conversation_json,
-)
-from .serializers import (
-    message_json as _message_json,
-)
-from .serializers import (
-    model_json as _model_json,
-)
+from .serializers import conversation_json, message_json, model_json
 
 
 def _own_conversation(request, conversation_id) -> Conversation:
@@ -127,9 +118,9 @@ def session(request):
             "enabled": config.chat_enabled,
             "balance": request.user.credits,
             "estimate_chars": config.chat_estimate_chars,
-            "models": [_model_json(model) for model in active_models()],
+            "models": [model_json(model) for model in active_models()],
             "books": [{"id": b["pk"], "title": b["title"]} for b in books],
-            "conversations": [_conversation_json(c) for c in conversations],
+            "conversations": [conversation_json(c) for c in conversations],
             "max_chars": MAX_MESSAGE_CHARS,
         }
     )
@@ -168,7 +159,7 @@ def conversation_collection(request):
         target_repr=f"對話 #{conversation.pk}",
         details={"book_id": book.pk} if book else None,
     )
-    return JsonResponse({"conversation": _conversation_json(conversation), "messages": []}, status=201)
+    return JsonResponse({"conversation": conversation_json(conversation), "messages": []}, status=201)
 
 
 @login_required
@@ -188,8 +179,8 @@ def conversation_detail(request, conversation_id):
         return JsonResponse({"deleted": True})
     return JsonResponse(
         {
-            "conversation": _conversation_json(conversation),
-            "messages": [_message_json(m) for m in conversation.messages.all()],
+            "conversation": conversation_json(conversation),
+            "messages": [message_json(m) for m in conversation.messages.all()],
             # 一併回餘額：使用者按停止後就收不到串流的結算事件，靠這裡把畫面校正回真值
             "balance": request.user.credits,
         }
@@ -241,8 +232,14 @@ def message_collection(request, conversation_id):
             "book_id": book.pk if book else 0,
         },
     )
+    return _start_reply(request, conversation, model, book, question, config)
 
-    # 並行名額先於回覆權與預扣：被拒絕的請求不留下任何狀態。
+
+def _start_reply(request, conversation, model, book, question, config):
+    """名額、回覆權與預扣都拿到才開始串流。
+
+    並行名額排在回覆權與預扣之前：被拒絕的請求不留下任何狀態。
+    """
     try:
         release_slot = acquire_generation_slot(request.user.pk)
     except SlotUnavailable as exc:

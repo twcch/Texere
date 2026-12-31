@@ -10,7 +10,7 @@ from django import forms
 from django.contrib import admin, messages
 from django.contrib.admin.widgets import AdminTextareaWidget
 from django.core.cache import cache
-from django.db import router, transaction
+from django.db import router
 from django.db.models import TextField
 from django.utils.html import format_html
 
@@ -21,6 +21,7 @@ from .models import (
     SiteConfiguration,
     SiteText,
     SystemPrompt,
+    invalidate_cache,
 )
 
 
@@ -63,6 +64,14 @@ class SiteConfigurationForm(forms.ModelForm):
         return value
 
 
+def _mask_api_key(options):
+    """同一組欄位，但金鑰那一格換成只露末四碼的遮罩。"""
+    fields = tuple(
+        "masked_api_key" if name == "openrouter_api_key" else name for name in options["fields"]
+    )
+    return {**options, "fields": fields}
+
+
 @admin.register(SiteConfiguration)
 class SiteConfigurationAdmin(admin.ModelAdmin):
     """全站設定：整站唯一的一筆，所以不給新增也不給刪除。
@@ -82,6 +91,76 @@ class SiteConfigurationAdmin(admin.ModelAdmin):
     )
     save_on_top = True
     list_per_page = 30
+    fieldsets = (
+        ("網站識別", {"fields": ("site_name", "site_name_latin")}),
+        ("頁尾連結", {
+            "fields": ("terms_url", "privacy_url", "support_url"),
+            "description": "只顯示已填妥的連結，避免訪客點到沒有目的地的按鈕。",
+            "classes": ("collapse",),
+        }),
+        ("關站維護", {
+            "fields": ("maintenance_mode",),
+            "description": (
+                "勾選後立即生效：一般訪客與會員打開任何前台頁面都只會看到「網站維護中」"
+                "與登入入口；只有具後台權限的帳號登入後可以照常使用全站。"
+                "維護頁的文案在「網站文案 → maintenance」區段調整。"
+            ),
+        }),
+        ("註冊設定", {
+            "fields": ("registration_mode",),
+            "description": (
+                "選「僅限邀請註冊」時，註冊頁會多一個必填的邀請碼欄位；"
+                "邀請碼在「會員與計費 → 邀請碼」建立，可設定有效期間與可使用次數。"
+                "選「禁止註冊」則連註冊入口都不顯示，直接送出表單也會被擋下。"
+            ),
+        }),
+        ("OpenRouter（雲端 LLM）", {
+            "fields": ("openrouter_api_key",),
+            "description": "章節生成與 AI 擬提示統一透過 OpenRouter 呼叫雲端模型。",
+        }),
+        ("模型連線與輸出上限", {
+            "fields": ("openrouter_base_url", "llm_max_tokens"),
+            "classes": ("collapse",),
+            "description": "供應商 API 位址與單次輸出上限；不需要變更時可保留目前設定。",
+        }),
+        ("credit 計費參數", {
+            "fields": ("registration_credits", "default_chapter_chars"),
+            "description": (
+                "會員以現金購買 credit 禮包，付款確認後入帳；AI 用量扣 credit。"
+                "新帳號基礎 credit 只在註冊完成時發放一次；之後修改數值不會補發給既有會員。"
+                "所有已入帳 credit 永久有效。"
+                "AI 補完提示沒有固定費用——用的是作品自己選的模型，"
+                "依實際產出的字數照該模型的費率計費。"
+            ),
+        }),
+        ("AI 對話（右下角視窗）", {
+            "fields": ("chat_enabled", "chat_estimate_chars"),
+            "description": (
+                "會員在任何頁面的右下角都能叫出對話視窗，用的是「LLM 模型」裡啟用的那幾顆，"
+                "計費方式與章節生成相同（先預扣、再依實際回覆字數多退少補）。"
+                "每一則對話各自獨立——同一則裡 AI 記得前面聊過什麼，開新對話就從零開始。"
+                "助手的語氣與邊界在「系統提示詞 → AI 對話助手」調整，"
+                "視窗文案在「網站文案 → chat」區段。"
+            ),
+        }),
+        ("AI 呼叫記錄鏈", {
+            "fields": ("ai_log_enabled", "ai_log_max_chars", "ai_log_retention_days"),
+            "description": (
+                "開啟後，每一次呼叫模型的完整提示詞與模型輸出都會保存到"
+                "「活動與稽核 → AI 呼叫記錄鏈」，可依請求 ID 與活動紀錄互相跳轉。"
+                "這張表含會員的創作內容與提示詞，只有 superuser 看得到；"
+                "保留天數請搭配排程執行 <code>manage.py purge_ai_logs</code> 定期清除。"
+            ),
+        }),
+        ("活動紀錄保留", {
+            "fields": ("activity_log_retention_days",),
+            "description": (
+                "「活動與稽核 → 活動紀錄」每個請求都寫一筆，會持續長大。"
+                "超過保留天數的紀錄由排程執行 <code>manage.py purge_activity_logs</code> 清除；"
+                "credit 與購買的帳本是另外的資料表，不受此設定影響。0 表示永久保留。"
+            ),
+        }),
+    )
 
     @admin.display(description="OpenRouter API Key")
     def masked_api_key(self, obj):
@@ -91,114 +170,10 @@ class SiteConfigurationAdmin(admin.ModelAdmin):
         return "未設定"
 
     def get_fieldsets(self, request, obj=None):
-        """依權限決定金鑰那一格放真欄位還是遮罩，其餘分組固定。"""
-        # 僅具檢視權限者只看得到遮罩，不暴露金鑰全文
-        key_field = (
-            "openrouter_api_key"
-            if self.has_change_permission(request, obj)
-            else "masked_api_key"
-        )
-        return (
-            ("網站識別", {"fields": ("site_name", "site_name_latin")}),
-            ("頁尾連結", {
-                "fields": ("terms_url", "privacy_url", "support_url"),
-                "description": "只顯示已填妥的連結，避免訪客點到沒有目的地的按鈕。",
-                "classes": ("collapse",),
-            }),
-            (
-                "關站維護",
-                {
-                    "fields": ("maintenance_mode",),
-                    "description": (
-                        "勾選後立即生效：一般訪客與會員打開任何前台頁面都只會看到「網站維護中」"
-                        "與登入入口；只有具後台權限的帳號登入後可以照常使用全站。"
-                        "維護頁的文案在「網站文案 → maintenance」區段調整。"
-                    ),
-                },
-            ),
-            (
-                "註冊設定",
-                {
-                    "fields": ("registration_mode",),
-                    "description": (
-                        "選「僅限邀請註冊」時，註冊頁會多一個必填的邀請碼欄位；"
-                        "邀請碼在「會員與計費 → 邀請碼」建立，可設定有效期間與可使用次數。"
-                        "選「禁止註冊」則連註冊入口都不顯示，直接送出表單也會被擋下。"
-                    ),
-                },
-            ),
-            (
-                "OpenRouter（雲端 LLM）",
-                {
-                    "fields": (key_field,),
-                    "description": "章節生成與 AI 擬提示統一透過 OpenRouter 呼叫雲端模型。",
-                },
-            ),
-            (
-                "模型連線與輸出上限",
-                {
-                    "fields": ("openrouter_base_url", "llm_max_tokens"),
-                    "classes": ("collapse",),
-                    "description": "供應商 API 位址與單次輸出上限；不需要變更時可保留目前設定。",
-                },
-            ),
-            (
-                "credit 計費參數",
-                {
-                    "fields": (
-                        "registration_credits",
-                        "default_chapter_chars",
-                    ),
-                    "description": (
-                        "會員以現金購買 credit 禮包，付款確認後入帳；AI 用量扣 credit。"
-                        "新帳號基礎 credit 只在註冊完成時發放一次；之後修改數值不會補發給既有會員。"
-                        "所有已入帳 credit 永久有效。"
-                        "AI 補完提示沒有固定費用——用的是作品自己選的模型，"
-                        "依實際產出的字數照該模型的費率計費。"
-                    ),
-                },
-            ),
-            (
-                "AI 對話（右下角視窗）",
-                {
-                    "fields": ("chat_enabled", "chat_estimate_chars"),
-                    "description": (
-                        "會員在任何頁面的右下角都能叫出對話視窗，用的是「LLM 模型」裡啟用的那幾顆，"
-                        "計費方式與章節生成相同（先預扣、再依實際回覆字數多退少補）。"
-                        "每一則對話各自獨立——同一則裡 AI 記得前面聊過什麼，開新對話就從零開始。"
-                        "助手的語氣與邊界在「系統提示詞 → AI 對話助手」調整，"
-                        "視窗文案在「網站文案 → chat」區段。"
-                    ),
-                },
-            ),
-            (
-                "AI 呼叫記錄鏈",
-                {
-                    "fields": (
-                        "ai_log_enabled",
-                        "ai_log_max_chars",
-                        "ai_log_retention_days",
-                    ),
-                    "description": (
-                        "開啟後，每一次呼叫模型的完整提示詞與模型輸出都會保存到"
-                        "「活動與稽核 → AI 呼叫記錄鏈」，可依請求 ID 與活動紀錄互相跳轉。"
-                        "這張表含會員的創作內容與提示詞，只有 superuser 看得到；"
-                        "保留天數請搭配排程執行 <code>manage.py purge_ai_logs</code> 定期清除。"
-                    ),
-                },
-            ),
-            (
-                "活動紀錄保留",
-                {
-                    "fields": ("activity_log_retention_days",),
-                    "description": (
-                        "「活動與稽核 → 活動紀錄」每個請求都寫一筆，會持續長大。"
-                        "超過保留天數的紀錄由排程執行 <code>manage.py purge_activity_logs</code> 清除；"
-                        "credit 與購買的帳本是另外的資料表，不受此設定影響。0 表示永久保留。"
-                    ),
-                },
-            ),
-        )
+        """僅具檢視權限者只看得到遮罩，不暴露金鑰全文；其餘分組固定。"""
+        if self.has_change_permission(request, obj):
+            return self.fieldsets
+        return tuple((title, _mask_api_key(options)) for title, options in self.fieldsets)
 
     def get_readonly_fields(self, request, obj=None):
         """遮罩是計算出來的欄位，放進 fieldset 就必須同時宣告為唯讀。"""
@@ -315,8 +290,7 @@ class SiteTextAdmin(admin.ModelAdmin):
         """批次刪除不會經過 Model.delete()，快取要在這裡自己失效。"""
         using = queryset._db or router.db_for_write(self.model)
         super().delete_queryset(request, queryset.using(using))
-        cache.delete(SITE_TEXT_CACHE_KEY)
-        transaction.on_commit(lambda: cache.delete(SITE_TEXT_CACHE_KEY), using=using)
+        invalidate_cache(SITE_TEXT_CACHE_KEY, using=using)
 
     @admin.display(description="文字內容")
     def short_text(self, obj):
@@ -355,39 +329,28 @@ class SystemPromptAdmin(admin.ModelAdmin):
     readonly_fields = ("key", "name", "usage", "default_text_block", "updated_at")
     actions = ("restore_defaults",)
     save_on_top = True
-
-    def get_fieldsets(self, request, obj=None):
-        """分成「這一則是什麼」「提示內容」「內建預設」三段。
-
-        內建預設收在可摺疊的區塊裡：平常不佔版面，要比對或還原時再展開。
-        """
-        return (
-            (
-                None,
-                {
-                    "fields": ("name", "key", "usage"),
-                    "description": (
-                        "這裡改的是送給模型的 <strong>system 訊息</strong>，全站所有會員、"
-                        "所有作品共用，儲存後下一次生成立即生效（不影響已生成的內容）。"
-                        "作者自己寫的全局設定、角色設定與本章提示走的是 user 訊息，不在這裡。"
-                    ),
-                },
+    # 內建預設收在可摺疊的區塊裡：平常不佔版面，要比對或還原時再展開。
+    fieldsets = (
+        (None, {
+            "fields": ("name", "key", "usage"),
+            "description": (
+                "這裡改的是送給模型的 <strong>system 訊息</strong>，全站所有會員、"
+                "所有作品共用，儲存後下一次生成立即生效（不影響已生成的內容）。"
+                "作者自己寫的全局設定、角色設定與本章提示走的是 user 訊息，不在這裡。"
             ),
-            (
-                "提示內容",
-                {
-                    "fields": ("text", "updated_at"),
-                    "description": (
-                        "留空表示沿用下方的預設內容，不會送出空的 system 訊息。"
-                        "改壞了可以清空存檔，或在清單頁勾選後執行「還原成預設內容」。"
-                    ),
-                },
+        }),
+        ("提示內容", {
+            "fields": ("text", "updated_at"),
+            "description": (
+                "留空表示沿用下方的預設內容，不會送出空的 system 訊息。"
+                "改壞了可以清空存檔，或在清單頁勾選後執行「還原成預設內容」。"
             ),
-            (
-                "程式內建的預設內容（唯讀，供比對與還原）",
-                {"fields": ("default_text_block",), "classes": ("collapse",)},
-            ),
-        )
+        }),
+        ("程式內建的預設內容（唯讀，供比對與還原）", {
+            "fields": ("default_text_block",),
+            "classes": ("collapse",),
+        }),
+    )
 
     # key 由程式碼決定；後台自行新增的列沒有任何程式讀得到，刪掉則會讓該功能悄悄退回預設
     def has_add_permission(self, request):

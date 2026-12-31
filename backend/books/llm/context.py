@@ -55,6 +55,13 @@ def notes_before_chapter(ai_notes: str, chapter_orders: dict, current_order: int
     return "\n\n".join(part.strip() for part in kept if part.strip())
 
 
+def _with_appearances(queryset):
+    """連同出場章節與設定細項一起載入；判斷出場只需要章節的主鍵。"""
+    return queryset.prefetch_related(
+        Prefetch("chapters", queryset=Chapter.objects.only("pk")), "prompt_details",
+    )
+
+
 def _chapter_orders(book) -> dict:
     """本書各章的 ``prompt_no`` → ``order``，供 AI 註記條目對章。"""
     return {c.prompt_no: c.order for c in book.chapters.only("book", "order")}
@@ -67,9 +74,7 @@ def generation_character_blocks(book, chapter, characters=None) -> list[tuple]:
     ``characters`` 可傳入已預載細項與出場章節的全部角色（工作台本來就要列出來），不必再查一次。
     """
     if characters is None:
-        characters = book.characters.prefetch_related(
-            Prefetch("chapters", queryset=Chapter.objects.only("pk")), "prompt_details",
-        )
+        characters = _with_appearances(book.characters)
     orders = None
     pairs, used = [], 0
     # 主角在前；sorted 是穩定排序，其他角色維持作者排的順序。
@@ -114,9 +119,7 @@ def _character_section(book, chapter, pairs=None) -> str:
 def _prop_section(book, chapter) -> str:
     """這一章有出場的物件設定；沒勾選出場章節的物件視為全書都在。"""
     blocks, used = [], 0
-    for prop in book.props.prefetch_related(
-        Prefetch("chapters", queryset=Chapter.objects.only("pk")), "prompt_details",
-    ):
+    for prop in _with_appearances(book.props):
         if not prop.appears_in(chapter):
             continue
         block = prop.as_prompt()
@@ -231,9 +234,7 @@ def props_context(book, *, chapter=None, exclude=None, target="這一筆") -> st
     """
     exclude_pk = getattr(exclude, "pk", None)
     entries = []
-    for prop in book.props.prefetch_related(
-        Prefetch("chapters", queryset=Chapter.objects.only("pk")), "prompt_details",
-    ):
+    for prop in _with_appearances(book.props):
         if prop.pk == exclude_pk:
             continue
         if chapter is not None and not prop.appears_in(chapter):
@@ -343,11 +344,7 @@ def _chat_section(heading: str, entries, budget: _ChatBudget) -> str:
     return text
 
 
-def book_chat_context(book) -> str:
-    """把一本作品目前的設定整理成一段文字，附在 AI 對話的 system 訊息裡。"""
-    budget = _ChatBudget()
-    parts = [f"以下是這位會員的作品《{book.title}》目前在站上的設定。"]
-
+def _chat_basics(book) -> str:
     basics = [f"書名：《{book.title}》"]
     basics.append(f"分類：{book.genre.name}" if book.genre else "分類：未分類")
     basics.append(
@@ -356,7 +353,39 @@ def book_chat_context(book) -> str:
     )
     if book.blurb.strip():
         basics.append(f"簡介：{book.blurb.strip()}")
-    parts.append("\n".join(basics))
+    return "\n".join(basics)
+
+
+def _chat_chapters(book, budget: _ChatBudget) -> list[str]:
+    """章節一覽與各章提示；一覽不佔額度，提示用剩下的額度。"""
+    chapters = list(
+        book.chapters.defer("content", "published_content").order_by("order").prefetch_related("prompt_details")
+    )
+    if not chapters:
+        return ["章節：這本書還沒有任何章節。"]
+    done = sum(1 for c in chapters if c.status == Chapter.Status.DONE)
+    outline = "\n".join(
+        f"{c.prompt_no}〈{c.title}〉（{c.get_status_display()}"
+        + (f"，{c.word_count} 字" if c.status == Chapter.Status.DONE else "")
+        + "）"
+        for c in chapters
+    )
+    parts = [f"章節一覽（共 {len(chapters)} 章，已生成 {done} 章）：\n{outline}"]
+    entries = []
+    for chapter in chapters:
+        prompt = chapter.prompt_text()
+        if prompt:
+            entries.append(f"{chapter.prompt_no}〈{chapter.title}〉\n{prompt}")
+    outlined = _chat_section("各章已經排好的提示", entries, budget)
+    if outlined:
+        parts.append(outlined)
+    return parts
+
+
+def book_chat_context(book) -> str:
+    """把一本作品目前的設定整理成一段文字，附在 AI 對話的 system 訊息裡。"""
+    budget = _ChatBudget()
+    parts = [f"以下是這位會員的作品《{book.title}》目前在站上的設定。", _chat_basics(book)]
 
     global_prompt = budget.text(book.prompt_text())
     if global_prompt:
@@ -380,29 +409,7 @@ def book_chat_context(book) -> str:
     if gear:
         parts.append(gear)
 
-    chapters = list(
-        book.chapters.defer("content", "published_content").order_by("order").prefetch_related("prompt_details")
-    )
-    if chapters:
-        done = sum(1 for c in chapters if c.status == Chapter.Status.DONE)
-        outline = "\n".join(
-            f"{c.prompt_no}〈{c.title}〉（{c.get_status_display()}"
-            + (f"，{c.word_count} 字" if c.status == Chapter.Status.DONE else "")
-            + "）"
-            for c in chapters
-        )
-        parts.append(f"章節一覽（共 {len(chapters)} 章，已生成 {done} 章）：\n{outline}")
-        entries = []
-        for chapter in chapters:
-            prompt = chapter.prompt_text()
-            if prompt:
-                entries.append(f"{chapter.prompt_no}〈{chapter.title}〉\n{prompt}")
-        outlined = _chat_section("各章已經排好的提示", entries, budget)
-        if outlined:
-            parts.append(outlined)
-    else:
-        parts.append("章節：這本書還沒有任何章節。")
-
+    parts.extend(_chat_chapters(book, budget))
     parts.append(
         "以上是作者排的設定，**不包含已經生成的章節內文**（內文動輒數十萬字，沒有附進來）。"
         "要討論某一段內文時，請作者把那一段貼進對話。"

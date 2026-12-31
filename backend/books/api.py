@@ -1,10 +1,7 @@
-"""工作台 JSON／SSE API 的相容匯入入口。
+"""工作台的 JSON／SSE 端點總表：路由（config.api_urls）只從這裡取 view。
 
-路由維持使用 books.api；實作按資源放在 endpoints，跨資源的 AI 補完流程
-放在 application。這裡僅重匯出公開端點，避免 API 相容性綁住檔案大小。
-services 保留同一模組物件，既有 books.api.services.* 測試替身仍有效。
+實作按資源放在 endpoints；跨資源的生成、AI 補完與構想流程在 application。
 """
-from . import services
 from .endpoints.chapters import (
     chapter_collection,
     chapter_detail,
@@ -37,5 +34,5 @@ __all__ = [
     "chapter_collection", "chapter_detail", "chapter_order", "prompt_suggestions",
     "character_collection", "character_detail", "character_order", "character_profile_suggestions",
     "prop_collection", "prop_detail", "prop_order", "prop_profile_suggestions",
-    "generations", "services",
+    "generations",
 ]

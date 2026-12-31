@@ -24,6 +24,11 @@ def code_digest(raw):
     return salted_hmac("accounts.recovery.code", normalized, algorithm="sha256").hexdigest()
 
 
+def _new_code():
+    """五組五個字，中間以連字號分開；字母表避開容易看錯的 0／O、1／I。"""
+    return "-".join("".join(secrets.choice(ALPHABET) for _ in range(5)) for _ in range(5))
+
+
 @sensitive_variables("password", "codes")
 @transaction.atomic
 def replace_codes(user, password):
@@ -31,7 +36,7 @@ def replace_codes(user, password):
     current = User.objects.select_for_update().filter(pk=user.pk, is_active=True).first()
     if current is None or not check_password(password, current.password):
         return None
-    codes = ["-".join("".join(secrets.choice(ALPHABET) for _ in range(5)) for _ in range(5)) for _ in range(CODE_COUNT)]
+    codes = [_new_code() for _ in range(CODE_COUNT)]
     UserRecoveryCode.objects.filter(user=current).delete()
     UserRecoveryCode.objects.bulk_create([
         UserRecoveryCode(user=current, digest=code_digest(code), password_fingerprint=password_fingerprint(current.password))

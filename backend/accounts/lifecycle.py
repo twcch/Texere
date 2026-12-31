@@ -44,72 +44,161 @@ def _rows(queryset, *fields):
     return [dict(zip(fields, row)) for row in queryset.values_list(*fields)]
 
 
-def account_export(user) -> dict:
-    """會員自己的資料副本：只含本人建立或屬於本人的紀錄，不含雜湊密碼、備援碼或他人內容。"""
-    from books.list_models import ReadingList, ReadingListItem
-    from books.models import Book
-    from books.reader_models import BookBookmark, ReadingProgress
-    from chat.models import Conversation, Message
-    from payments.models import PaymentOrder
+def _prompt_details(owner) -> list[dict]:
+    """作品、角色、道具與章節掛的是同一種補充設定列。"""
+    return [{"label": row.label, "value": row.value} for row in owner.prompt_details.all()]
 
-    books = []
-    for book in Book.objects.filter(owner=user).prefetch_related(
-        "prompt_details", "chapters__prompt_details", "characters__prompt_details", "props__prompt_details",
-        "style_samples",
-    ).select_related("genre").order_by("pk"):
-        books.append({
-            "id": book.pk, "title": book.title, "blurb": book.blurb, "genre": book.genre.name if book.genre else "",
-            "is_public": book.is_public, "is_finished": book.is_finished,
-            "created_at": book.created_at, "updated_at": book.updated_at,
-            "global_prompt": book.global_prompt,
-            "prompt_details": [{"label": row.label, "value": row.value} for row in book.prompt_details.all()],
-            "characters": [{
-                "name": row.name, "role": row.role, "summary": row.summary, "profile": row.profile, "ai_notes": row.ai_notes,
-                "prompt_details": [{"label": d.label, "value": d.value} for d in row.prompt_details.all()],
-            } for row in book.characters.all()],
-            "props": [{
+
+def _exported_book(book) -> dict:
+    """一本作品連同它的設定、角色、道具、文風範本與全部章節（草稿也在內）。"""
+    return {
+        "id": book.pk,
+        "title": book.title,
+        "blurb": book.blurb,
+        "genre": book.genre.name if book.genre else "",
+        "is_public": book.is_public,
+        "is_finished": book.is_finished,
+        "created_at": book.created_at,
+        "updated_at": book.updated_at,
+        "global_prompt": book.global_prompt,
+        "prompt_details": _prompt_details(book),
+        "characters": [
+            {
+                "name": row.name, "role": row.role, "summary": row.summary,
+                "profile": row.profile, "ai_notes": row.ai_notes,
+                "prompt_details": _prompt_details(row),
+            }
+            for row in book.characters.all()
+        ],
+        "props": [
+            {
                 "name": row.name, "summary": row.summary, "profile": row.profile,
-                "prompt_details": [{"label": d.label, "value": d.value} for d in row.prompt_details.all()],
-            } for row in book.props.all()],
-            "style_samples": [{
-                "title": row.title, "focus": row.focus, "content": row.content, "is_active": row.is_active,
-                "created_at": row.created_at,
-            } for row in book.style_samples.all()],
-            "chapters": [{
-                "order": row.order, "title": row.title, "status": row.status, "word_count": row.word_count,
-                "prompt": row.prompt, "content": row.content,
+                "prompt_details": _prompt_details(row),
+            }
+            for row in book.props.all()
+        ],
+        "style_samples": [
+            {
+                "title": row.title, "focus": row.focus, "content": row.content,
+                "is_active": row.is_active, "created_at": row.created_at,
+            }
+            for row in book.style_samples.all()
+        ],
+        "chapters": [
+            {
+                "order": row.order, "title": row.title, "status": row.status,
+                "word_count": row.word_count, "prompt": row.prompt, "content": row.content,
                 "published_at": row.published_at, "published_title": row.published_title,
                 "published_content": row.published_content,
-                "prompt_details": [{"label": d.label, "value": d.value} for d in row.prompt_details.all()],
-            } for row in book.chapters.all()],
-        })
-    conversations = [{
-        "title": conversation.title, "created_at": conversation.created_at,
-        "messages": [{name: getattr(message, name) for name in MESSAGE_FIELDS} for message in conversation.messages.all()],
-    } for conversation in Conversation.objects.filter(owner=user).prefetch_related(
-        Prefetch("messages", queryset=Message.objects.only("conversation", *MESSAGE_FIELDS)),
-    ).order_by("pk")]
+                "prompt_details": _prompt_details(row),
+            }
+            for row in book.chapters.all()
+        ],
+    }
+
+
+def _exported_books(user) -> list[dict]:
+    from books.models import Book
+
+    books = (
+        Book.objects.filter(owner=user)
+        .prefetch_related(
+            "prompt_details", "chapters__prompt_details", "characters__prompt_details",
+            "props__prompt_details", "style_samples",
+        )
+        .select_related("genre")
+        .order_by("pk")
+    )
+    return [_exported_book(book) for book in books]
+
+
+def _exported_conversations(user) -> list[dict]:
+    from chat.models import Conversation, Message
+
+    conversations = (
+        Conversation.objects.filter(owner=user)
+        .prefetch_related(
+            Prefetch("messages", queryset=Message.objects.only("conversation", *MESSAGE_FIELDS)),
+        )
+        .order_by("pk")
+    )
+    return [
+        {
+            "title": conversation.title,
+            "created_at": conversation.created_at,
+            "messages": [
+                {name: getattr(message, name) for name in MESSAGE_FIELDS}
+                for message in conversation.messages.all()
+            ],
+        }
+        for conversation in conversations
+    ]
+
+
+def _exported_bookmarks(user) -> list[dict]:
+    from books.reader_models import BookBookmark
+
+    bookmarks = BookBookmark.objects.filter(user=user).select_related("book")
+    return [{"book": row.book.title, "created_at": row.created_at} for row in bookmarks]
+
+
+def _exported_reading_progress(user) -> list[dict]:
+    from books.reader_models import ReadingProgress
+
+    progress = ReadingProgress.objects.filter(user=user).values_list(
+        "book__title", "chapter__title", "ratio", "updated_at",
+    )
+    return [
+        {"book": book, "chapter": chapter or "", "ratio": ratio, "updated_at": updated_at}
+        for book, chapter, ratio, updated_at in progress
+    ]
+
+
+def _exported_reading_lists(user) -> list[dict]:
+    from books.list_models import ReadingList, ReadingListItem
+
+    reading_lists = ReadingList.objects.filter(user=user).prefetch_related(
+        Prefetch("items", queryset=ReadingListItem.objects.select_related("book")),
+    )
+    return [
+        {
+            "title": row.title, "description": row.description, "is_public": row.is_public,
+            "books": [item.book.title for item in row.items.all()],
+        }
+        for row in reading_lists
+    ]
+
+
+def account_export(user) -> dict:
+    """會員自己的資料副本：只含本人建立或屬於本人的紀錄，不含雜湊密碼、備援碼或他人內容。"""
+    from payments.models import PaymentOrder
+
+    books = _exported_books(user)
+    conversations = _exported_conversations(user)
     return {
         "exported_at": timezone.now(),
         "profile": {
             "username": user.username, "email": user.email, "pen_name": user.pen_name,
-            "birth_date": user.birth_date, "date_joined": user.date_joined, "last_login": user.last_login,
-            "credits": user.credits,
+            "birth_date": user.birth_date, "date_joined": user.date_joined,
+            "last_login": user.last_login, "credits": user.credits,
         },
         "books": books,
         "chat_conversations": conversations,
-        "bookmarks": [{"book": row.book.title, "created_at": row.created_at}
-                      for row in BookBookmark.objects.filter(user=user).select_related("book")],
-        "reading_progress": [{"book": book, "chapter": chapter or "", "ratio": ratio, "updated_at": updated_at}
-                             for book, chapter, ratio, updated_at in ReadingProgress.objects.filter(user=user)
-                             .values_list("book__title", "chapter__title", "ratio", "updated_at")],
-        "reading_lists": [{"title": row.title, "description": row.description, "is_public": row.is_public,
-                           "books": [item.book.title for item in row.items.all()]}
-                          for row in ReadingList.objects.filter(user=user).prefetch_related(
-                              Prefetch("items", queryset=ReadingListItem.objects.select_related("book")))],
-        "credit_transactions": _rows(CreditTransaction.objects.filter(user=user), "created_at", "action", "model_name", "delta"),
-        "support_pack_purchases": _rows(SupportPackPurchase.objects.filter(user=user), "purchased_at", "support_pack_name", "credits_granted", "price_twd_snapshot"),
-        "payment_orders": _rows(PaymentOrder.objects.filter(user=user), "merchant_trade_no", "kind", "amount_twd", "status", "created_at", "paid_at"),
+        "bookmarks": _exported_bookmarks(user),
+        "reading_progress": _exported_reading_progress(user),
+        "reading_lists": _exported_reading_lists(user),
+        "credit_transactions": _rows(
+            CreditTransaction.objects.filter(user=user),
+            "created_at", "action", "model_name", "delta",
+        ),
+        "support_pack_purchases": _rows(
+            SupportPackPurchase.objects.filter(user=user),
+            "purchased_at", "support_pack_name", "credits_granted", "price_twd_snapshot",
+        ),
+        "payment_orders": _rows(
+            PaymentOrder.objects.filter(user=user),
+            "merchant_trade_no", "kind", "amount_twd", "status", "created_at", "paid_at",
+        ),
     }
 
 

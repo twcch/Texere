@@ -351,7 +351,7 @@ class GenerationActivityLifecycleTests(TestCase):
         )
 
         with patch(
-            "books.api.services.stream_chat",
+            "books.services.stream_chat",
             return_value=iter(["測試", "生成內容"]),
         ):
             response = self.client.post(
@@ -528,7 +528,7 @@ class AiCallLogTests(TestCase):
     # ── 串流生成 ──────────────────────────────────────────────────────
 
     # 只驗單次模型呼叫；mock 回應很短，關掉未達字數續寫（另見 books.test_generation_continuation）。
-    @patch("books.endpoints.generation.CONTINUATION_MAX_ROUNDS", 0)
+    @patch("books.application.generation.writing.CONTINUATION_MAX_ROUNDS", 0)
     def test_streaming_generation_records_the_prompt_and_the_output(self):
         """串流生成：送出的提示與收回的內文都要一字不差地落地。"""
         def fake_stream(model_id, messages, config, record=None):
@@ -542,7 +542,7 @@ class AiCallLogTests(TestCase):
                 record.append_delta(piece)
                 yield piece
 
-        with patch("books.api.services.stream_chat", side_effect=fake_stream):
+        with patch("books.services.stream_chat", side_effect=fake_stream):
             response = self.generate()
             b"".join(response.streaming_content)
 
@@ -566,7 +566,7 @@ class AiCallLogTests(TestCase):
         self.assertEqual(log.estimated_credits, 80)
         self.assertEqual(log.charged_credits, 1)
 
-    @patch("books.endpoints.generation.CONTINUATION_MAX_ROUNDS", 0)
+    @patch("books.application.generation.writing.CONTINUATION_MAX_ROUNDS", 0)
     def test_characters_the_database_refuses_do_not_lose_the_record(self):
         """指示帶半個表情符號、模型吐出空字元：點數扣了，紀錄不能停在「處理中」又查不到內容。"""
         def fake_stream(model_id, messages, config, record=None):
@@ -574,7 +574,7 @@ class AiCallLogTests(TestCase):
             record.append_delta("第一段。\x00")
             yield "第一段。"
 
-        with patch("books.api.services.stream_chat", side_effect=fake_stream):
+        with patch("books.services.stream_chat", side_effect=fake_stream):
             b"".join(self.generate().streaming_content)
 
         log = AiCallLog.objects.get()
@@ -590,7 +590,7 @@ class AiCallLogTests(TestCase):
             record.append_delta("擴寫後。")
             yield "擴寫後。"
 
-        with patch("books.api.services.stream_chat", side_effect=fake_stream):
+        with patch("books.services.stream_chat", side_effect=fake_stream):
             b"".join(self.generate({"mode": "expand"}).streaming_content)
 
         self.assertEqual(AiCallLog.objects.get().purpose, AiCallLog.Purpose.CHAPTER_EXPANSION)
@@ -603,7 +603,7 @@ class AiCallLogTests(TestCase):
             yield "寫到一半"
             raise services.LlmError("模型回應中斷：供應商逾時")
 
-        with patch("books.api.services.stream_chat", side_effect=fake_stream):
+        with patch("books.services.stream_chat", side_effect=fake_stream):
             b"".join(self.generate().streaming_content)
 
         log = AiCallLog.objects.get()
@@ -621,7 +621,7 @@ class AiCallLogTests(TestCase):
             record.append_delta("後面還有")
             yield "後面還有"
 
-        with patch("books.api.services.stream_chat", side_effect=fake_stream):
+        with patch("books.services.stream_chat", side_effect=fake_stream):
             response = self.generate()
             next(iter(response.streaming_content))
             response.close()
@@ -647,7 +647,7 @@ class AiCallLogTests(TestCase):
             record.response_received(text=raw, meta={"usage": {"total_tokens": 123}})
             return raw
 
-        with patch("books.api.services.complete_chat", side_effect=fake):
+        with patch("books.services.complete_chat", side_effect=fake):
             response = self.client.post(
                 reverse("api:book_prompt_suggestions", args=[self.book.pk]),
                 data=json.dumps({"labels": [], "values": [], "supplement": "", "instruction": "來一份"}),
@@ -672,7 +672,7 @@ class AiCallLogTests(TestCase):
             kwargs["record"].response_received(text="這不是 JSON")
             return "這不是 JSON"
 
-        with patch("books.api.services.complete_chat", side_effect=fake):
+        with patch("books.services.complete_chat", side_effect=fake):
             response = self.client.post(
                 reverse("api:book_prompt_suggestions", args=[self.book.pk]),
                 data=json.dumps({"labels": [], "values": [], "supplement": "", "instruction": ""}),
@@ -688,7 +688,7 @@ class AiCallLogTests(TestCase):
     # ── 串接、開關與保存上限 ──────────────────────────────────────────
 
     # 只驗單次模型呼叫；mock 回應很短，關掉未達字數續寫（另見 books.test_generation_continuation）。
-    @patch("books.endpoints.generation.CONTINUATION_MAX_ROUNDS", 0)
+    @patch("books.application.generation.writing.CONTINUATION_MAX_ROUNDS", 0)
     def test_the_chain_shares_the_request_id_with_the_activity_log(self):
         """同一次請求的活動紀錄與 AI 記錄共用 request_id，後台才跳轉得過去。"""
         def fake_stream(model_id, messages, config, record=None):
@@ -696,7 +696,7 @@ class AiCallLogTests(TestCase):
             record.append_delta("內文。")
             yield "內文。"
 
-        with patch("books.api.services.stream_chat", side_effect=fake_stream):
+        with patch("books.services.stream_chat", side_effect=fake_stream):
             b"".join(self.generate().streaming_content)
 
         log = AiCallLog.objects.get()
@@ -715,7 +715,7 @@ class AiCallLogTests(TestCase):
             record.append_delta("內文。")
             yield "內文。"
 
-        with patch("books.api.services.stream_chat", side_effect=fake_stream):
+        with patch("books.services.stream_chat", side_effect=fake_stream):
             response = self.generate()
             b"".join(response.streaming_content)
 
@@ -736,7 +736,7 @@ class AiCallLogTests(TestCase):
             record.append_delta("長" * 500)
             yield "長" * 500
 
-        with patch("books.api.services.stream_chat", side_effect=fake_stream):
+        with patch("books.services.stream_chat", side_effect=fake_stream):
             b"".join(self.generate().streaming_content)
 
         log = AiCallLog.objects.get()
@@ -752,7 +752,7 @@ class AiCallLogTests(TestCase):
             record.append_delta("內文。")
             yield "內文。"
 
-        with patch("books.api.services.stream_chat", side_effect=fake_stream), \
+        with patch("books.services.stream_chat", side_effect=fake_stream), \
                 patch("audit.ai_log.AiCallLog.save", side_effect=DatabaseError("boom")), \
                 self.assertLogs("audit.ai_log", level="ERROR"):
             response = self.generate()
@@ -807,7 +807,7 @@ class AiCallLogTests(TestCase):
         self.assertEqual(log.response_text, "內文。")
 
     # 只驗單次模型呼叫；mock 回應很短，關掉未達字數續寫（另見 books.test_generation_continuation）。
-    @patch("books.endpoints.generation.CONTINUATION_MAX_ROUNDS", 0)
+    @patch("books.application.generation.writing.CONTINUATION_MAX_ROUNDS", 0)
     def test_the_api_key_never_reaches_the_record(self):
         """金鑰絕不能出現在記錄鏈的任何一個欄位裡。"""
         def fake_stream(model_id, messages, config, record=None):
@@ -822,7 +822,7 @@ class AiCallLogTests(TestCase):
             record.append_delta("內文。")
             yield "內文。"
 
-        with patch("books.api.services.stream_chat", side_effect=fake_stream):
+        with patch("books.services.stream_chat", side_effect=fake_stream):
             b"".join(self.generate().streaming_content)
 
         log = AiCallLog.objects.get()
@@ -924,11 +924,11 @@ class AiCallLogTransportTests(TestCase):
         return resp
 
     # 只驗單次模型呼叫；mock 回應很短，關掉未達字數續寫（另見 books.test_generation_continuation）。
-    @patch("books.endpoints.generation.CONTINUATION_MAX_ROUNDS", 0)
+    @patch("books.application.generation.writing.CONTINUATION_MAX_ROUNDS", 0)
     def test_the_service_layer_records_the_streamed_round_trip(self):
         """不 mock 服務層、改攔 requests：確認原文真的是從服務層餵進記錄鏈的。"""
         with patch(
-            "books.services.requests.post",
+            "books.llm.transport.requests.post",
             return_value=self._sse_response(["第一段。", "第二段。"]),
         ) as posted:
             response = self.client.post(
@@ -967,7 +967,7 @@ class AiCallLogTransportTests(TestCase):
         resp.__enter__.return_value = resp
         resp.__exit__.return_value = False
 
-        with patch("books.services.requests.post", return_value=resp):
+        with patch("books.llm.transport.requests.post", return_value=resp):
             response = self.client.post(
                 reverse("api:generations", args=[self.book.pk, self.chapter.pk]),
                 data=json.dumps({}), content_type="application/json",
@@ -994,7 +994,7 @@ class AiCallLogTransportTests(TestCase):
             "usage": {"total_tokens": 88},
         }
 
-        with patch("books.services.requests.post", return_value=resp):
+        with patch("books.llm.transport.requests.post", return_value=resp):
             response = self.client.post(
                 reverse("api:book_prompt_suggestions", args=[self.book.pk]),
                 data=json.dumps(
@@ -1022,7 +1022,7 @@ class AiCallLogTransportTests(TestCase):
             "usage": {"total_tokens": 4096},
         }
 
-        with patch("books.services.requests.post", return_value=resp):
+        with patch("books.llm.transport.requests.post", return_value=resp):
             response = self.client.post(
                 reverse("api:book_prompt_suggestions", args=[self.book.pk]),
                 data=json.dumps(
@@ -1254,7 +1254,7 @@ class PromptFillFormatTests(TestCase):
 
     def test_the_request_asks_the_provider_for_valid_json(self):
         """送出時要帶上 response_format，請供應商保證輸出合法 JSON。"""
-        with patch("books.services.requests.post", return_value=self._reply(self.GOOD)) as posted:
+        with patch("books.llm.transport.requests.post", return_value=self._reply(self.GOOD)) as posted:
             self.assertEqual(self.fill().status_code, 201)
 
         self.assertEqual(
@@ -1267,7 +1267,7 @@ class PromptFillFormatTests(TestCase):
         """供應商不吃這個參數時自動去掉重試一次，不要因此整個失敗。"""
         replies = [self._reply(None, status=400), self._reply(self.GOOD)]
 
-        with patch("books.services.requests.post", side_effect=replies) as posted:
+        with patch("books.llm.transport.requests.post", side_effect=replies) as posted:
             self.assertEqual(self.fill().status_code, 201)
 
         self.assertEqual(posted.call_count, 2)
@@ -1283,7 +1283,7 @@ class PromptFillFormatTests(TestCase):
         """重試之後仍是真的錯誤，就要照實往上拋，不能被退路吃掉。"""
         replies = [self._reply(None, status=400), self._reply(None, status=400)]
 
-        with patch("books.services.requests.post", side_effect=replies):
+        with patch("books.llm.transport.requests.post", side_effect=replies):
             response = self.fill()
 
         self.assertEqual(response.status_code, 502)
@@ -1293,7 +1293,7 @@ class PromptFillFormatTests(TestCase):
         """壞掉的 JSON 修好之後可以用，而且「修過」這件事要記下來。"""
         before = self.user.credits
 
-        with patch("books.services.requests.post", return_value=self._reply(self.BROKEN)):
+        with patch("books.llm.transport.requests.post", return_value=self._reply(self.BROKEN)):
             response = self.fill()
 
         self.assertEqual(response.status_code, 201)
@@ -1309,7 +1309,7 @@ class PromptFillFormatTests(TestCase):
 
     def test_a_clean_reply_records_no_repair(self):
         """本來就乾淨的回應不該被標記成修補過。"""
-        with patch("books.services.requests.post", return_value=self._reply(self.GOOD)):
+        with patch("books.llm.transport.requests.post", return_value=self._reply(self.GOOD)):
             self.assertEqual(self.fill().status_code, 201)
 
         self.assertNotIn("json_repair", AiCallLog.objects.get().response_meta)

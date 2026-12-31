@@ -5,9 +5,9 @@ API 負責認證與輸入選擇；本模組擁有預扣及回覆權，包含尚�
 """
 import logging
 from collections.abc import Generator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any
+from typing import Any, NamedTuple
 
 from django.db import transaction
 from django.http import HttpRequest
@@ -27,7 +27,7 @@ from core.texts import site_text
 
 from . import services
 from .models import Conversation, Message
-from .serializers import message_json as _message_json
+from .serializers import message_json
 
 logger = logging.getLogger(__name__)
 
@@ -80,9 +80,23 @@ def prepare_reply(
     )
 
 
+class KeptReply(NamedTuple):
+    """已經收到的內容最後留下了什麼。"""
+
+    # 留成 AI 發言的那一則；一個字都沒收到或保存失敗時是 None。
+    message: Message | None
+    cost: int
+    # 連收到的內容都存不下來時的原因；此時預扣已整筆退還。
+    storage_error: Exception | None = None
+
+
 @dataclass
 class ChatReply(OwnedEventStream):
-    """一次對話回覆的串流，擁有回覆權與預扣；並行名額由 API 層取得後放進 release_slot。"""
+    """一次對話回覆的串流，擁有回覆權與預扣；並行名額由 API 層取得後放進 release_slot。
+
+    收場有四種：完成、模型失敗、空回應、使用者中途離開。共同點是先保住已經送到使用者
+    眼前的字，再依實際字數計費——那些字他看得到、複製得走，站方的 OpenRouter 額度也已經花掉了。
+    """
 
     request: HttpRequest
     conversation: Conversation
@@ -94,183 +108,197 @@ class ChatReply(OwnedEventStream):
     estimate: int
     ai_record: Any
     claimed_at: datetime
+    _pieces: list[str] = field(default_factory=list, init=False, repr=False)
 
     def __post_init__(self):
         super().__init__(self._reply, self._withdraw)
 
-    def _withdraw(self):
+    @property
+    def user(self):
+        return self.request.user
+
+    def _withdraw(self) -> None:
         """還沒開始串流就關閉：退款、刪除無回覆訊息及釋放回覆權。"""
         with transaction.atomic():
             self.user_message.delete()
-            self.request.user.settle_credits(self.estimate, 0, "")
-            Conversation.release_response(self.conversation.pk, expected_timestamp=self.claimed_at)
+            self.user.settle_credits(self.estimate, 0, "")
+            self._release()
         self.ai_record.disconnected(
             charged_credits=0, error_type="ClientDisconnected",
             error_message="回覆開始前連線已關閉，已退還預扣。",
         )
 
+    def _release(self) -> None:
+        """只放掉自己這一次的回覆權；逾時後被別的請求接手的不動。"""
+        Conversation.release_response(self.conversation.pk, expected_timestamp=self.claimed_at)
+
     def _reply(self) -> Generator[str, None, None]:
-        # 這些依賴只屬於本次回覆；相鄰對話無法共享訊息或計費狀態。
-        request, conversation = self.request, self.conversation
-        user, model, config = request.user, self.model, self.config
-        question, messages = self.question, self.messages
-        user_message, estimate = self.user_message, self.estimate
-        ai_record = self.ai_record
-
-        def chat_event(action, description, *, succeeded, details):
-            """把這一次對話的結果寫進活動紀錄；每一種收場方式都有一筆。"""
-            log_event(
-                request=request,
-                actor=user,
-                source=ActivityLog.Source.API,
-                category=ActivityLog.Category.AI,
-                action=action,
-                description=description,
-                succeeded=succeeded,
-                target_type="conversation",
-                target_id=conversation.pk,
-                target_repr=f"對話 #{conversation.pk}",
-                details={"model_id": model.pk, "estimated_credits": estimate, **details},
-            )
-
-        def event_stream():
-            """串流本體：邊收邊吐，收完（或收到一半出事）都要結算。
-
-            四種收場方式各自對應一個 except 分支，共同點是先 keep_reply() 保住已經
-            送到使用者眼前的字，再依實際字數計費——那些字他看得到、複製得走，
-            站方的 OpenRouter 額度也已經花掉了。
-            """
-            pieces = []
-
-            def keep_reply() -> tuple[Message | None, int, Exception | None]:
-                """把已經收到的內容留成 AI 的發言並結算。
-
-                收到的每一個字使用者都看得到、複製得走，所以照實計費（上限為預扣）；
-                一個字都沒收到就整筆退還，並把會員那句話收回去——否則對話會停在
-                一句沒人回的話上，下一次的上下文也跟著髒掉。
-                """
-                try:
-                    with transaction.atomic():
-                        reply = "".join(pieces).strip()
-                        if not reply:
-                            Message.objects.filter(pk=user_message.pk).delete()
-                            user.settle_credits(estimate, 0, "")
-                            return None, 0, None
-                        cost = min(model.cost_for_chars(count_chars(reply)), estimate)
-                        message = Message.objects.create(
-                            conversation=conversation,
-                            role=Message.Role.ASSISTANT,
-                            content=reply,
-                            model_name=model.name,
-                            charged_credits=cost,
-                        )
-                        user.settle_credits(
-                            estimate, cost, site_text("tx.chat", title=conversation.display_title), model.name,
-                        )
-                        conversation.touch()
-                        return message, cost, None
-                except Exception as exc:
-                    # 退出失敗的交易後才能退款；正文或帳本未保存時不得留下預扣。
-                    # 以 QuerySet 刪除也涵蓋對話已由另一個請求刪除的情況。
-                    logger.exception("Unable to preserve chat reply")
-                    with transaction.atomic():
-                        Message.objects.filter(pk=user_message.pk).delete()
-                        user.settle_credits(estimate, 0, "")
-                    return None, 0, exc
-
-            def reply_failed(saved, exc, reason, description, error=None, **details) -> str:
-                """失敗的共同收場：結案 AI 記錄、寫活動紀錄，回傳要推給前端的事件。
-
-                saved 是 keep_reply() 的結果；連收到的內容都存不下來時，改以保存失敗為原因。
-                """
-                message, cost, storage_error = saved
-                if storage_error:
-                    exc, reason, error = storage_error, "reply_save_failed", None
-                ai_record.failed(exc, charged_credits=cost)
-                chat_event(
-                    "ai.chat_failed", description, succeeded=False,
-                    details={"reason": reason, "error_type": type(exc).__name__, "charged_credits": cost, **details},
-                )
-                return sse({
-                    "error": error or site_text("gen.error_unexpected"),
-                    "restore": None if message else question,
-                    "message": _message_json(message) if message else None,
-                    "balance": user.credits,
-                })
-
-            try:
-                upstream = llm.stream_chat(model.openrouter_id, messages, config, record=ai_record)
-                with closing_upstream(upstream, logger, "chat"):
-                    for delta in upstream:
-                        pieces.append(delta)
-                        yield sse({"delta": delta})
-            except llm.LlmError as exc:
-                yield reply_failed(
-                    keep_reply(), exc, "llm_error", "AI 對話失敗", llm.llm_error_message(exc),
-                    partial_chars=count_chars("".join(pieces)),
-                )
-                return
-            except GeneratorExit:
-                # 使用者關掉視窗或離開頁面：OpenRouter 的額度已經花掉，照收到的字數計費
-                message, cost, storage_error = keep_reply()
-                ai_record.disconnected(
-                    charged_credits=cost,
-                    error_type="ClientDisconnected",
-                    error_message="使用者中途關閉連線，已保留收到的片段。",
-                )
-                chat_event(
-                    "ai.chat_disconnected", "AI 對話中途斷線", succeeded=False,
-                    details={
-                        "reason": "reply_save_failed" if storage_error else "client_disconnected",
-                        "partial_chars": count_chars("".join(pieces)),
-                        "charged_credits": cost,
-                    },
-                )
-                raise
-            except Exception as exc:
-                yield reply_failed(keep_reply(), exc, "unexpected_error", "AI 對話發生未預期錯誤")
-                return
-
-            saved = keep_reply()
-            message, cost, storage_error = saved
-            if storage_error:
-                yield reply_failed(saved, storage_error, "reply_save_failed", "AI 對話保存失敗")
-                return
-            if message is None:
-                ai_record.finish(
-                    status=AiCallLog.Status.FAILED,
-                    charged_credits=0,
-                    error_type="EmptyResponse",
-                    error_message="模型沒有回傳任何內容。",
-                )
-                chat_event(
-                    "ai.chat_failed", "AI 對話收到空回應", succeeded=False,
-                    details={"reason": "empty_response", "charged_credits": 0},
-                )
-                yield sse({
-                    "error": site_text("gen.error_empty"),
-                    "restore": question,
-                    "balance": user.credits,
-                })
-                return
-            ai_record.finish(charged_credits=cost, meta={"result_chars": count_chars(message.content)})
-            chat_event(
-                "ai.chat_completed", "AI 對話完成", succeeded=True,
-                details={
-                    "output_chars": count_chars(message.content),
-                    "charged_credits": cost,
-                    "balance_after": user.credits,
-                },
-            )
-            yield sse({
-                "done": True,
-                "message": _message_json(message),
-                "cost": cost,
-                "balance": user.credits,
-                "title": conversation.display_title,
-            })
-
         try:
-            yield from event_stream()
+            yield from self._answer()
         finally:
-            Conversation.release_response(conversation.pk, expected_timestamp=self.claimed_at)
+            self._release()
+
+    def _answer(self) -> Generator[str, None, None]:
+        """邊收邊吐；收完或收到一半出事，都先留住已收到的內容並結算。"""
+        try:
+            upstream = llm.stream_chat(self.model.openrouter_id, self.messages, self.config, record=self.ai_record)
+            with closing_upstream(upstream, logger, "chat"):
+                for delta in upstream:
+                    self._pieces.append(delta)
+                    yield sse({"delta": delta})
+        except llm.LlmError as exc:
+            yield self._failed(
+                self._keep_reply(), exc, "llm_error", "AI 對話失敗", llm.llm_error_message(exc),
+                partial_chars=self._received_chars,
+            )
+            return
+        except GeneratorExit:
+            self._client_left()
+            raise
+        except Exception as exc:
+            yield self._failed(self._keep_reply(), exc, "unexpected_error", "AI 對話發生未預期錯誤")
+            return
+
+        kept = self._keep_reply()
+        if kept.storage_error:
+            yield self._failed(kept, kept.storage_error, "reply_save_failed", "AI 對話保存失敗")
+        elif kept.message is None:
+            yield self._empty_response()
+        else:
+            yield self._completed(kept.message, kept.cost)
+
+    @property
+    def _received_chars(self) -> int:
+        return count_chars("".join(self._pieces))
+
+    def _keep_reply(self) -> KeptReply:
+        """把已經收到的內容留成 AI 的發言並結算。
+
+        收到的每一個字使用者都看得到、複製得走，所以照實計費（上限為預扣）；
+        一個字都沒收到就整筆退還，並把會員那句話收回去——否則對話會停在
+        一句沒人回的話上，下一次的上下文也跟著髒掉。
+        """
+        try:
+            with transaction.atomic():
+                return self._save_reply()
+        except Exception as exc:
+            # 退出失敗的交易後才能退款；正文或帳本未保存時不得留下預扣。
+            logger.exception("Unable to preserve chat reply")
+            with transaction.atomic():
+                self._retract_question()
+            return KeptReply(None, 0, exc)
+
+    def _save_reply(self) -> KeptReply:
+        reply = "".join(self._pieces).strip()
+        if not reply:
+            self._retract_question()
+            return KeptReply(None, 0)
+        conversation, model = self.conversation, self.model
+        cost = min(model.cost_for_chars(count_chars(reply)), self.estimate)
+        message = Message.objects.create(
+            conversation=conversation,
+            role=Message.Role.ASSISTANT,
+            content=reply,
+            model_name=model.name,
+            charged_credits=cost,
+        )
+        self.user.settle_credits(
+            self.estimate, cost, site_text("tx.chat", title=conversation.display_title), model.name,
+        )
+        conversation.touch()
+        return KeptReply(message, cost)
+
+    def _retract_question(self) -> None:
+        """沒有回覆可留：收回會員那句話並整筆退還。
+
+        以 QuerySet 刪除，對話已由另一個請求刪除時也不會出錯。
+        """
+        Message.objects.filter(pk=self.user_message.pk).delete()
+        self.user.settle_credits(self.estimate, 0, "")
+
+    def _failed(
+        self, kept: KeptReply, exc: Exception, reason: str, description: str, error: str | None = None,
+        **details,
+    ) -> str:
+        """失敗的共同收場：結案 AI 記錄、寫活動紀錄，回傳要推給前端的事件。
+
+        連收到的內容都存不下來時，改以保存失敗為原因。
+        """
+        if kept.storage_error:
+            exc, reason, error = kept.storage_error, "reply_save_failed", None
+        self.ai_record.failed(exc, charged_credits=kept.cost)
+        self._log(
+            "ai.chat_failed", description, succeeded=False,
+            reason=reason, error_type=type(exc).__name__, charged_credits=kept.cost, **details,
+        )
+        message = kept.message
+        return sse({
+            "error": error or site_text("gen.error_unexpected"),
+            "restore": None if message else self.question,
+            "message": message_json(message) if message else None,
+            "balance": self.user.credits,
+        })
+
+    def _client_left(self) -> None:
+        """使用者關掉視窗或離開頁面：OpenRouter 的額度已經花掉，照收到的字數計費。"""
+        kept = self._keep_reply()
+        self.ai_record.disconnected(
+            charged_credits=kept.cost,
+            error_type="ClientDisconnected",
+            error_message="使用者中途關閉連線，已保留收到的片段。",
+        )
+        self._log(
+            "ai.chat_disconnected", "AI 對話中途斷線", succeeded=False,
+            reason="reply_save_failed" if kept.storage_error else "client_disconnected",
+            partial_chars=self._received_chars,
+            charged_credits=kept.cost,
+        )
+
+    def _empty_response(self) -> str:
+        self.ai_record.finish(
+            status=AiCallLog.Status.FAILED,
+            charged_credits=0,
+            error_type="EmptyResponse",
+            error_message="模型沒有回傳任何內容。",
+        )
+        self._log(
+            "ai.chat_failed", "AI 對話收到空回應", succeeded=False,
+            reason="empty_response", charged_credits=0,
+        )
+        return sse({
+            "error": site_text("gen.error_empty"),
+            "restore": self.question,
+            "balance": self.user.credits,
+        })
+
+    def _completed(self, message: Message, cost: int) -> str:
+        output_chars = count_chars(message.content)
+        self.ai_record.finish(charged_credits=cost, meta={"result_chars": output_chars})
+        self._log(
+            "ai.chat_completed", "AI 對話完成", succeeded=True,
+            output_chars=output_chars, charged_credits=cost, balance_after=self.user.credits,
+        )
+        return sse({
+            "done": True,
+            "message": message_json(message),
+            "cost": cost,
+            "balance": self.user.credits,
+            "title": self.conversation.display_title,
+        })
+
+    def _log(self, action: str, description: str, *, succeeded: bool, **details) -> None:
+        """把這一次對話的結果寫進活動紀錄；每一種收場方式都有一筆。"""
+        conversation = self.conversation
+        log_event(
+            request=self.request,
+            actor=self.user,
+            source=ActivityLog.Source.API,
+            category=ActivityLog.Category.AI,
+            action=action,
+            description=description,
+            succeeded=succeeded,
+            target_type="conversation",
+            target_id=conversation.pk,
+            target_repr=f"對話 #{conversation.pk}",
+            details={"model_id": self.model.pk, "estimated_credits": self.estimate, **details},
+        )

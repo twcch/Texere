@@ -9,6 +9,7 @@ import ipaddress
 import logging
 import uuid
 from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import Any
 
 from django.conf import settings
@@ -143,27 +144,44 @@ def sanitize_details(value: Any, *, key: str = "", depth: int = 0):
     if isinstance(value, str):
         return storable_text(value, MAX_DETAIL_STRING)
     if isinstance(value, Mapping):
-        cleaned = {}
-        for index, (child_key, child_value) in enumerate(value.items()):
-            if index >= MAX_DETAIL_ITEMS:
-                cleaned["_truncated"] = True
-                break
-            child_key = storable_text(child_key, 80)
-            cleaned[child_key] = sanitize_details(
-                child_value, key=child_key, depth=depth + 1
-            )
-        return cleaned
+        return _sanitized_mapping(value, depth)
     if isinstance(value, (list, tuple, set)):
-        items = list(value)
-        cleaned = [sanitize_details(item, depth=depth + 1) for item in items[:MAX_DETAIL_ITEMS]]
-        if len(items) > MAX_DETAIL_ITEMS:
-            cleaned.append("[TRUNCATED]")
-        return cleaned
+        return _sanitized_items(value, depth)
     return storable_text(value, MAX_DETAIL_STRING)
 
 
-def _actor_snapshot(actor=None, *, actor_id=None, actor_label="") -> tuple[int | None, str]:
-    """（id, 帳號名）。給了 actor 物件就從它取，否則沿用呼叫端已知的值。"""
+def _sanitized_mapping(value: Mapping, depth: int) -> dict:
+    """逐鍵清理；鍵名先洗成存得進去的文字，才拿去比對是不是敏感欄位。"""
+    cleaned = {}
+    for index, (child_key, child_value) in enumerate(value.items()):
+        if index >= MAX_DETAIL_ITEMS:
+            cleaned["_truncated"] = True
+            break
+        child_key = storable_text(child_key, 80)
+        cleaned[child_key] = sanitize_details(child_value, key=child_key, depth=depth + 1)
+    return cleaned
+
+
+def _sanitized_items(value, depth: int) -> list:
+    """清單只留前 MAX_DETAIL_ITEMS 項，被截掉時在結尾留下標記。"""
+    items = list(value)
+    cleaned = [sanitize_details(item, depth=depth + 1) for item in items[:MAX_DETAIL_ITEMS]]
+    if len(items) > MAX_DETAIL_ITEMS:
+        cleaned.append("[TRUNCATED]")
+    return cleaned
+
+
+def signed_in_user(request):
+    """發出這個請求的登入會員；匿名訪客回 None。"""
+    user = getattr(request, "user", None)
+    return user if getattr(user, "is_authenticated", False) else None
+
+
+def actor_snapshot(actor=None, *, actor_id=None, actor_label="") -> tuple[int | None, str]:
+    """（id, 帳號名）。給了 actor 物件就從它取，否則沿用呼叫端已知的值。
+
+    帳號日後被刪掉時，名稱快照讓歷史仍看得出是誰。
+    """
     if actor is not None and getattr(actor, "is_authenticated", False):
         actor_id = actor.pk
         actor_label = actor.get_username()
@@ -178,6 +196,29 @@ def infer_source(request) -> str:
     if path.startswith("/api/"):
         return ActivityLog.Source.API
     return ActivityLog.Source.WEB
+
+
+@dataclass(frozen=True)
+class _RequestOrigin:
+    """事件發生時的 HTTP 脈絡；排程與背景工作沒有 request，各欄留白。"""
+
+    route_name: str = ""
+    method: str = ""
+    path: str = ""
+    ip_address: str | None = None
+    user_agent: str = ""
+
+    @classmethod
+    def of(cls, request) -> _RequestOrigin:
+        if request is None:
+            return cls()
+        return cls(
+            route_name=getattr(getattr(request, "resolver_match", None), "view_name", "") or "",
+            method=getattr(request, "method", ""),
+            path=getattr(request, "path", ""),
+            ip_address=masked_ip(request),
+            user_agent=storable_text(request.META.get("HTTP_USER_AGENT", ""), 300),
+        )
 
 
 def log_event(
@@ -203,31 +244,15 @@ def log_event(
     """寫入一筆活動事件；稽核系統故障時 fail-open，不中斷使用者原操作。"""
     if request is not None:
         request_id = request_id or ensure_request_id(request)
-        route_name = (
-            getattr(getattr(request, "resolver_match", None), "view_name", "") or ""
-        )
-        method = getattr(request, "method", "")
-        path = getattr(request, "path", "")
         source = source or infer_source(request)
         if actor is None and actor_id is None:
-            request_user = getattr(request, "user", None)
-            if getattr(request_user, "is_authenticated", False):
-                actor = request_user
+            actor = signed_in_user(request)
         session_hash = session_hash or session_fingerprint(request)
-        ip = masked_ip(request)
-        user_agent = storable_text(request.META.get("HTTP_USER_AGENT", ""), 300)
     else:
         request_id = request_id or uuid.uuid4()
-        route_name = ""
-        method = ""
-        path = ""
         source = source or ActivityLog.Source.SYSTEM
-        ip = None
-        user_agent = ""
-
-    actor_id, actor_label = _actor_snapshot(
-        actor, actor_id=actor_id, actor_label=actor_label
-    )
+    origin = _RequestOrigin.of(request)
+    actor_id, actor_label = actor_snapshot(actor, actor_id=actor_id, actor_label=actor_label)
     try:
         return ActivityLog.objects.create(
             request_id=request_id,
@@ -241,14 +266,14 @@ def log_event(
             target_type=storable_text(target_type or "", 40),
             target_id=storable_text(target_id or "", 64),
             target_repr=storable_text(target_repr or "", 200),
-            route_name=route_name[:150],
-            method=method[:10],
-            path=storable_text(path, 500),
+            route_name=origin.route_name[:150],
+            method=origin.method[:10],
+            path=storable_text(origin.path, 500),
             status_code=status_code,
             duration_ms=max(0, duration_ms) if duration_ms is not None else None,
             session_fingerprint=session_hash[:32],
-            ip_address=ip,
-            user_agent=user_agent,
+            ip_address=origin.ip_address,
+            user_agent=origin.user_agent,
             details=sanitize_details(details or {}),
         )
     except DatabaseError:

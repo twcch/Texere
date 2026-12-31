@@ -6,7 +6,7 @@ from django.utils.html import format_html, format_html_join
 
 from .forms import AdPlacementForm, AdSenseConfigurationForm
 from .models import AdPlacement, AdSenseConfiguration
-from .parser import parse_site_code, parse_unit_code
+from .parser import parse_site_code
 
 
 class AdPreviewMixin:
@@ -81,12 +81,7 @@ class AdPlacementAdmin(AdPreviewMixin, admin.ModelAdmin):
 
     @staticmethod
     def _unit(obj):
-        if obj is None:
-            return None
-        try:
-            return parse_unit_code(obj.code)
-        except ValidationError:
-            return None
+        return obj.parsed_unit() if obj is not None else None
 
     @admin.display(description="發布者 ID")
     def parsed_client(self, obj):

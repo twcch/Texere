@@ -72,7 +72,7 @@ slots = GenerationSlots(
 
 
 def acquire_generation_slot(user_id) -> Callable[[], None]:
-    """呼叫端在搶佔之後、預扣之前取名額；串流結束或提早失敗時呼叫回傳的函式釋放。"""
+    """呼叫端在搶佔與預扣之前取名額，被拒絕的請求才不會留下任何狀態；串流結束或提早失敗時呼叫回傳的函式釋放。"""
     return slots.acquire(user_id)
 
 

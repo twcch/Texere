@@ -3,6 +3,7 @@ import copy
 import hashlib
 import json
 import re
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import timedelta
 
@@ -145,9 +146,24 @@ def _draft_filter(chapter):
     )
 
 
-def _wrap_database_errors(operation):
+def _update_unchanged_draft(chapter, values: dict) -> None:
+    """草稿仍與讀到的完全相同才寫入，並把新值補回手上的物件；已經不同就是衝突。"""
+    if not _draft_filter(chapter).update(**values):
+        raise PublicationError("publication_conflict")
+    for field, value in values.items():
+        setattr(chapter, field, value)
+
+
+@contextmanager
+def _publication_transaction():
+    """發布與排程的寫入各自包成一筆交易，資料庫錯誤翻成作者看得懂的結果。
+
+    搶不到列鎖代表另一個請求正在處理這一章，和草稿已變動同樣請作者重新預覽；
+    其餘錯誤一律回滾，草稿與原發布版本都不動。
+    """
     try:
-        return operation()
+        with transaction.atomic():
+            yield
     except OperationalError as error:
         if is_lock_conflict(error):
             raise PublicationError("publication_conflict") from error
@@ -179,58 +195,91 @@ def _check_publishable(chapter, expected_token):
 
 def publish_chapter(*, user, book_id, chapter_id, expected_token):
     """核對擁有者、年齡與預覽 token 後原子發布；相同稿件重送不改發布時間。立即發布會清掉排程。"""
-
-    def operation():
-        with transaction.atomic():
-            chapter = _locked_own_chapter(user, book_id, chapter_id)
-            _check_publishable(chapter, expected_token)
-            if draft_matches_publication(chapter):
-                if chapter.scheduled_publish_at is not None:
-                    Chapter.objects.filter(pk=chapter.pk).update(**CLEAR_SCHEDULE)
-                return PublicationResult(chapter, unchanged=True)
-            values = _publication_values(chapter)
-            if not _draft_filter(chapter).update(**values):
-                raise PublicationError("publication_conflict")
-            for field, value in values.items():
-                setattr(chapter, field, value)
-            bump_catalog_version()  # 發布走 UPDATE，不發訊號；首頁要看到新章
-            return PublicationResult(chapter, unchanged=False)
-
-    return _wrap_database_errors(operation)
+    with _publication_transaction():
+        chapter = _locked_own_chapter(user, book_id, chapter_id)
+        _check_publishable(chapter, expected_token)
+        if draft_matches_publication(chapter):
+            if chapter.scheduled_publish_at is not None:
+                Chapter.objects.filter(pk=chapter.pk).update(**CLEAR_SCHEDULE)
+            return PublicationResult(chapter, unchanged=True)
+        _update_unchanged_draft(chapter, _publication_values(chapter))
+        bump_catalog_version()  # 發布走 UPDATE，不發訊號；首頁要看到新章
+        return PublicationResult(chapter, unchanged=False)
 
 
 def schedule_publication(*, user, book_id, chapter_id, expected_token, publish_at):
     """把目前預覽的草稿排定在 publish_at 發布；之後草稿一改，到期就不發布並留下原因。"""
     now = timezone.now()
-    if publish_at is None or not (now + MIN_SCHEDULE_LEAD <= publish_at <= now + MAX_SCHEDULE_AHEAD):
+    earliest, latest = now + MIN_SCHEDULE_LEAD, now + MAX_SCHEDULE_AHEAD
+    if publish_at is None or not earliest <= publish_at <= latest:
         raise PublicationError("schedule_time_invalid", 400)
-
-    def operation():
-        with transaction.atomic():
-            chapter = _locked_own_chapter(user, book_id, chapter_id)
-            _check_publishable(chapter, expected_token)
-            values = {"scheduled_publish_at": publish_at, "scheduled_token": expected_token, "schedule_note": ""}
-            if not _draft_filter(chapter).update(**values):
-                raise PublicationError("publication_conflict")
-            for field, value in values.items():
-                setattr(chapter, field, value)
-            return chapter
-
-    return _wrap_database_errors(operation)
+    with _publication_transaction():
+        chapter = _locked_own_chapter(user, book_id, chapter_id)
+        _check_publishable(chapter, expected_token)
+        _update_unchanged_draft(chapter, {
+            "scheduled_publish_at": publish_at,
+            "scheduled_token": expected_token,
+            "schedule_note": "",
+        })
+        return chapter
 
 
 def cancel_schedule(*, user, book_id, chapter_id):
-    def operation():
-        with transaction.atomic():
-            chapter = _locked_own_chapter(user, book_id, chapter_id)
-            if chapter.scheduled_publish_at is None:
-                raise PublicationError("schedule_missing")
-            Chapter.objects.filter(pk=chapter.pk).update(**CLEAR_SCHEDULE)
-            for field, value in CLEAR_SCHEDULE.items():
-                setattr(chapter, field, value)
-            return chapter
+    with _publication_transaction():
+        chapter = _locked_own_chapter(user, book_id, chapter_id)
+        if chapter.scheduled_publish_at is None:
+            raise PublicationError("schedule_missing")
+        Chapter.objects.filter(pk=chapter.pk).update(**CLEAR_SCHEDULE)
+        for field, value in CLEAR_SCHEDULE.items():
+            setattr(chapter, field, value)
+        return chapter
 
-    return _wrap_database_errors(operation)
+
+def _lock_if_due(chapter_id, now):
+    """鎖住一筆到期的排程；已經不必處理時回 None。
+
+    到期清單是沒上鎖時列的，輪到這一章時排程可能已經取消、改期，或整章被刪。
+    """
+    locked = Chapter.objects.select_related("book").select_for_update()
+    chapter = locked.filter(pk=chapter_id).first()
+    if chapter is None:
+        return None
+    if chapter.scheduled_publish_at is None or chapter.scheduled_publish_at > now:
+        return None
+    return chapter
+
+
+def _skip_reason(chapter) -> str:
+    """排程到期卻不能照發的原因，會留在 schedule_note 給作者看；可以發布時是空字串。"""
+    if chapter.status == Chapter.Status.GENERATING:
+        return "busy"
+    if not chapter.content.strip():
+        return "empty"
+    if draft_publication_token(chapter) != chapter.scheduled_token:
+        return "conflict"
+    return ""
+
+
+def _run_schedule(chapter, now) -> bool:
+    """執行一筆到期的排程並留下活動紀錄，回傳有沒有發布。章節已由呼叫端鎖住。"""
+    reason = _skip_reason(chapter)
+    published = not reason and bool(
+        _draft_filter(chapter).update(**_publication_values(chapter, published_at=now))
+    )
+    if published:
+        bump_catalog_version()
+        action, description = "chapter.schedule_published", "依排程發布章節"
+    else:
+        note = reason or "conflict"
+        Chapter.objects.filter(pk=chapter.pk).update(**{**CLEAR_SCHEDULE, "schedule_note": note})
+        action, description = "chapter.schedule_skipped", "排程發布未執行：" + note
+    log_event(
+        actor=chapter.book.owner, source=ActivityLog.Source.SYSTEM, category="chapter",
+        action=action, description=description, succeeded=published,
+        target_type="chapter", target_id=chapter.pk, target_repr=f"章節 #{chapter.pk}",
+        details={"book_id": chapter.book_id, "schedule_note": reason},
+    )
+    return published
 
 
 def publish_due_chapters(now=None) -> dict:
@@ -243,39 +292,7 @@ def publish_due_chapters(now=None) -> dict:
     )
     for chapter_id in due_ids:
         with transaction.atomic():
-            chapter = Chapter.objects.select_related("book").select_for_update().filter(pk=chapter_id).first()
-            if chapter is None or chapter.scheduled_publish_at is None or chapter.scheduled_publish_at > now:
-                continue
-            note = ""
-            if chapter.status == Chapter.Status.GENERATING:
-                note = "busy"
-            elif not chapter.content.strip():
-                note = "empty"
-            elif draft_publication_token(chapter) != chapter.scheduled_token:
-                note = "conflict"
-            if note:
-                Chapter.objects.filter(pk=chapter.pk).update(
-                    scheduled_publish_at=None, scheduled_token="", schedule_note=note,
-                )
-                counts["skipped"] += 1
-                outcome = ("chapter.schedule_skipped", "排程發布未執行：" + note, False)
-            else:
-                values = _publication_values(chapter, published_at=now)
-                if not _draft_filter(chapter).update(**values):
-                    Chapter.objects.filter(pk=chapter.pk).update(
-                        scheduled_publish_at=None, scheduled_token="", schedule_note="conflict",
-                    )
-                    counts["skipped"] += 1
-                    outcome = ("chapter.schedule_skipped", "排程發布未執行：conflict", False)
-                else:
-                    bump_catalog_version()
-                    counts["published"] += 1
-                    outcome = ("chapter.schedule_published", "依排程發布章節", True)
-            action, description, succeeded = outcome
-            log_event(
-                actor=chapter.book.owner, source=ActivityLog.Source.SYSTEM, category="chapter",
-                action=action, description=description, succeeded=succeeded,
-                target_type="chapter", target_id=chapter.pk, target_repr=f"章節 #{chapter.pk}",
-                details={"book_id": chapter.book_id, "schedule_note": note},
-            )
+            chapter = _lock_if_due(chapter_id, now)
+            if chapter is not None:
+                counts["published" if _run_schedule(chapter, now) else "skipped"] += 1
     return counts

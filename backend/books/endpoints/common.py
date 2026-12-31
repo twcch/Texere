@@ -1,14 +1,33 @@
-"""端點共用的錯誤回應、導覽網址、ID 解析與批次排序。"""
+"""端點共用的錯誤回應、活動紀錄標記、導覽網址、ID 解析與排序位置。"""
+from django.db.models import Max
 from django.http import JsonResponse
 from django.urls import reverse
 
+from audit.services import set_audit_context
 from core.api import api_error, clean_id
 from core.texts import site_text
 
 from ..utils import clean_prompt_details, replace_prompt_details
 
+_TARGET_LABELS = {"book": "作品", "chapter": "章節", "character": "角色", "prop": "物件"}
 
-def _busy() -> JsonResponse:
+
+def audit_target(request, target_type: str, target_id: int, **context) -> None:
+    """記下這次請求動到哪一筆資料；活動紀錄一律用「類別 #編號」稱呼它。
+
+    action、details 等其餘欄位原樣轉交。編號另外傳而不是傳物件：
+    刪除之後物件身上已經沒有主鍵。
+    """
+    set_audit_context(
+        request,
+        target_type=target_type,
+        target_id=target_id,
+        target_repr=f"{_TARGET_LABELS[target_type]} #{target_id}",
+        **context,
+    )
+
+
+def chapter_busy() -> JsonResponse:
     """章節正在生成中的統一回應。
 
     幾個地方都靠條件式 UPDATE／DELETE 守門，搶不到就回這一個——
@@ -16,31 +35,31 @@ def _busy() -> JsonResponse:
     """
     return api_error("chapter_busy", site_text("errors.busy"), 409)
 
-def _chapter_url(book_id: int, chapter_id: int) -> str:
+
+def chapter_url(book_id: int, chapter_id: int) -> str:
     """某一章在工作台的網址。前端拿到就直接跳過去。"""
     return reverse("books:studio_chapter", args=[book_id, chapter_id])
 
-def _studio_url(book_id: int) -> str:
+
+def studio_url(book_id: int) -> str:
     """工作台入口。整本沒有章節可去時退到這裡，由它補一章。"""
     return reverse("books:studio", args=[book_id])
 
-def _clean_id(raw) -> int | None:
-    """接受整數及十進位字串；排除 bool 與超出 BigAutoField 範圍的輸入（共用 core.api.clean_id）。"""
-    return clean_id(raw)
 
 def _clean_chapter_ids(raw) -> set[int] | None:
     """章節勾選允許忽略無效項；未提供陣列時保留既有關聯。"""
     if not isinstance(raw, list):
         return None
-    return {pk for item in raw if (pk := _clean_id(item)) is not None}
+    return {pk for item in raw if (pk := clean_id(item)) is not None}
 
-def _clean_order_ids(raw) -> list[int] | None:
+
+def clean_order_ids(raw) -> list[int] | None:
     """順序清單：必須是整數 id 的陣列且不重複，其他一律當作格式不對。"""
     if not isinstance(raw, list):
         return None
     ids = []
     for item in raw:
-        pk = _clean_id(item)
+        pk = clean_id(item)
         if pk is None:
             return None
         ids.append(pk)
@@ -48,7 +67,8 @@ def _clean_order_ids(raw) -> list[int] | None:
         return None
     return ids
 
-def _part_json(part, *fields: str) -> dict:
+
+def part_json(part, *fields: str) -> dict:
     """角色或物件在 API 裡的形狀：指定的欄位，加上細項與出場章節。"""
     return {
         "id": part.pk,
@@ -57,7 +77,8 @@ def _part_json(part, *fields: str) -> dict:
         "chapter_ids": list(part.chapters.values_list("pk", flat=True)),
     }
 
-def _set_part_fields(data: dict, part, max_profile: int) -> list[str]:
+
+def set_part_fields(data: dict, part, max_profile: int) -> list[str]:
     """把送來的名字、簡介與補充內容寫進角色或物件，回傳實際更動的欄位名。"""
     fields = []
     if "name" in data:
@@ -73,7 +94,8 @@ def _set_part_fields(data: dict, part, max_profile: int) -> list[str]:
         fields.append("profile")
     return fields
 
-def _save_part_relations(data: dict, part, *, chapters: bool = True) -> list[str]:
+
+def save_part_relations(data: dict, part, *, chapters: bool = True) -> list[str]:
     """細項與出場章節不能走 update_fields，另外存；回傳這次動到的部分。
 
     只認得同一本書的章節，其餘一律忽略；chapters=False 表示不接受指定（主角每一章都會帶）。
@@ -89,7 +111,16 @@ def _save_part_relations(data: dict, part, *, chapters: bool = True) -> list[str
         changed.append("chapters")
     return changed
 
-def _update_order(queryset, ids: list[int], *, field: str = "sort_order") -> None:
+
+def next_position(queryset, *, field: str = "sort_order") -> int:
+    """排在現有最後一筆之後的位置，空的從 1 起算。
+
+    併發的請求可能算出同一個數字；撞號要不要緊、要不要重試由呼叫端決定。
+    """
+    return (queryset.aggregate(m=Max(field))["m"] or 0) + 1
+
+
+def update_order(queryset, ids: list[int], *, field: str = "sort_order") -> None:
     """依已驗證的完整清單批次寫入 1..n，保留 QuerySet 的擁有者／作品範圍。
 
     呼叫端負責交易及唯一章次的暫存位移；bulk_update 依資料庫參數上限分批。

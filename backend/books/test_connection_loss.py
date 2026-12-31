@@ -13,7 +13,7 @@ from accounts.models import User
 from audit.models import AiCallLog
 from books import services
 from books.api import generations
-from books.endpoints import generation
+from books.application.generation import claim
 from books.models import Book, Chapter, LlmModel
 from books.utils import count_chars
 from core.models import SiteConfiguration
@@ -57,7 +57,7 @@ class ConnectionLossTests(TransactionTestCase):
         request = RequestFactory().post("/", json.dumps({"mode": mode}), content_type="application/json")
         request.user = User.objects.get(pk=self.user.pk)
         events = []
-        with patch("books.api.services.stream_chat", side_effect=stream):
+        with patch("books.services.stream_chat", side_effect=stream):
             response = generations(request, self.book.pk, self.chapter.pk)
             for part in response.streaming_content:
                 events.append(json.loads(part.decode().removeprefix("data: ")))
@@ -83,7 +83,7 @@ class ConnectionLossTests(TransactionTestCase):
             yield self.AFTER   # 每一段都會更新佔用時間：第一個碰到死連線的就是它
 
         for content in ("", "原本已完成的舊稿。"):
-            with self.subTest(content=content), patch.object(generation, "CLAIM_REFRESH", timedelta(0)):
+            with self.subTest(content=content), patch.object(claim, "CLAIM_REFRESH", timedelta(0)):
                 self.user.transactions.all().delete()
                 User.objects.filter(pk=self.user.pk).update(credits=1000)
                 Chapter.objects.all().delete()
@@ -106,7 +106,7 @@ class ConnectionLossTests(TransactionTestCase):
             yield self.AFTER
             seen.append(Chapter.objects.get().updated_at > stale)
 
-        with patch.object(generation, "CLAIM_REFRESH", timedelta(0)):
+        with patch.object(claim, "CLAIM_REFRESH", timedelta(0)):
             self.generate(stream, mode="rewrite")
         self.assertTrue(seen and seen[0])
 

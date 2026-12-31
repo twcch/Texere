@@ -3,7 +3,7 @@ from django.core.cache import cache
 from django.test import TestCase
 
 from accounts.models import User
-from books.endpoints.generation import adult_segment_instruction, continuation_instruction
+from books.application.generation.writing import adult_segment_instruction, continuation_instruction
 from books.llm.beats import BeatSegment, segment_instruction
 from books.llm.context import (
     ADULT_PREVIOUS_CHAPTER_TAIL_CHARS,

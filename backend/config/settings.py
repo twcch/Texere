@@ -51,7 +51,14 @@ from pathlib import Path
 
 from django.core.exceptions import ImproperlyConfigured
 
-from core.env import load_env_file, parse_admins, parse_database_url
+from core.env import (
+    env_flag,
+    env_int,
+    env_list,
+    load_env_file,
+    parse_admins,
+    parse_database_url,
+)
 from core.seo_urls_helpers import validate_public_base_url
 
 # 綠界官方公開的全方位金流測試特店（https://developers.ecpay.com.tw/2856/）。
@@ -94,14 +101,10 @@ load_env_file(PROJECT_ROOT / ".env")
 # 沒有明說 DJANGO_DEBUG 時：只要出現任何一個只有正式環境才會設定的變數，就當正式環境。
 # 「設好金鑰與網域卻忘了關 DEBUG」是最常見的部署失誤，關掉 DEBUG 才會啟用 HTTPS、安全 cookie，
 # 也才不會用綠界的公開測試金鑰收款。完全沒設定任何變數才是本機開發。
-_debug_env = os.environ.get("DJANGO_DEBUG")
-if _debug_env is None:
-    DEBUG = not any(
-        os.environ.get(name)
-        for name in ("DJANGO_SECRET_KEY", "DJANGO_ALLOWED_HOSTS", "DJANGO_CSRF_TRUSTED_ORIGINS")
-    )
-else:
-    DEBUG = _debug_env == "1"
+DEBUG = env_flag("DJANGO_DEBUG", default=not any(
+    os.environ.get(name)
+    for name in ("DJANGO_SECRET_KEY", "DJANGO_ALLOWED_HOSTS", "DJANGO_CSRF_TRUSTED_ORIGINS")
+))
 
 # manage.py test：測試時改用快速的密碼雜湊，並讓日誌安靜下來。
 RUNNING_TESTS = sys.argv[1:2] == ["test"]
@@ -114,16 +117,14 @@ if not SECRET_KEY and not DEBUG:
 SECRET_KEY = SECRET_KEY or "django-insecure-inkloom-dev-key-change-me-in-production"
 
 # 只放本機；對外網域（含 ngrok 之類的通道）一律用環境變數，不把任何第三方網域寫死在程式裡。
-ALLOWED_HOSTS = ["localhost", "127.0.0.1"] + [
-    h.strip() for h in os.environ.get("DJANGO_ALLOWED_HOSTS", "").split(",") if h.strip()
-]
+ALLOWED_HOSTS = ["localhost", "127.0.0.1"] + env_list("DJANGO_ALLOWED_HOSTS")
 if DEBUG:
     ALLOWED_HOSTS.append("testserver")
 
 # 固定主要網站來源可避免別名網域、代理及測試環境形成重複 canonical。
 # 未設定時使用 Django 已驗證的 request Host；本機來源永遠不開放索引。
 TEXERE_PUBLIC_BASE_URL = validate_public_base_url(os.environ.get("TEXERE_PUBLIC_BASE_URL", ""))
-TEXERE_SEO_INDEXING_ENABLED = os.environ.get("TEXERE_SEO_INDEXING_ENABLED", "1") == "1"
+TEXERE_SEO_INDEXING_ENABLED = env_flag("TEXERE_SEO_INDEXING_ENABLED", default=True)
 
 # 走 ngrok 這類代理時，瀏覽器送來的 Origin 是 https，代理卻是用 http 把請求轉進來，
 # Django 只看得到 http，兩者比不過就把每一個 POST（含登入表單）擋成 403。
@@ -131,9 +132,7 @@ TEXERE_SEO_INDEXING_ENABLED = os.environ.get("TEXERE_SEO_INDEXING_ENABLED", "1")
 # 這裡放行的是帶協定的來源，兩件事要分別交代。
 # 需要 request.is_secure() 也講真話（例如正式環境要發 Secure cookie）時，
 # 另外開 DJANGO_TRUST_X_FORWARDED_PROTO=1。
-CSRF_TRUSTED_ORIGINS = [
-    o.strip() for o in os.environ.get("DJANGO_CSRF_TRUSTED_ORIGINS", "").split(",") if o.strip()
-]
+CSRF_TRUSTED_ORIGINS = env_list("DJANGO_CSRF_TRUSTED_ORIGINS")
 
 INSTALLED_APPS = [
     "config.apps.TexereAdminConfig",
@@ -232,7 +231,7 @@ SESSION_COOKIE_NAME = "texere_sessionid"
 # 前端一律從表單的隱藏欄位取 CSRF token，不讀 cookie；HttpOnly 讓被注入的腳本也拿不到它。
 CSRF_COOKIE_HTTPONLY = True
 # 前台回應帶 Content-Security-Policy（見 core.middleware.SecurityHeadersMiddleware）。
-CSP_ENABLED = os.environ.get("TEXERE_CSP_ENABLED", "1") == "1"
+CSP_ENABLED = env_flag("TEXERE_CSP_ENABLED", default=True)
 
 LOGIN_URL = "accounts:login"
 LOGIN_REDIRECT_URL = "books:my_books"
@@ -272,13 +271,13 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 # 操作紀錄預設涵蓋讀取與匿名訪客；大型正式站可用環境變數關閉高流量的兩類紀錄，
 # 會員的寫入、登入與註冊仍會保留。
-ACTIVITY_LOG_READS = os.environ.get("TEXERE_AUDIT_LOG_READS", "1") == "1"
-ACTIVITY_LOG_ANONYMOUS = os.environ.get("TEXERE_AUDIT_LOG_ANONYMOUS", "1") == "1"
+ACTIVITY_LOG_READS = env_flag("TEXERE_AUDIT_LOG_READS", default=True)
+ACTIVITY_LOG_ANONYMOUS = env_flag("TEXERE_AUDIT_LOG_ANONYMOUS", default=True)
 
 # 綠界 ECPay 全方位金流。金鑰只放環境變數：不進資料庫、不進後台，也就不會跟著資料庫備份
 # 流出去，staff 也沒辦法在後台把正式站切到測試環境（那等於讓人用測試卡免費買點數）。
 # 本機 DEBUG 預設直接接官方測試環境；正式環境預設關閉，要開就必須把環境講清楚。
-ECPAY_ENABLED = os.environ.get("TEXERE_ECPAY_ENABLED", "1" if DEBUG else "0") == "1"
+ECPAY_ENABLED = env_flag("TEXERE_ECPAY_ENABLED", default=DEBUG)
 ECPAY_ENVIRONMENT = os.environ.get(
     "TEXERE_ECPAY_ENV", "stage" if DEBUG else ""
 ).strip().lower()
@@ -314,32 +313,24 @@ ECPAY_CALLBACK_BASE_URL = os.environ.get("TEXERE_ECPAY_CALLBACK_BASE_URL", "").s
 ECPAY_CHOOSE_PAYMENT = os.environ.get("TEXERE_ECPAY_CHOOSE_PAYMENT", "Credit").strip() or "Credit"
 # 綠界後台的「模擬付款」不是真的付款（SimulatePaid=1），正式環境一律不入帳；
 # stage 預設接受，ATM／超商代碼這類付款方式才測得到入帳。
-ECPAY_ACCEPT_SIMULATED_PAYMENTS = ECPAY_ENVIRONMENT == "stage" and os.environ.get(
-    "TEXERE_ECPAY_ACCEPT_SIMULATED_PAYMENTS", "1"
-) == "1"
+ECPAY_ACCEPT_SIMULATED_PAYMENTS = ECPAY_ENVIRONMENT == "stage" and env_flag(
+    "TEXERE_ECPAY_ACCEPT_SIMULATED_PAYMENTS", default=True,
+)
 
 # 正式環境（DJANGO_DEBUG=0）預設只允許 HTTPS，並把 session／CSRF cookie 限於安全連線。
 # 這些預設不影響 README 的本機 HTTP 開發流程；特殊部署仍可用對應環境變數明確覆寫。
-SECURE_SSL_REDIRECT = os.environ.get(
-    "DJANGO_SECURE_SSL_REDIRECT", "0" if DEBUG else "1"
-) == "1"
-SESSION_COOKIE_SECURE = os.environ.get(
-    "DJANGO_SESSION_COOKIE_SECURE", "0" if DEBUG else "1"
-) == "1"
-CSRF_COOKIE_SECURE = os.environ.get(
-    "DJANGO_CSRF_COOKIE_SECURE", "0" if DEBUG else "1"
-) == "1"
-SECURE_HSTS_SECONDS = int(
-    os.environ.get("DJANGO_SECURE_HSTS_SECONDS", "0" if DEBUG else "31536000")
-)
+SECURE_SSL_REDIRECT = env_flag("DJANGO_SECURE_SSL_REDIRECT", default=not DEBUG)
+SESSION_COOKIE_SECURE = env_flag("DJANGO_SESSION_COOKIE_SECURE", default=not DEBUG)
+CSRF_COOKIE_SECURE = env_flag("DJANGO_CSRF_COOKIE_SECURE", default=not DEBUG)
+SECURE_HSTS_SECONDS = env_int("DJANGO_SECURE_HSTS_SECONDS", default=0 if DEBUG else 31536000)
 SECURE_HSTS_INCLUDE_SUBDOMAINS = not DEBUG
 SECURE_HSTS_PRELOAD = not DEBUG
-if os.environ.get("DJANGO_TRUST_X_FORWARDED_PROTO", "0") == "1":
+if env_flag("DJANGO_TRUST_X_FORWARDED_PROTO", default=False):
     # 只在反向代理會覆寫而非直接轉送用戶 X-Forwarded-Proto 時開啟。
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 # 同樣只在代理會覆寫（附加）這兩個標頭時才採信：來源 IP 供稽核與登入節流用，
 # X-Request-ID 供活動紀錄與 AI 記錄鏈的串接。瀏覽器自己送的一律不信。
-TRUST_PROXY_HEADERS = os.environ.get("TEXERE_TRUST_PROXY_HEADERS", "0") == "1"
+TRUST_PROXY_HEADERS = env_flag("TEXERE_TRUST_PROXY_HEADERS", default=False)
 
 # 伺服器錯誤（500）會寄給這些人；沒有設定郵件主機時 Django 的 mail_admins 只會安靜略過。
 ADMINS = parse_admins(os.environ.get("DJANGO_ADMINS", ""))
@@ -382,11 +373,11 @@ LOGGING = {
 
 # 郵件：只在設定 SMTP 主機時真的寄出；本機開發把信印到終端機，正式環境沒設定就一律不寄、畫面也不提供驗證。
 EMAIL_HOST = os.environ.get("TEXERE_EMAIL_HOST", "").strip()
-EMAIL_PORT = int(os.environ.get("TEXERE_EMAIL_PORT", "587"))
+EMAIL_PORT = env_int("TEXERE_EMAIL_PORT", default=587)
 EMAIL_HOST_USER = os.environ.get("TEXERE_EMAIL_USER", "")
 EMAIL_HOST_PASSWORD = os.environ.get("TEXERE_EMAIL_PASSWORD", "")
-EMAIL_USE_TLS = os.environ.get("TEXERE_EMAIL_USE_TLS", "1") == "1"
-EMAIL_USE_SSL = os.environ.get("TEXERE_EMAIL_USE_SSL", "0") == "1"
+EMAIL_USE_TLS = env_flag("TEXERE_EMAIL_USE_TLS", default=True)
+EMAIL_USE_SSL = env_flag("TEXERE_EMAIL_USE_SSL", default=False)
 EMAIL_TIMEOUT = 15
 DEFAULT_FROM_EMAIL = os.environ.get("TEXERE_EMAIL_FROM", "").strip() or EMAIL_HOST_USER or "webmaster@localhost"
 SERVER_EMAIL = DEFAULT_FROM_EMAIL
@@ -400,15 +391,13 @@ EMAIL_ENABLED = bool(EMAIL_HOST) or DEBUG
 
 # 首頁集合的快取（books.catalog_cache）：只存作品 ID 快照，讀取時重套公開與年齡權限。
 # 任何作品、章節發布、標籤、分類或會員狀態寫入都會讓版本號 +1，所以 TTL 只是兜底。
-CATALOG_CACHE_SECONDS = int(os.environ.get("TEXERE_CATALOG_CACHE_SECONDS", "0" if DEBUG else "120"))
+CATALOG_CACHE_SECONDS = env_int("TEXERE_CATALOG_CACHE_SECONDS", default=0 if DEBUG else 120)
 
 # AI 串流會佔住執行緒直到結束；名額數要低於 gunicorn 的執行緒數，一般頁面才有執行緒可用（core.concurrency）。
-AI_MAX_CONCURRENT_GENERATIONS = int(os.environ.get("TEXERE_AI_MAX_CONCURRENT", "12"))
-AI_MAX_CONCURRENT_GENERATIONS_PER_USER = int(os.environ.get("TEXERE_AI_MAX_CONCURRENT_PER_USER", "2"))
+AI_MAX_CONCURRENT_GENERATIONS = env_int("TEXERE_AI_MAX_CONCURRENT", default=12)
+AI_MAX_CONCURRENT_GENERATIONS_PER_USER = env_int("TEXERE_AI_MAX_CONCURRENT_PER_USER", default=2)
 
 # OpenRouter 金鑰只會被送到這幾個主機：後台就算被改成別的位址也送不出去。
 OPENROUTER_ALLOWED_HOSTS = tuple(
-    host.strip().lower()
-    for host in os.environ.get("TEXERE_OPENROUTER_ALLOWED_HOSTS", "openrouter.ai").split(",")
-    if host.strip()
+    host.lower() for host in env_list("TEXERE_OPENROUTER_ALLOWED_HOSTS", default="openrouter.ai")
 )

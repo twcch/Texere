@@ -38,6 +38,17 @@ from .models import Book, Chapter
 from .navigation import journey_context
 from .reader_models import BookBookmark
 
+# 書卡模板會讀到的欄位。列表頁只取這些，少一欄就會變成每張卡片各補查一次。
+BOOK_CARD_FIELDS = (
+    "pk", "title", "blurb", "owner_id", "genre_id", "is_public", "is_finished",
+    "created_at", "updated_at",
+    "cover_key", "default_cover_key", "cover_image",
+    "owner__id", "owner__username", "owner__pen_name",
+    "genre__id", "genre__name", "genre__is_age_restricted",
+)
+# 會員列被同一會員的另一個請求鎖住時，重試前各等幾秒。
+_LOCK_RETRY_DELAYS = (0.03, 0.06, 0.1)
+
 
 def _visible_books(user):
     """只以完成章節時間判斷更新；作品設定、草稿及生成中內容不進清單。"""
@@ -50,13 +61,7 @@ def _visible_books(user):
 
 
 def _book_cards(books):
-    return books.with_published_stats().select_related("owner", "genre").only(
-        "pk", "title", "blurb", "owner_id", "genre_id", "is_public", "is_finished",
-        "created_at", "updated_at",
-        "cover_key", "default_cover_key", "cover_image",
-        "owner__id", "owner__username", "owner__pen_name",
-        "genre__id", "genre__name", "genre__is_age_restricted",
-    )
+    return books.with_published_stats().select_related("owner", "genre").only(*BOOK_CARD_FIELDS)
 
 
 def _public_author(author_id, user):
@@ -167,26 +172,35 @@ def book_updates(request):
         books = books.filter(has_unseen_update=True)
     books = _book_cards(books).order_by("-latest_done_at", "-pk")
     context = _pagination(books, request, 20)
-    # 閱讀網址使用目前完成章次；不能把章節原始 order 當成公開讀者章次。
-    # 查出列表後才刪掉的章節在這裡找不到，對應的作品就不列出。
-    targets = Q(pk__in=[])
-    for book in context["page_obj"].object_list:
-        targets |= Q(book_id=book.pk, order=book.latest_chapter_order)
-    chapter_numbers = dict(
-        Chapter.objects.published().filter(targets).annotate(n=published_number()).values_list("book_id", "n"),
-    )
-    available_books = []
-    for book in context["page_obj"].object_list:
-        number = chapter_numbers.get(book.pk)
-        if not number:
-            continue
-        book.latest_chapter_url = reverse("books:reader_chapter", args=[book.pk, number])
-        available_books.append(book)
+    available_books = _linked_to_latest_chapter(context["page_obj"].object_list)
     context["page_obj"].object_list = available_books
     return render(request, "books/updates.html", {
         **context, "update_books": available_books, "updates_tab": tab,
         "pagination_query": "tab=" + tab,
     })
+
+
+def _linked_to_latest_chapter(books):
+    """替每部作品掛上最新章節的閱讀網址，回傳仍然讀得到的那些。
+
+    閱讀網址使用目前完成章次；不能把章節原始 order 當成公開讀者章次。
+    查出列表後才刪掉的章節在這裡找不到，對應的作品就不列出。
+    """
+    targets = Q(pk__in=[])
+    for book in books:
+        targets |= Q(book_id=book.pk, order=book.latest_chapter_order)
+    chapter_numbers = dict(
+        Chapter.objects.published().filter(targets).annotate(n=published_number())
+        .values_list("book_id", "n"),
+    )
+    available = []
+    for book in books:
+        number = chapter_numbers.get(book.pk)
+        if not number:
+            continue
+        book.latest_chapter_url = reverse("books:reader_chapter", args=[book.pk, number])
+        available.append(book)
+    return available
 
 
 def _advance_seen(user, book_id, checked_at):
@@ -195,26 +209,31 @@ def _advance_seen(user, book_id, checked_at):
     BookUpdateSeen.objects.filter(pk=seen.pk, checked_at__lt=checked_at).update(checked_at=checked_at)
 
 
+@transaction.atomic
+def _record_seen(user, book_id):
+    # 先以不改值的 UPDATE 鎖住會員列，再讀授權快照；同一會員的請求會依序處理。
+    # 不改登入時間，也不觸發會員 save。
+    member = get_user_model().objects.filter(pk=user.pk, is_active=True)
+    if not member.update(last_login=F("last_login")):
+        raise Http404
+    # 每次新交易都重查授權與完成時間；不沿用鎖定失敗前的快照。
+    book = get_object_or_404(_update_books(user).only("pk"), pk=book_id)
+    _advance_seen(user, book.pk, book.latest_done_at)
+
+
 @login_required
 @require_POST
 def mark_update_seen(request, book_id):
-    for attempt in range(4):
+    # 每次衝突後等一段再重試；最後一輪（None）還是被鎖住就回報忙線。
+    for delay in (*_LOCK_RETRY_DELAYS, None):
         try:
-            with transaction.atomic():
-                # 先以不改值的 UPDATE 鎖住會員列，再讀授權快照；同一會員的請求會依序處理。
-                # 不改登入時間，也不觸發會員 save。
-                member = get_user_model().objects.filter(pk=request.user.pk, is_active=True)
-                if not member.update(last_login=F("last_login")):
-                    raise Http404
-                # 每次新交易都重查授權與完成時間；不沿用鎖定失敗前的快照。
-                book = get_object_or_404(_update_books(request.user).only("pk"), pk=book_id)
-                _advance_seen(request.user, book.pk, book.latest_done_at)
+            _record_seen(request.user, book_id)
             break
         except OperationalError as error:
             if not is_lock_conflict(error):
                 raise
-            if attempt == 3:
+            if delay is None:
                 return api_error("updates_busy", site_text("following.busy"), 409)
-            sleep((0.03, 0.06, 0.1)[attempt])
+            sleep(delay)
     messages.success(request, site_text("following.checked"))
     return redirect_back(request, reverse("books:book_updates"))

@@ -4,6 +4,7 @@ import json
 
 from django.db.models import Case, F, Q, TextField, Value, When
 from django.db.models.functions import Abs, Concat, Greatest, Length, Substr
+from django.utils.functional import cached_property
 
 from .models import Chapter, Character
 
@@ -53,32 +54,66 @@ def _chapter_label(row):
     return f"第 {row['order']} 章〈{row['title']}〉"
 
 
-def idea_story_context(book, resource, scope):
-    """總額固定，先保留對象和鄰近正文，再收人物、物件與章節規劃。"""
-    budget = _Budget()
-    genre = book.genre.name if book.genre else "未分類"
-    budget.add("作品", f"《{book.title}》\n分類：{genre}\n簡介：{book.blurb}", 1200)
-    budget.add("作者全局設定", _prompt(book, "global_prompt", 3500), 3500)
-    if scope == "chapter":
-        identity = f"第 {resource.order} 章〈{resource.title}〉；狀態：{resource.get_status_display()}"
-        free_field = "prompt"
-    elif scope in {"character", "prop"}:
-        identity = f"{resource.name}\n一句話簡介：{resource.summary}"
-        free_field = "profile"
-        if scope == "character":
-            identity += f"\n定位：{resource.get_role_display()}\n角色進程 AI 註記：{_clip(resource.ai_notes, 2200)}"
-    else:
-        identity, free_field = f"全書設定：《{book.title}》", "global_prompt"
-    target = identity
-    if scope != "global":
-        target += "\n" + _prompt(resource, free_field, 5000)
-    budget.add("本次要構思的對象與目前已填設定", target, 5000)
+def _detail_excerpts(owner_model, ids) -> dict[int, list[str]]:
+    """每個對象最前面幾列提示細項的節錄；一次查回，對象再多也不增加查詢。"""
+    relation = owner_model._meta.get_field("prompt_details")
+    owner_field = relation.field.attname
+    details = relation.related_model.objects.filter(**{owner_field + "__in": ids}).annotate(
+        excerpt=Substr("value", 1, 500),
+    ).values(owner_field, "label", "excerpt")
+    excerpts = {pk: [] for pk in ids}
+    for detail in details:
+        entries = excerpts[detail[owner_field]]
+        if len(entries) < 4:
+            entries.append(f"{detail['label']}：{detail['excerpt']}")
+    return excerpts
 
-    done = book.chapters.filter(status=Chapter.Status.DONE).order_by("-order", "-pk")
-    if scope == "chapter":
-        previous = _body_excerpts(done.filter(order__lt=resource.order)).first()
-        current = _body_excerpts(done.filter(pk=resource.pk)).first()
-        following = _body_excerpts(done.filter(order__gt=resource.order).order_by("order", "pk")).first()
+
+class _Scope:
+    """構想的對象決定要帶哪些正文、章節規劃與設定；這裡是「全書設定」的取法。"""
+
+    def __init__(self, book, resource):
+        self.book = book
+        self.resource = resource
+
+    def target(self) -> str:
+        """本次要構思的對象與它目前已填的設定。"""
+        return f"全書設定：《{self.book.title}》"
+
+    def related_chapters(self, chapters):
+        return chapters
+
+    def add_body_facts(self, budget: _Budget, done) -> None:
+        """已完成章節實際寫出來的正文節錄。"""
+        for row in reversed(list(_body_excerpts(self.related_chapters(done))[:2])):
+            budget.add("已完成正文事實：相關章節結尾・" + _chapter_label(row), row["tail"], 2000)
+
+    def plans(self, chapters):
+        return self.related_chapters(chapters)
+
+    def plan_position(self, row) -> str:
+        return ""
+
+    def characters(self, characters):
+        return characters
+
+    def props(self, props):
+        return props
+
+
+class _ChapterScope(_Scope):
+    """為某一章構思：看前後章的正文與規劃，只帶這一章會出場的角色與物件。"""
+
+    def target(self) -> str:
+        chapter = self.resource
+        identity = f"第 {chapter.order} 章〈{chapter.title}〉；狀態：{chapter.get_status_display()}"
+        return identity + "\n" + _prompt(chapter, "prompt", 5000)
+
+    def add_body_facts(self, budget: _Budget, done) -> None:
+        chapter = self.resource
+        previous = _body_excerpts(done.filter(order__lt=chapter.order)).first()
+        current = _body_excerpts(done.filter(pk=chapter.pk)).first()
+        following = _body_excerpts(done.filter(order__gt=chapter.order).order_by("order", "pk")).first()
         if previous:
             budget.add("已完成正文事實：前章結尾・" + _chapter_label(previous), previous["tail"], 2000)
         if current:
@@ -86,82 +121,126 @@ def idea_story_context(book, resource, scope):
                        current["head"] + "\n…（中段略）…\n" + current["tail"], 3100)
         if following:
             budget.add("已完成正文事實：後章開頭・" + _chapter_label(following), following["head"], 1000)
-    else:
-        if scope in {"character", "prop"} and not (scope == "character" and resource.is_lead) and resource.chapters.exists():
-            related = "characters" if scope == "character" else "props"
-            done = done.filter(**{related: resource.pk})
-        excerpts = list(_body_excerpts(done)[:2])
-        for row in reversed(excerpts):
-            budget.add("已完成正文事實：相關章節結尾・" + _chapter_label(row), row["tail"], 2000)
-    budget.add("參考資料的範圍", "正文僅取相關章節首尾節錄，並非全書全文。未列出的事件不能視為已發生；"
-               "角色 AI 註記是輔助記錄，仍以實際正文為準。下方的章節提示是作者規劃，未必已發生。", 240)
 
-    plans = book.chapters.defer("content").order_by("-order", "-pk")
-    if scope == "chapter":
-        plans = plans.exclude(pk=resource.pk).annotate(distance=Abs(F("order") - resource.order)).order_by("distance", "order", "pk")
-    elif scope in {"character", "prop"} and not (scope == "character" and resource.is_lead) and resource.chapters.exists():
-        related = "characters" if scope == "character" else "props"
-        plans = plans.filter(**{related: resource.pk})
-    # 近章優先，避免長篇小說只帶第一章、漏掉當前劇情。
-    rows = list(plans.annotate(prompt_excerpt=Substr("prompt", 1, 700)).values("pk", "order", "title", "status", "prompt_excerpt")[:8])
-    ids = [row["pk"] for row in rows]
-    detail_model = Chapter._meta.get_field("prompt_details").related_model
-    detail_map = {pk: [] for pk in ids}
-    for detail in detail_model.objects.filter(chapter_id__in=ids).annotate(excerpt=Substr("value", 1, 500)).values("chapter_id", "label", "excerpt"):
-        entries = detail_map[detail["chapter_id"]]
-        if len(entries) < 4:
-            entries.append(f"{detail['label']}：{detail['excerpt']}")
+    def plans(self, chapters):
+        chapter = self.resource
+        return chapters.exclude(pk=chapter.pk).annotate(
+            distance=Abs(F("order") - chapter.order),
+        ).order_by("distance", "order", "pk")
+
+    def plan_position(self, row) -> str:
+        return "前章規劃" if row["order"] < self.resource.order else "後章規劃"
+
+    def characters(self, characters):
+        # 空白出場範圍表示全書登場；主角每章都在，沿用生成的出場契約。
+        return characters.filter(
+            Q(role=Character.Role.LEAD) | Q(chapters=self.resource) | Q(chapters__isnull=True),
+        ).distinct()
+
+    def props(self, props):
+        return props.filter(Q(chapters=self.resource) | Q(chapters__isnull=True)).distinct()
+
+
+class _CastScope(_Scope):
+    """為角色或物件構思：有指定出場章節時，正文與規劃只看那些章節。"""
+
+    # 章節上指向這一類設定的關聯名稱。
+    relation: str
+
+    def identity(self) -> str:
+        return f"{self.resource.name}\n一句話簡介：{self.resource.summary}"
+
+    def target(self) -> str:
+        return self.identity() + "\n" + _prompt(self.resource, "profile", 5000)
+
+    @cached_property
+    def appears_in_chosen_chapters(self) -> bool:
+        return self.resource.chapters.exists()
+
+    def related_chapters(self, chapters):
+        if not self.appears_in_chosen_chapters:
+            return chapters
+        return chapters.filter(**{self.relation: self.resource.pk})
+
+
+class _CharacterScope(_CastScope):
+    relation = "characters"
+
+    def identity(self) -> str:
+        character = self.resource
+        return (
+            super().identity()
+            + f"\n定位：{character.get_role_display()}\n角色進程 AI 註記：{_clip(character.ai_notes, 2200)}"
+        )
+
+    @cached_property
+    def appears_in_chosen_chapters(self) -> bool:
+        # 主角每章都在，舊資料即使指定了出場章節也照全書看。
+        return not self.resource.is_lead and self.resource.chapters.exists()
+
+    def characters(self, characters):
+        return characters.exclude(pk=self.resource.pk)
+
+
+class _PropScope(_CastScope):
+    relation = "props"
+
+    def props(self, props):
+        return props.exclude(pk=self.resource.pk)
+
+
+_SCOPES = {"global": _Scope, "chapter": _ChapterScope, "character": _CharacterScope, "prop": _PropScope}
+
+
+def _chapter_plans(book, scope: _Scope) -> str:
+    """相關章節的作者規劃；近章優先，避免長篇小說只帶第一章、漏掉當前劇情。"""
+    plans = scope.plans(book.chapters.defer("content").order_by("-order", "-pk"))
+    rows = list(
+        plans.annotate(prompt_excerpt=Substr("prompt", 1, 700))
+        .values("pk", "order", "title", "status", "prompt_excerpt")[:8]
+    )
+    details = _detail_excerpts(Chapter, [row["pk"] for row in rows])
+    blocks = [
+        f"{_chapter_label(row)}（{scope.plan_position(row)}；{row['status']}；提示不等於正文事實）\n"
+        + _clip("\n".join(details[row["pk"]]) + "\n" + row["prompt_excerpt"], 950)
+        for row in rows
+    ]
+    return "\n\n".join(blocks)
+
+
+def _settings(queryset, *, with_notes: bool = False) -> str:
+    """角色或物件的設定節錄；只取有限數量與每列節錄，作品規模不影響查詢次數。"""
+    excerpts = {"profile_excerpt": Substr("profile", 1, 700)}
+    columns = ["pk", "name", "summary", "profile_excerpt"]
+    if with_notes:
+        excerpts["notes_excerpt"] = Substr("ai_notes", 1, 700)
+        columns.append("notes_excerpt")
+    rows = list(queryset.annotate(**excerpts).values(*columns)[:24])
+    details = _detail_excerpts(queryset.model, [row["pk"] for row in rows])
     blocks = []
     for row in rows:
-        position = ""
-        if scope == "chapter":
-            position = "前章規劃" if row["order"] < resource.order else "後章規劃"
-        blocks.append(f"{_chapter_label(row)}（{position}；{row['status']}；提示不等於正文事實）\n"
-                      + _clip("\n".join(detail_map[row["pk"]]) + "\n" + row["prompt_excerpt"], 950))
-    budget.add("相關章節的作者規劃（選取節錄）", "\n\n".join(blocks), 3000)
+        block = f"{row['name']}：{row['summary']}\n{row['profile_excerpt']}\n" + "\n".join(details[row["pk"]])
+        if with_notes:
+            block += "\n角色進程 AI 註記：" + row["notes_excerpt"]
+        blocks.append(_clip(block, 1000))
+    return "\n\n".join(blocks)
 
-    characters = book.characters.order_by("role", "sort_order", "pk")
-    props = book.props.order_by("sort_order", "pk")
-    if scope == "chapter":
-        # 空白出場範圍表示全書登場；主角每章都在，沿用生成的出場契約。
-        characters = characters.filter(
-            Q(role=Character.Role.LEAD) | Q(chapters=resource) | Q(chapters__isnull=True),
-        ).distinct()
-        props = props.filter(Q(chapters=resource) | Q(chapters__isnull=True)).distinct()
-    if scope == "character":
-        characters = characters.exclude(pk=resource.pk)
-    if scope == "prop":
-        props = props.exclude(pk=resource.pk)
-    # 只預取有限數量的實體與每列節錄；全部作品規模不影響查詢次數。
-    for queryset, heading, limit, field in (
-        (characters, "相關角色設定", 3200, "ai_notes"),
-        (props, "相關物件設定", 1400, None),
-    ):
-        excerpts = {"profile_excerpt": Substr("profile", 1, 700)}
-        if field:
-            excerpts["notes_excerpt"] = Substr(field, 1, 700)
-        rows = list(queryset.annotate(**excerpts).values(
-            "pk", "name", "summary", "profile_excerpt", *(["notes_excerpt"] if field else []),
-        )[:24])
-        ids = [row["pk"] for row in rows]
-        model = queryset.model._meta.get_field("prompt_details").related_model
-        owner_field = "character_id" if field else "prop_id"
-        details = model.objects.filter(**{owner_field + "__in": ids}).annotate(
-            excerpt=Substr("value", 1, 500),
-        ).values(owner_field, "label", "excerpt")
-        detail_map = {pk: [] for pk in ids}
-        for detail in details:
-            entries = detail_map[detail[owner_field]]
-            if len(entries) < 4:
-                entries.append(f"{detail['label']}：{detail['excerpt']}")
-        blocks = []
-        for row in rows:
-            block = f"{row['name']}：{row['summary']}\n{row['profile_excerpt']}\n" + "\n".join(detail_map[row['pk']])
-            if field:
-                block += "\n角色進程 AI 註記：" + row["notes_excerpt"]
-            blocks.append(_clip(block, 1000))
-        budget.add(heading + "（選取節錄）", "\n\n".join(blocks), limit)
 
+def idea_story_context(book, resource, scope):
+    """總額固定，先保留對象和鄰近正文，再收章節規劃、人物與物件。"""
+    view = _SCOPES[scope](book, resource)
+    budget = _Budget()
+    genre = book.genre.name if book.genre else "未分類"
+    budget.add("作品", f"《{book.title}》\n分類：{genre}\n簡介：{book.blurb}", 1200)
+    budget.add("作者全局設定", _prompt(book, "global_prompt", 3500), 3500)
+    budget.add("本次要構思的對象與目前已填設定", view.target(), 5000)
+    view.add_body_facts(budget, book.chapters.filter(status=Chapter.Status.DONE).order_by("-order", "-pk"))
+    budget.add("參考資料的範圍", "正文僅取相關章節首尾節錄，並非全書全文。未列出的事件不能視為已發生；"
+               "角色 AI 註記是輔助記錄，仍以實際正文為準。下方的章節提示是作者規劃，未必已發生。", 240)
+    budget.add("相關章節的作者規劃（選取節錄）", _chapter_plans(book, view), 3000)
+    characters = view.characters(book.characters.order_by("role", "sort_order", "pk"))
+    budget.add("相關角色設定（選取節錄）", _settings(characters, with_notes=True), 3200)
+    budget.add("相關物件設定（選取節錄）", _settings(view.props(book.props.order_by("sort_order", "pk"))), 1400)
     return budget.text()
 
 

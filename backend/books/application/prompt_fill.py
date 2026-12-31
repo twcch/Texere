@@ -3,6 +3,8 @@
 HTTP 端點先確認擁有權，再傳入資源策略。只有這裡負責預扣、LLM 失敗退款、
 依實際輸出結算與組合 HTTP 回應，避免新增補完種類時漏掉一條付費路徑。
 """
+from typing import NamedTuple
+
 from django.db import transaction
 from django.http import JsonResponse
 
@@ -24,10 +26,18 @@ from ..utils import (
     count_chars,
     suggest_model_for,
 )
-from .fill_targets import PromptFillTarget
+from .fill_targets import FillRequest, PromptFillTarget
 
 
-def _fill_request(request, max_supplement: int) -> dict:
+class _SavedFill(NamedTuple):
+    """寫進資源的補完結果與這一次的實扣。"""
+
+    rows: list[dict]
+    extras: dict
+    cost: int
+
+
+def _fill_request(request, max_supplement: int) -> FillRequest:
     """使用畫面即時值；自動儲存的 debounce 可能尚未送出。"""
     data = json_body(request)
     raw_labels = data.get("labels")
@@ -80,20 +90,52 @@ def run_prompt_fill(request, target: PromptFillTarget) -> JsonResponse:
         release_slot()
 
 
-def _run_prompt_fill(request, target: PromptFillTarget, fill: dict, config, model) -> JsonResponse:
-    estimate = model.estimate_cost(SUGGEST_ESTIMATE_CHARS)
-    details = {
-        **target.audit_details,
-        "model_id": model.pk,
-        "estimated_credits": estimate,
-    }
+def _request_details(target: PromptFillTarget, fill: FillRequest, model, estimate: int) -> dict:
+    """開始補完時留給稽核的明細；作者填了幾欄、有沒有下指示只在資源策略要求時才記。"""
+    details = {**target.audit_details, "model_id": model.pk, "estimated_credits": estimate}
     if target.include_request_fields:
         details.update(fields=len(fill["labels"]), had_instruction=bool(fill["instruction"].strip()))
-    set_audit_context(request, **target.audit_target, details=details)
-    if not request.user.reserve_credits(estimate):
+    return details
+
+
+def _ask_model(target: PromptFillTarget, fill: FillRequest, config, model, ai_record):
+    """向模型要一份補完，回傳解析後的（欄位, 補充, 額外名稱）。"""
+    raw = services.complete_chat(
+        model.openrouter_id,
+        target.messages(fill),
+        config,
+        max_tokens=min(config.llm_max_tokens, target.max_tokens),
+        record=ai_record,
+        response_format=services.JSON_OBJECT_FORMAT,
+    )
+    return services.parse_prompt_fill(raw, record=ai_record)
+
+
+def _save_fill(user, target: PromptFillTarget, model, estimate: int, fields, supplement, extras) -> _SavedFill:
+    """鎖住資源後寫入補完並結算；內容、帳本與設定歷程一起提交。"""
+    with transaction.atomic():
+        target.lock_resource()
+        extras = target.usable_extras(extras)
+        if not fields and not supplement and not extras:
+            raise services.LlmError(services.EMPTY_FILL_ERROR, text_key="errors.llm_empty_fields")
+        before_settings = capture(target.resource, target.target_type)
+        rows = target.apply(fields, supplement, extras)
+        cost = min(model.cost_for_chars(_fill_chars(fields, supplement, extras)), estimate)
+        user.settle_credits(estimate, cost, target.action(), model.name)
+        record_change(target, before_settings, cost)
+    return _SavedFill(rows, extras, cost)
+
+
+def _run_prompt_fill(request, target: PromptFillTarget, fill: FillRequest, config, model) -> JsonResponse:
+    user = request.user
+    estimate = model.estimate_cost(SUGGEST_ESTIMATE_CHARS)
+    set_audit_context(
+        request, **target.audit_target, details=_request_details(target, fill, model, estimate),
+    )
+    if not user.reserve_credits(estimate):
         return api_error(
             "insufficient_credits", site_text("dialog.insufficient_title"), 402,
-            balance=request.user.credits,
+            balance=user.credits,
         )
 
     ai_record = start_call(
@@ -106,56 +148,45 @@ def _run_prompt_fill(request, target: PromptFillTarget, fill: dict, config, mode
         estimated_credits=estimate,
     )
     try:
-        raw = services.complete_chat(
-            model.openrouter_id,
-            target.messages(fill),
-            config,
-            max_tokens=min(config.llm_max_tokens, target.max_tokens),
-            record=ai_record,
-            response_format=services.JSON_OBJECT_FORMAT,
-        )
-        fields, supplement, extras = services.parse_prompt_fill(raw, record=ai_record)
-        # 外部呼叫完成後才開交易，避免等待模型期間持有 DB 鎖；內容與帳本一起提交。
-        with transaction.atomic():
-            target.lock_resource()
-            extras = target.usable_extras(extras)
-            if not fields and not supplement and not extras:
-                raise services.LlmError(services.EMPTY_FILL_ERROR, text_key="errors.llm_empty_fields")
-            before_settings = capture(target.resource, target.target_type)
-            rows = target.apply(fields, supplement, extras)
-            cost = min(model.cost_for_chars(_fill_chars(fields, supplement, extras)), estimate)
-            action = target.action()
-            request.user.settle_credits(estimate, cost, action, model.name)
-            record_change(target, before_settings, cost)
+        fields, supplement, extras = _ask_model(target, fill, config, model, ai_record)
+        # 外部呼叫完成後才開交易，避免等待模型期間持有 DB 鎖。
+        saved = _save_fill(user, target, model, estimate, fields, supplement, extras)
     except services.LlmError as exc:
-        request.user.settle_credits(estimate, 0, "")
+        user.settle_credits(estimate, 0, "")
         ai_record.failed(exc, charged_credits=0)
         return api_error("llm_error", services.llm_error_message(exc), 502)
     except Exception as exc:
         # 寫入或結算失敗已退出 atomic 並回滾；退預扣後保留原本的錯誤種類。
-        request.user.settle_credits(estimate, 0, "")
+        user.settle_credits(estimate, 0, "")
         ai_record.failed(exc, charged_credits=0)
         raise
 
-    ai_record.finish(charged_credits=cost, meta={"fields": len(fields), **target.record_meta(extras)})
-    note_key = target.note_key(fill)
-    note = site_text(note_key, cost=cost)
+    ai_record.finish(
+        charged_credits=saved.cost, meta={"fields": len(fields), **target.record_meta(saved.extras)},
+    )
+    return _filled_response(request, target, fill, model, saved)
+
+
+def _filled_response(request, target: PromptFillTarget, fill: FillRequest, model, saved: _SavedFill) -> JsonResponse:
+    """補完已寫入：把實扣與餘額留給稽核，並回給畫面新的欄位。"""
+    note = site_text(target.note_key(fill), cost=saved.cost)
+    balance = request.user.credits
     set_audit_context(
         request,
         **target.audit_target,
         details={
             **target.audit_details,
             "model_id": model.pk,
-            "charged_credits": cost,
-            "balance_after": request.user.credits,
-            "fields": len(rows),
+            "charged_credits": saved.cost,
+            "balance_after": balance,
+            "fields": len(saved.rows),
         },
     )
     return JsonResponse(
         {
-            "details": rows,
+            "details": saved.rows,
             **target.response_fields(),
-            "balance": request.user.credits,
+            "balance": balance,
             "note": note,
         },
         status=201,

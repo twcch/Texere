@@ -37,6 +37,23 @@ def load_env_file(path, environ=None) -> None:
         environ.setdefault(key, value)
 
 
+def env_flag(name: str, *, default: bool) -> bool:
+    """開關型的變數：只有 `1` 算開，其他的值（空字串、true、yes…）一律算關；沒設定才用預設值。"""
+    raw = os.environ.get(name)
+    return default if raw is None else raw == "1"
+
+
+def env_int(name: str, *, default: int) -> int:
+    """整數型的變數：沒設定才用預設值；設了卻不是整數（空字串也算）就讓啟動失敗。"""
+    raw = os.environ.get(name)
+    return default if raw is None else int(raw)
+
+
+def env_list(name: str, *, default: str = "") -> list[str]:
+    """逗號分隔的變數：每一項去掉前後空白，空的項目略過。"""
+    return [item.strip() for item in os.environ.get(name, default).split(",") if item.strip()]
+
+
 def parse_admins(raw: str) -> list[tuple[str, str]]:
     """把 `DJANGO_ADMINS="Ops <ops@example.com>, admin@example.com"` 解析成 Django 的 ADMINS。
 

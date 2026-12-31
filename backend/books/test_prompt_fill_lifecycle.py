@@ -72,12 +72,12 @@ class PromptFillLifecycleTests(TestCase):
             kwargs["record"].response_received(text=raw)
             return raw
 
-        return patch("books.api.services.complete_chat", side_effect=complete)
+        return patch("books.services.complete_chat", side_effect=complete)
 
     def test_insufficient_balance_never_calls_the_provider_or_changes_content(self):
         self.user.credits = 0
         self.user.save(update_fields=["credits"])
-        with patch("books.api.services.complete_chat") as provider:
+        with patch("books.services.complete_chat") as provider:
             for route, resource, field, _ in self.targets:
                 with self.subTest(route=route):
                     before = getattr(resource, field)
@@ -92,7 +92,7 @@ class PromptFillLifecycleTests(TestCase):
     def test_another_author_cannot_spend_their_credits_on_these_resources(self):
         other = User.objects.create_user(birth_date="1990-01-01", username="different-author", credits=1000)
         self.client.force_login(other)
-        with patch("books.api.services.complete_chat") as provider:
+        with patch("books.services.complete_chat") as provider:
             for route, resource, _, _ in self.targets:
                 with self.subTest(route=route):
                     self.assertEqual(self.fill(route, resource).status_code, 404)
@@ -103,7 +103,7 @@ class PromptFillLifecycleTests(TestCase):
 
     def test_missing_models_do_not_reserve_credits(self):
         LlmModel.objects.update(is_active=False)
-        with patch("books.api.services.complete_chat") as provider:
+        with patch("books.services.complete_chat") as provider:
             for route, resource, _, _ in self.targets:
                 with self.subTest(route=route):
                     response = self.fill(route, resource)
@@ -184,7 +184,7 @@ class PromptFillLifecycleTests(TestCase):
                     type(resource).objects.filter(pk=resource.pk).update(**newer)
                     return reply
 
-                with patch("books.api.services.complete_chat", side_effect=complete):
+                with patch("books.services.complete_chat", side_effect=complete):
                     response = self.fill(route, resource)
                 self.assertEqual(response.status_code, 201)
                 resource.refresh_from_db()
@@ -204,7 +204,7 @@ class PromptFillLifecycleTests(TestCase):
             return json.dumps({"name": "AI 名稱", "summary": "AI 摘要"})
 
         before = getattr(resource, field)
-        with patch("books.api.services.complete_chat", side_effect=complete):
+        with patch("books.services.complete_chat", side_effect=complete):
             response = self.fill(route, resource)
         self.assertEqual(response.status_code, 502)
         self.assert_original(resource, field, before)

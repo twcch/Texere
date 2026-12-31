@@ -17,42 +17,51 @@ from ..samples import SAMPLE_REMINDER, style_sample_context
 from .context import book_context
 
 
-def generation_messages(
-    book, chapter, target_chars: int, extra_prompt: str = "", *, character_blocks=None,
-) -> list[dict]:
-    """章節生成要送出的 messages。
+def _writing_messages(book, chapter, character_blocks, system_prompts, task: list[str], length: str) -> list[dict]:
+    """章節寫作訊息的共同骨架。
 
     user 訊息的順序是刻意的：作者貼的文風範例（長篇參考資料）擺在最前面並標出界線，
-    接著鋪脈絡（全局設定、本章的人與物、前情，最後是前一章結尾），再指名要寫哪一章、本章提示，
-    最後才是篇幅要求——模型讀到「現在請撰寫」時，該知道的事都已經知道了，
-    緊貼在前面的是這本書的上一段故事，不是範文。重寫時的一次性額外要求擺在本章提示之後並言明優先。
-    分類為 18 禁的作品改用專屬的 system 提示，並在篇幅要求之前（範文提醒之後）多接一段結尾提醒，
-    讓模型最後讀到的仍是對話推進的寫法。
+    接著鋪脈絡（全局設定、本章的人與物、前情，最後是前一章結尾），再交代這一次的任務，
+    最後才是篇幅要求——模型讀到任務時，該知道的事都已經知道了，緊貼在前面的是這本書的
+    上一段故事，不是範文。分類為 18 禁的作品改用專屬的 system 提示，並在篇幅要求之前
+    （範文提醒之後）多接一段結尾提醒，讓模型最後讀到的仍是對話推進的寫法。
     """
+    general, restricted = system_prompts
     adult = genre_is_restricted(book.genre)
-    system = system_prompt(CHAPTER_GENERATE_ADULT if adult else CHAPTER_GENERATE)
+    system = system_prompt(restricted if adult else general)
     samples = style_sample_context(book)
     user_parts = [samples] if samples else []
     user_parts.append(book_context(book, chapter, character_blocks))
-    user_parts.append(f"現在請撰寫{chapter.prompt_no}〈{chapter.title}〉。")
-    chapter_prompt = chapter.prompt_text()
-    if chapter_prompt:
-        user_parts.append(f"本章提示：\n{chapter_prompt}")
-    if extra_prompt.strip():
-        # 重新生成時當場追加的一次性要求，擺在本章提示之後並言明優先
-        user_parts.append(f"本次重寫的額外要求（與上述提示衝突時以此為準）：\n{extra_prompt.strip()}")
+    user_parts.extend(task)
     if samples:
         user_parts.append(SAMPLE_REMINDER)
     if adult:
         user_parts.append(system_prompt(CHAPTER_GENERATE_ADULT_REMINDER))
-    user_parts.append(
-        f"篇幅：至少 {target_chars} 字，寧長勿短；把場景、對白與心理活動寫足，"
-        "不要為了收尾而縮短應有的鋪陳。"
-    )
+    user_parts.append(length)
     return [
         {"role": "system", "content": system},
         {"role": "user", "content": "\n\n".join(user_parts)},
     ]
+
+
+def generation_messages(
+    book, chapter, target_chars: int, extra_prompt: str = "", *, character_blocks=None,
+) -> list[dict]:
+    """章節生成要送出的 messages：指名要寫哪一章，接著是本章提示。
+
+    重寫時的一次性額外要求擺在本章提示之後並言明優先。
+    """
+    task = [f"現在請撰寫{chapter.prompt_no}〈{chapter.title}〉。"]
+    chapter_prompt = chapter.prompt_text()
+    if chapter_prompt:
+        task.append(f"本章提示：\n{chapter_prompt}")
+    if extra_prompt.strip():
+        task.append(f"本次重寫的額外要求（與上述提示衝突時以此為準）：\n{extra_prompt.strip()}")
+    return _writing_messages(
+        book, chapter, character_blocks, (CHAPTER_GENERATE, CHAPTER_GENERATE_ADULT), task,
+        f"篇幅：至少 {target_chars} 字，寧長勿短；把場景、對白與心理活動寫足，"
+        "不要為了收尾而縮短應有的鋪陳。",
+    )
 
 
 def expansion_messages(
@@ -60,31 +69,18 @@ def expansion_messages(
 ) -> list[dict]:
     """把現有整章擴寫加長：劇情與脈絡原封不動，只補細節。輸出完整全文，不是續寫。
 
-    補進去的描寫也要像作者要的那種文字，所以文風範例同樣擺在最前面，篇幅要求之前再提醒一次。
-    分類為 18 禁的作品改用專屬擴寫提示，並在篇幅要求之前多接一段結尾提醒。
+    補進去的描寫也要像作者要的那種文字，所以文風範例與結尾提醒照章節生成的骨架帶。
     """
-    adult = genre_is_restricted(book.genre)
-    system = system_prompt(CHAPTER_EXPAND_ADULT if adult else CHAPTER_EXPAND)
-    samples = style_sample_context(book)
-    user_parts = [samples] if samples else []
-    user_parts.append(book_context(book, chapter, character_blocks))
-    user_parts.append(
+    task = [
         f"以下是{chapter.prompt_no}〈{chapter.title}〉目前的完整內文，請整章擴寫加長：\n\n"
         + chapter.content.strip()
-    )
-    if extra_prompt.strip():
-        user_parts.append(f"本次擴寫的額外要求：\n{extra_prompt.strip()}")
-    if samples:
-        user_parts.append(SAMPLE_REMINDER)
-    if adult:
-        user_parts.append(system_prompt(CHAPTER_GENERATE_ADULT_REMINDER))
-    user_parts.append(
-        f"擴寫後的篇幅：至少 {target_chars} 字，必須比原文長；寧長勿短。"
-    )
-    return [
-        {"role": "system", "content": system},
-        {"role": "user", "content": "\n\n".join(user_parts)},
     ]
+    if extra_prompt.strip():
+        task.append(f"本次擴寫的額外要求：\n{extra_prompt.strip()}")
+    return _writing_messages(
+        book, chapter, character_blocks, (CHAPTER_EXPAND, CHAPTER_EXPAND_ADULT), task,
+        f"擴寫後的篇幅：至少 {target_chars} 字，必須比原文長；寧長勿短。",
+    )
 
 
 def character_ai_note_messages(book, chapter, characters) -> list[dict]:

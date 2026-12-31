@@ -3,7 +3,7 @@ from django.contrib import admin, messages
 from django.db import transaction
 
 from .models import RecoveryRequest
-from .support import transition_request
+from .support import can_process, transition_request
 
 
 @admin.register(RecoveryRequest)
@@ -25,8 +25,7 @@ class RecoveryRequestAdmin(admin.ModelAdmin):
         return False
 
     def has_process_permission(self, request):
-        return bool(request.user.is_active and request.user.is_staff
-                    and request.user.has_perm("accounts.change_recoveryrequest"))
+        return can_process(request.user)
 
     def _transition(self, request, queryset, status):
         count = 0

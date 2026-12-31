@@ -102,34 +102,36 @@ class PromptDetail(models.Model):
         return f"- {label}: {value}" if label else f"- {value}"
 
 
+def _write_alias(instance, args, kwargs):
+    """這次 save() 要寫進哪個資料庫：呼叫端指定的優先，否則問 router。
+
+    using 可以用位置或關鍵字傳，兩種都要認。
+    """
+    using = kwargs.get("using") or (args[2] if len(args) > 2 else None)
+    return using or router.db_for_write(type(instance), instance=instance)
+
+
 def cn_number(n: int) -> str:
     """1 -> 一, 12 -> 十二, 110 -> 一百一十, 1005 -> 一千零五（章節序號用，支援至 9999）"""
     if n <= 0 or n >= 10000:
         return str(n)
-    if n < 10:
-        return CN_NUMERALS[n]
-    if n < 20:
-        return "十" + (CN_NUMERALS[n % 10] if n % 10 else "")
-    if n < 100:
-        tens, ones = divmod(n, 10)
-        return CN_NUMERALS[tens] + "十" + (CN_NUMERALS[ones] if ones else "")
-    if n < 1000:
-        hundreds, rest = divmod(n, 100)
-        head = CN_NUMERALS[hundreds] + "百"
-        if rest == 0:
-            return head
-        if rest < 10:
-            return head + "零" + CN_NUMERALS[rest]
-        if rest < 20:  # 110 -> 一百一十（不省略「一」）
-            return head + "一十" + (CN_NUMERALS[rest % 10] if rest % 10 else "")
-        return head + cn_number(rest)
     thousands, rest = divmod(n, 1000)
-    head = CN_NUMERALS[thousands] + "千"
-    if rest == 0:
-        return head
-    if rest < 100:
-        return head + "零" + cn_number(rest)
-    return head + cn_number(rest)
+    hundreds, rest = divmod(rest, 100)
+    tens, ones = divmod(rest, 10)
+    text = ""
+    if thousands:
+        text += CN_NUMERALS[thousands] + "千"
+    if hundreds:
+        text += CN_NUMERALS[hundreds] + "百"
+    # 中間跳過的位數補一個「零」：一千零五、一百零五；整百、整千後面不補。
+    if rest and ((thousands and not hundreds) or (hundreds and not tens)):
+        text += "零"
+    if tens:
+        # 十幾不念「一十幾」；接在百位後面才把「一」念出來：110 -> 一百一十。
+        text += ("" if tens == 1 and not hundreds else CN_NUMERALS[tens]) + "十"
+    if ones:
+        text += CN_NUMERALS[ones]
+    return text
 
 
 class GenreQuerySet(models.QuerySet):
@@ -336,8 +338,7 @@ class Book(models.Model):
 
     def save(self, *args, **kwargs):
         """作品與同步來源更新一起提交，即使呼叫端使用 autocommit。"""
-        using = kwargs.get("using") or (args[2] if len(args) > 2 else None) or router.db_for_write(type(self), instance=self)
-        with transaction.atomic(using=using, savepoint=False):
+        with transaction.atomic(using=_write_alias(self, args, kwargs), savepoint=False):
             return super().save(*args, **kwargs)
 
     @property
@@ -593,27 +594,30 @@ class Chapter(models.Model):
         """送進模型的本章提示：細項在前，補充內容在後。"""
         return compose_prompt(self.prompt_details.all(), self.prompt)
 
+    def _loaded_draft_fields(self) -> list[str]:
+        """整筆存檔時實際寫回的欄位：已載入的草稿欄位，發布快照不在其中。"""
+        deferred = self.get_deferred_fields()
+        return [
+            field.name for field in self._meta.concrete_fields
+            if not field.primary_key and field.name not in self.PUBLICATION_FIELDS
+            and field.attname not in deferred
+        ]
+
     def save(self, *args, **kwargs):
         """章節寫入維持原子範圍；生成 CAS 仍由專用寫入服務處理。"""
         if getattr(self, "_publication_snapshot", False):
             raise ValueError("讀者發布快照僅供顯示，不能寫回作者草稿。")
         if not self._state.adding:
             update_fields = kwargs.get("update_fields", args[3] if len(args) > 3 else None)
-            if update_fields is not None and self.PUBLICATION_FIELDS.intersection(update_fields):
-                raise ValueError("發布快照只能由發布服務更新。")
             if update_fields is None:
-                deferred = self.get_deferred_fields()
-                update_fields = [
-                    field.name for field in self._meta.concrete_fields
-                    if not field.primary_key and field.name not in self.PUBLICATION_FIELDS
-                    and field.attname not in deferred
-                ]
+                update_fields = self._loaded_draft_fields()
                 if len(args) > 3:
                     args = (*args[:3], update_fields, *args[4:])
                 else:
                     kwargs["update_fields"] = update_fields
-        using = kwargs.get("using") or (args[2] if len(args) > 2 else None) or router.db_for_write(type(self), instance=self)
-        with transaction.atomic(using=using, savepoint=False):
+            elif self.PUBLICATION_FIELDS.intersection(update_fields):
+                raise ValueError("發布快照只能由發布服務更新。")
+        with transaction.atomic(using=_write_alias(self, args, kwargs), savepoint=False):
             return super().save(*args, **kwargs)
 
     @property

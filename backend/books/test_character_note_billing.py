@@ -11,7 +11,7 @@ from audit.models import ActivityLog, AiCallLog
 from books.application.character_notes import (
     CHARACTER_AI_NOTES_ESTIMATE_CHARS,
     _append_character_ai_note,
-    _update_character_ai_notes,
+    update_character_ai_notes,
 )
 from books.models import Book, Chapter, Character, LlmModel
 from books.services import LlmError
@@ -58,7 +58,7 @@ class CharacterNoteBillingTests(TestCase):
         return patch("books.application.character_notes.services.complete_chat", side_effect=complete)
 
     def update(self, *, user=None, chapter=None, characters=None, reserved=None):
-        return _update_character_ai_notes(
+        return update_character_ai_notes(
             self.request, user or self.user, self.book, chapter or self.chapter, self.model, self.config,
             [self.lead, self.side] if characters is None else characters,
             reserved_credits=self.reserved if reserved is None else reserved,
@@ -245,7 +245,7 @@ class CharacterNoteBillingTests(TestCase):
                 with self.subTest(reserved=reserved), self.assertRaises(ValueError):
                     self.update(reserved=reserved)
             with self.assertRaises(TypeError):
-                _update_character_ai_notes(
+                update_character_ai_notes(
                     self.request, self.user, self.book, self.chapter, self.model, self.config, [self.lead],
                 )
         provider.assert_not_called()

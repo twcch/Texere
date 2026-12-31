@@ -23,7 +23,6 @@ from .seo_urls_helpers import absolute_url, indexing_enabled
 
 SITEMAP_PAGE_SIZE = 5000
 SITEMAP_NAMESPACE = "http://www.sitemaps.org/schemas/sitemap/0.9"
-SITEMAP_SECTIONS = ("static", "books", "chapters", "genres")
 
 
 @dataclass(frozen=True)
@@ -48,46 +47,69 @@ class _QueryItems:
         return [self.entry(row) for row in self.queryset[item]]
 
 
+def _static_entries():
+    entries = [_Entry(reverse("books:home"))]
+    if public_catalog_books().exists():
+        entries.append(_Entry(reverse("books:shelf")))
+    # 首頁與書櫃沒有可靠的頁面更新時間，省略 lastmod。
+    return entries
+
+
+def _book_entries():
+    completed = (
+        Chapter.objects.published().filter(book_id=OuterRef("pk"))
+        .order_by().values("book_id").annotate(value=Max("published_at")).values("value")
+    )
+    books = (
+        public_books().annotate(
+            _seo_lastmod=Greatest("updated_at", Coalesce(Subquery(completed), "updated_at")),
+        ).order_by("pk").values("pk", "_seo_lastmod")
+    )
+    return _QueryItems(books, lambda row: _Entry(
+        reverse("books:book_detail", args=[row["pk"]]), row["_seo_lastmod"],
+    ))
+
+
+def _chapter_entries():
+    # 閱讀網址使用全部已發布章節的序號，包含舊空章；不能用稀疏的 raw order，
+    # 也不能只在有正文的章節內重新編號，否則會指到不同的正文。
+    chapters = (
+        public_chapters().annotate(_seo_order=published_number())
+        .order_by("book_id", "order", "pk").values("book_id", "_seo_order", "published_at")
+    )
+    return _QueryItems(chapters, lambda row: _Entry(
+        reverse("books:reader_chapter", args=[row["book_id"], row["_seo_order"]]),
+        row["published_at"],
+    ))
+
+
+def _genre_entries():
+    categorized = public_catalog_books().filter(genre_id=OuterRef("pk"))
+    genres = (
+        Genre.objects.filter(is_active=True)
+        .exclude(pk__in=Genre.objects.age_restricted().values("pk"))
+        .filter(Exists(categorized)).order_by("pk").values("name")
+    )
+    return _QueryItems(genres, lambda row: _Entry(
+        reverse("books:shelf") + "?" + urlencode({"genre": row["name"]}),
+    ))
+
+
+# 區段名稱就是 sitemap-<區段>.xml 的網址；索引依這裡的順序列出。
+_SECTION_ENTRIES = {
+    "static": _static_entries,
+    "books": _book_entries,
+    "chapters": _chapter_entries,
+    "genres": _genre_entries,
+}
+SITEMAP_SECTIONS = tuple(_SECTION_ENTRIES)
+
+
 def _section_items(section):
-    if section == "static":
-        entries = [_Entry(reverse("books:home"))]
-        if public_catalog_books().exists():
-            entries.append(_Entry(reverse("books:shelf")))
-        # 首頁與書櫃沒有可靠的頁面更新時間，省略 lastmod。
-        return entries
-    if section == "books":
-        completed = (
-            Chapter.objects.published().filter(book_id=OuterRef("pk"))
-            .order_by().values("book_id").annotate(value=Max("published_at")).values("value")
-        )
-        books = (
-            public_books().annotate(
-                _seo_lastmod=Greatest("updated_at", Coalesce(Subquery(completed), "updated_at")),
-            ).order_by("pk").values("pk", "_seo_lastmod")
-        )
-        return _QueryItems(
-            books, lambda row: _Entry(reverse("books:book_detail", args=[row["pk"]]), row["_seo_lastmod"]),
-        )
-    if section == "chapters":
-        # 閱讀網址使用全部已發布章節的序號，包含舊空章；不能用稀疏的 raw order，
-        # 也不能只在有正文的章節內重新編號，否則會指到不同的正文。
-        chapters = (
-            public_chapters().annotate(_seo_order=published_number())
-            .order_by("book_id", "order", "pk").values("book_id", "_seo_order", "published_at")
-        )
-        return _QueryItems(chapters, lambda row: _Entry(
-            reverse("books:reader_chapter", args=[row["book_id"], row["_seo_order"]]), row["published_at"],
-        ))
-    if section == "genres":
-        categorized = public_catalog_books().filter(genre_id=OuterRef("pk"))
-        genres = (
-            Genre.objects.filter(is_active=True).exclude(pk__in=Genre.objects.age_restricted().values("pk"))
-            .filter(Exists(categorized)).order_by("pk").values("name")
-        )
-        return _QueryItems(genres, lambda row: _Entry(
-            reverse("books:shelf") + "?" + urlencode({"genre": row["name"]}),
-        ))
-    raise Http404
+    build = _SECTION_ENTRIES.get(section)
+    if build is None:
+        raise Http404
+    return build()
 
 
 def _xml_response(root):
@@ -131,8 +153,6 @@ def sitemap_index(request):
 
 @require_safe
 def sitemap_section(request, section):
-    if section not in SITEMAP_SECTIONS:
-        raise Http404
     paginator = Paginator(_section_items(section), SITEMAP_PAGE_SIZE)
     try:
         page = paginator.page(request.GET.get("p", "1"))

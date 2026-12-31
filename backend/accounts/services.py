@@ -14,13 +14,14 @@ purchase_support_pack() 是唯一的入帳入口；view 只負責把錯誤翻成
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 from uuid import UUID
 
 from django.contrib.auth import get_user_model
 from django.db import IntegrityError, OperationalError, transaction
 from django.db.models import F
 
-from core.dates import current_time as _current_time
+from core.dates import current_time
 from core.db_errors import is_lock_conflict
 from core.models import SiteConfiguration
 from core.texts import site_text
@@ -43,6 +44,11 @@ class SupportPackPurchaseError(Exception):
         self.message = message
         self.next_eligible_at = next_eligible_at
         super().__init__(message)
+
+    @classmethod
+    def for_code(cls, code: str, next_eligible_at=None) -> SupportPackPurchaseError:
+        """只知道狀態碼時，訊息取後台目前為這個碼設定的文案。"""
+        return cls(code, purchase_error_message(code), next_eligible_at)
 
 
 @dataclass(frozen=True)
@@ -74,18 +80,31 @@ PURCHASE_ERROR_TEXT_KEYS = {
 
 
 def purchase_error_message(code: str) -> str:
-    """每次購買時讀取後台文案，狀態碼不受文字修改影響。"""
+    """每次購買時讀取後台文案，狀態碼不受文字修改影響；沒有專屬文案的碼給一句通用說法。"""
     return site_text(PURCHASE_ERROR_TEXT_KEYS.get(code, "plans.error_unavailable"))
 
 
 def purchase_error(status: dict) -> SupportPackPurchaseError:
-    """把不可購買的狀態碼翻成帶訊息的例外；未知的碼給一句通用說法。"""
-    code = status["code"]
-    return SupportPackPurchaseError(
-        code,
-        purchase_error_message(code),
-        status.get("next_eligible_at"),
-    )
+    """把 SupportPack.purchase_status() 回報的不可購買狀態翻成帶訊息的例外。"""
+    return SupportPackPurchaseError.for_code(status["code"], status.get("next_eligible_at"))
+
+
+def require_member(user) -> None:
+    """只有已登入、已存檔的會員能開單或領取；其餘一律請對方先登入。"""
+    if (
+        user is None
+        or not getattr(user, "is_authenticated", False)
+        or not getattr(user, "pk", None)
+    ):
+        raise SupportPackPurchaseError.for_code("authentication_required")
+
+
+def support_pack_id(support_pack) -> int:
+    """呼叫端可以給禮包物件，也可以給表單送來的主鍵；看不懂的一律當成找不到。"""
+    try:
+        return int(getattr(support_pack, "pk", support_pack))
+    except (TypeError, ValueError) as exc:
+        raise SupportPackPurchaseError.for_code("not_found") from exc
 
 
 def grant_registration_credits(user, amount=None, action=None, at=None) -> int:
@@ -93,7 +112,7 @@ def grant_registration_credits(user, amount=None, action=None, at=None) -> int:
     if user is None or not getattr(user, "pk", None):
         raise ValueError("必須先建立會員，才能發放基礎 credits。")
 
-    at = _current_time(at)
+    at = current_time(at)
     if amount is None:
         amount = SiteConfiguration.get().registration_credits
     amount = int(amount)
@@ -104,9 +123,7 @@ def grant_registration_credits(user, amount=None, action=None, at=None) -> int:
     with transaction.atomic():
         locked_user = UserModel.objects.select_for_update().get(pk=user.pk)
         if locked_user.registration_credits_granted_at is not None:
-            user.registration_credits_granted_at = locked_user.registration_credits_granted_at
-            user.registration_credits_granted_amount = locked_user.registration_credits_granted_amount
-            user.credits = locked_user.credits
+            _copy_grant_state(locked_user, to=user)
             return 0
 
         granted = UserModel.objects.filter(
@@ -118,10 +135,7 @@ def grant_registration_credits(user, amount=None, action=None, at=None) -> int:
             registration_credits_granted_amount=amount,
         )
         if not granted:
-            current = UserModel.objects.get(pk=locked_user.pk)
-            user.registration_credits_granted_at = current.registration_credits_granted_at
-            user.registration_credits_granted_amount = current.registration_credits_granted_amount
-            user.credits = current.credits
+            _copy_grant_state(UserModel.objects.get(pk=locked_user.pk), to=user)
             return 0
 
         if amount:
@@ -136,6 +150,32 @@ def grant_registration_credits(user, amount=None, action=None, at=None) -> int:
     user.registration_credits_granted_amount = amount
     user.credits = locked_user.credits + amount
     return amount
+
+
+def _copy_grant_state(stored, *, to) -> None:
+    """已經發過的帳號不再入帳，但呼叫端手上的物件要跟上資料庫裡的發放紀錄與餘額。"""
+    to.registration_credits_granted_at = stored.registration_credits_granted_at
+    to.registration_credits_granted_amount = stored.registration_credits_granted_amount
+    to.credits = stored.credits
+
+
+@dataclass(frozen=True)
+class _PurchaseClaim:
+    """搶到的那一次購買：第幾次買、什麼時候買的、下次什麼時候才能再買。"""
+
+    sequence: int
+    at: datetime
+    next_eligible_at: datetime | None
+
+
+def _parse_request_key(request_key) -> UUID | None:
+    """購買請求識別碼必須是 UUID；給了卻看不懂的不當成沒給，直接拒絕。"""
+    if request_key is None:
+        return None
+    try:
+        return UUID(str(request_key))
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise SupportPackPurchaseError.for_code("request_key_conflict") from exc
 
 
 def _locked_purchase_state(user, support_pack) -> SupportPackPurchaseState:
@@ -155,30 +195,42 @@ def _locked_purchase_state(user, support_pack) -> SupportPackPurchaseState:
     )
 
 
-def _claim_purchase_state(state, support_pack, at):
-    """以 CAS 佔下這一次購買：條件是「狀態仍停在我讀到的樣子」。
+def _claim_purchase_state(state, support_pack, at) -> _PurchaseClaim | None:
+    """以 CAS 佔下這一次購買：條件是「狀態仍停在我讀到的樣子」；沒搶到回 None。
 
     呼叫端已經鎖住狀態列；條件式 UPDATE 是第二道守門，就算日後有路徑漏了鎖，
     搶輸的人也只會更新到 0 列，呼叫端據此回報「重複送出」而不是重複入帳。
     """
-    old_count = state.purchase_count
-    sequence = old_count + 1
-    next_eligible_at = next_eligible_after(at, support_pack.purchase_interval_days)
-    claim = SupportPackPurchaseState.objects.filter(
+    claim = _PurchaseClaim(
+        sequence=state.purchase_count + 1,
+        at=at,
+        next_eligible_at=next_eligible_after(at, support_pack.purchase_interval_days),
+    )
+    unchanged = SupportPackPurchaseState.objects.filter(
         pk=state.pk,
-        purchase_count=old_count,
+        purchase_count=state.purchase_count,
     )
     if state.next_eligible_at is None:
-        claim = claim.filter(next_eligible_at__isnull=True)
+        unchanged = unchanged.filter(next_eligible_at__isnull=True)
     else:
-        claim = claim.filter(next_eligible_at=state.next_eligible_at)
-    claimed = claim.update(
-        purchase_count=sequence,
+        unchanged = unchanged.filter(next_eligible_at=state.next_eligible_at)
+    claimed = unchanged.update(
+        purchase_count=claim.sequence,
         last_purchased_at=at,
-        next_eligible_at=next_eligible_at,
+        next_eligible_at=claim.next_eligible_at,
         updated_at=at,
     )
-    return bool(claimed), sequence, next_eligible_at
+    return claim if claimed else None
+
+
+def _lost_claim_error(state, support_pack, at) -> SupportPackPurchaseError:
+    """CAS 沒搶到時，依搶贏的那一方寫下的狀態說明原因：已買過、冷卻中，或單純撞在一起。"""
+    latest = SupportPackPurchaseState.objects.get(pk=state.pk)
+    if support_pack.purchase_interval_days == 0 and latest.purchase_count:
+        return SupportPackPurchaseError.for_code("already_purchased")
+    if latest.next_eligible_at and at < latest.next_eligible_at:
+        return SupportPackPurchaseError.for_code("purchase_cooldown", latest.next_eligible_at)
+    return SupportPackPurchaseError.for_code("purchase_conflict", latest.next_eligible_at)
 
 
 def _replayed_purchase(user, pack_id, request_key):
@@ -189,141 +241,122 @@ def _replayed_purchase(user, pack_id, request_key):
     if purchase is None:
         return None
     if purchase.support_pack_id != pack_id:
-        raise purchase_error({"code": "request_key_conflict"})
+        raise SupportPackPurchaseError.for_code("request_key_conflict")
     user.refresh_from_db(fields=["credits"])
     return purchase
 
 
-def purchase_support_pack(*, user, support_pack, at=None, terms=None, request_key=None) -> SupportPackPurchase:
+def _free_claim_terms(support_pack) -> PurchaseTerms:
+    """沒有付款快照的直接領取：只限免費禮包，條款就是禮包當下的設定。"""
+    if support_pack.price_twd:
+        raise SupportPackPurchaseError.for_code("payment_required")
+    return PurchaseTerms(
+        name=support_pack.name,
+        credits=support_pack.credits,
+        price_twd=0,
+        action=site_text("tx.plan_change", plan=support_pack.name),
+    )
+
+
+def _record_purchase(locked_user, support_pack, claim, terms, request_key) -> SupportPackPurchase:
+    """入帳：餘額、點數流水與購買紀錄一起寫，購買紀錄留下當時條款的快照。"""
+    balance_after = locked_user.credits + terms.credits
+    get_user_model().objects.filter(pk=locked_user.pk).update(
+        credits=F("credits") + terms.credits
+    )
+    credit_transaction = CreditTransaction.objects.create(
+        user=locked_user,
+        action=terms.action,
+        model_name="—",
+        delta=terms.credits,
+    )
+    period_key = (
+        "lifetime"
+        if support_pack.purchase_interval_days == 0
+        else f"rolling:{claim.sequence}"
+    )
+    return SupportPackPurchase.objects.create(
+        user=locked_user,
+        support_pack=support_pack,
+        purchase_sequence=claim.sequence,
+        period_key=period_key,
+        period_started_at=claim.at,
+        period_ends_at=claim.next_eligible_at,
+        purchased_at=claim.at,
+        support_pack_name=terms.name,
+        credits_granted=terms.credits,
+        price_twd_snapshot=terms.price_twd,
+        request_key=request_key,
+        balance_after=balance_after,
+        transaction=credit_transaction,
+    )
+
+
+def _complete_purchase(locked_user, pack_id, *, at, terms, request_key) -> SupportPackPurchase:
+    """在已鎖住會員列的交易裡完成一次新的購買：確認資格、佔下這一次、入帳。"""
+    try:
+        support_pack = SupportPack.objects.select_for_update().get(pk=pack_id)
+    except SupportPack.DoesNotExist as exc:
+        raise SupportPackPurchaseError.for_code("not_found") from exc
+
+    state = _locked_purchase_state(locked_user, support_pack)
+    status = support_pack.purchase_status(locked_user, at, check_sale_window=terms is None)
+    if not status["can_purchase"]:
+        raise purchase_error(status)
+    claim = _claim_purchase_state(state, support_pack, at)
+    if claim is None:
+        raise _lost_claim_error(state, support_pack, at)
+    if terms is None:
+        terms = _free_claim_terms(support_pack)
+    return _record_purchase(locked_user, support_pack, claim, terms, request_key)
+
+
+def _constraint_conflict_error(user, pack_id, at, *, check_sale_window) -> SupportPackPurchaseError:
+    """唯一約束擋下這一筆之後，照現在的購買資格說明原因；看不出原因就是撞在一起。"""
+    current_pack = SupportPack.objects.filter(pk=pack_id).first()
+    if current_pack is not None:
+        status = current_pack.purchase_status(user, at, check_sale_window=check_sale_window)
+        if not status["can_purchase"]:
+            return purchase_error(status)
+    return SupportPackPurchaseError.for_code("purchase_conflict")
+
+
+def purchase_support_pack(
+    *, user, support_pack, at=None, terms=None, request_key=None,
+) -> SupportPackPurchase:
     """發 credits、購買紀錄與購買狀態在同一交易完成；重送 request_key 不重複入帳。
 
     terms 是已付款現金訂單下單當下的快照：依快照結算並略過販售窗（付的是下單那一刻的條件）。
     不帶 terms 只能直接領取免費禮包；付費禮包必須先開現金訂單，付款確認後才會走到這裡。
     """
-    if user is None or not getattr(user, "is_authenticated", False) or not getattr(user, "pk", None):
-        raise SupportPackPurchaseError(
-            "authentication_required",
-            purchase_error_message("authentication_required"),
-        )
-    try:
-        pack_id = int(getattr(support_pack, "pk", support_pack))
-    except (ValueError, TypeError) as exc:
-        raise purchase_error({"code": "not_found"}) from exc
-    if request_key is not None:
-        try:
-            request_key = UUID(str(request_key))
-        except (ValueError, TypeError, AttributeError) as exc:
-            raise purchase_error({"code": "request_key_conflict"}) from exc
-    at = _current_time(at)
-    check_sale_window = terms is None
-    UserModel = get_user_model()
+    require_member(user)
+    pack_id = support_pack_id(support_pack)
+    request_key = _parse_request_key(request_key)
+    at = current_time(at)
 
     try:
         with transaction.atomic():
-            locked_user = UserModel.objects.select_for_update().get(pk=user.pk)
+            locked_user = get_user_model().objects.select_for_update().get(pk=user.pk)
             replay = _replayed_purchase(user, pack_id, request_key)
             if replay is not None:
                 return replay
-            try:
-                locked_pack = SupportPack.objects.select_for_update().get(pk=pack_id)
-            except SupportPack.DoesNotExist as exc:
-                raise SupportPackPurchaseError(
-                    "not_found", purchase_error_message("not_found")
-                ) from exc
-
-            state = _locked_purchase_state(locked_user, locked_pack)
-            status = locked_pack.purchase_status(
-                locked_user, at, check_sale_window=check_sale_window
-            )
-            if not status["can_purchase"]:
-                raise purchase_error(status)
-
-            claimed, sequence, next_eligible_at = _claim_purchase_state(
-                state, locked_pack, at
-            )
-            if not claimed:
-                latest = SupportPackPurchaseState.objects.get(pk=state.pk)
-                if locked_pack.purchase_interval_days == 0 and latest.purchase_count:
-                    status = {
-                        "code": "already_purchased",
-                        "next_eligible_at": None,
-                    }
-                elif latest.next_eligible_at and at < latest.next_eligible_at:
-                    status = {
-                        "code": "purchase_cooldown",
-                        "next_eligible_at": latest.next_eligible_at,
-                    }
-                else:
-                    status = {
-                        "code": "purchase_conflict",
-                        "next_eligible_at": latest.next_eligible_at,
-                    }
-                raise purchase_error(status)
-
-            if terms is None:
-                if locked_pack.price_twd:
-                    raise purchase_error({"code": "payment_required"})
-                terms = PurchaseTerms(
-                    name=locked_pack.name,
-                    credits=locked_pack.credits,
-                    price_twd=0,
-                    action=site_text("tx.plan_change", plan=locked_pack.name),
-                )
-            balance_after = locked_user.credits + terms.credits
-            UserModel.objects.filter(pk=locked_user.pk).update(
-                credits=F("credits") + terms.credits
-            )
-            credit_transaction = CreditTransaction.objects.create(
-                user=locked_user,
-                action=terms.action,
-                model_name="—",
-                delta=terms.credits,
-            )
-            period_key = (
-                "lifetime"
-                if locked_pack.purchase_interval_days == 0
-                else f"rolling:{sequence}"
-            )
-            purchase = SupportPackPurchase.objects.create(
-                user=locked_user,
-                support_pack=locked_pack,
-                purchase_sequence=sequence,
-                period_key=period_key,
-                period_started_at=at,
-                period_ends_at=next_eligible_at,
-                purchased_at=at,
-                support_pack_name=terms.name,
-                credits_granted=terms.credits,
-                price_twd_snapshot=terms.price_twd,
-                request_key=request_key,
-                balance_after=balance_after,
-                transaction=credit_transaction,
+            purchase = _complete_purchase(
+                locked_user, pack_id, at=at, terms=terms, request_key=request_key,
             )
     except IntegrityError as exc:
         # 唯一約束是 CAS 之外的最後防線；整個 atomic 已回滾，不會留下第二次點數或流水。
         replay = _replayed_purchase(user, pack_id, request_key)
         if replay is not None:
             return replay
-        current_pack = SupportPack.objects.filter(pk=pack_id).first()
-        if current_pack is not None:
-            status = current_pack.purchase_status(
-                user, at, check_sale_window=check_sale_window
-            )
-            if not status["can_purchase"]:
-                raise purchase_error(status) from exc
-        raise SupportPackPurchaseError(
-            "purchase_conflict",
-            purchase_error_message("purchase_conflict"),
+        raise _constraint_conflict_error(
+            user, pack_id, at, check_sale_window=terms is None,
         ) from exc
     except OperationalError as exc:
         # 兩筆購買同時寫入而死結時，PostgreSQL 會中止其中一筆。
         # atomic 已完整回滾，轉成可重試的業務錯誤，絕不留下半筆點數或 500。
         if not is_lock_conflict(exc):
             raise
-        raise SupportPackPurchaseError(
-            "purchase_conflict",
-            purchase_error_message("purchase_conflict"),
-        ) from exc
+        raise SupportPackPurchaseError.for_code("purchase_conflict") from exc
 
-    user.credits = balance_after
+    user.credits = purchase.balance_after
     return purchase
