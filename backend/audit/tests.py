@@ -562,8 +562,8 @@ class AiCallLogTests(TestCase):
         self.assertIn("現在請撰寫第一章〈用餐〉", log.user_prompt)
         self.assertGreater(log.prompt_chars, 0)
         self.assertIsNotNone(log.duration_ms)
-        # 預扣依預估 2,000 字＝20；實際只寫了 8 字，照實扣最低的 1
-        self.assertEqual(log.estimated_credits, 20)
+        # 預扣依預估 8,000 字＝80；實際只寫了 8 字，照實扣最低的 1
+        self.assertEqual(log.estimated_credits, 80)
         self.assertEqual(log.charged_credits, 1)
 
     @patch("books.endpoints.generation.CONTINUATION_MAX_ROUNDS", 0)
@@ -946,7 +946,7 @@ class AiCallLogTransportTests(TestCase):
         # 送出的 payload 原封不動記下來
         self.assertEqual(log.request_params["model"], "test/model-a")
         self.assertIs(log.request_params["stream"], True)
-        self.assertEqual(log.request_params["max_tokens"], 8192)
+        self.assertEqual(log.request_params["max_tokens"], 16384)
         self.assertEqual([m["role"] for m in log.request_messages], ["system", "user"])
         # 送出去的提示與 requests 真正收到的完全一致
         sent = posted.call_args.kwargs["json"]["messages"]

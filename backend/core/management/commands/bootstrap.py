@@ -23,7 +23,7 @@ from core.models import SiteConfiguration, SiteText, SystemPrompt
 
 DEFAULT_ADMIN_PASSWORD = "texere-admin"  # 僅供開發用，README 提醒首次登入後立即更換
 
-GENRES = ["奇幻", "科幻", "推理", "言情"]
+GENRES = ["奇幻", "科幻", "推理", "言情", "18禁"]
 
 LLM_MODELS = [
     ("Claude Sonnet 4.5", "Anthropic", "敘事細膩，長篇一致性最佳", "anthropic/claude-sonnet-4.5", 45),

@@ -30,13 +30,13 @@ from core.prompts import system_prompt
 EXPECTED_REMINDER = (
     "寫法提醒：以對話推進場景，命令、回應與稱謂都寫成說出口的台詞；"
     "台詞之後把動作與身體反應寫完整，不必刻意縮短段落。"
-    "本章若有性愛場面，要依階段放慢、逐步演出，篇幅明顯多於事前與事後，不得幾段帶過；"
+    "本章有沒有性愛場面、要寫多細，以本章提示為準；若有，要依階段放慢、逐步演出，不得幾段帶過。"
     "寫到本章結束點就收尾，不用事後獨白湊字數。"
 )
-EXPECTED_FILL_ADULT = """這是一部 18 禁成人小說，正文以對話推進場景、性愛場面寫得完整細膩。補完時另外遵守：
-1. 全局設定：「文風與節奏」要寫出以台詞帶動的寫法（台詞開段，之後把動作、身體反應與心理寫完整），並寫明性愛場面要放慢、寫足、篇幅佔大宗；不要要求「段落短」或「避免感官描寫」，也不要寫成「內心獨白可較長」這類偏敘述的要求。「禁則」要包含「所有涉及性的角色一律為成年人」。
+EXPECTED_FILL_ADULT = """這是一部 18 禁成人小說。補完時另外遵守：
+1. 全局設定：「文風與節奏」要寫出以場景與台詞帶動的寫法，動作、身體反應與心理寫完整；不要要求「段落短」或「避免感官描寫」。「禁則」要包含「所有涉及性的角色一律為成年人」。各章節奏可以有疏密，不要規定每一章都必須以性愛場面為重心。
 2. 角色：「說話方式」要具體寫出台詞風格——常用稱謂與自稱、句子長短、口頭禪、情緒起伏與情動時怎麼說話，附一兩句示範台詞；即使角色服從、寡言，也要寫出他會怎麼回話，不要寫「無對白需求」「以沉默為主」。涉及性的角色年齡一律成年。
-3. 章節：一章只排一到兩個場景；要有「對話節拍」欄位（誰說了什麼要求→對方怎麼回話→身體與內心怎麼反應），約 8 到 12 拍，其中至少一半落在性愛過程裡，把前戲、進入、節奏或姿勢變化、高潮、事後拆開；要有「性描寫要點」欄位，寫明本章性愛的階段、姿勢、要細寫的身體反應，以及篇幅比重（性愛過程佔全章一半以上）；「本章結束點」寫清楚停在哪裡，結束點之後不再延伸。
+3. 章節：一章只排一到兩個場景；要有「對話節拍」欄位（誰說了什麼→對方怎麼回話→身體與內心怎麼反應），約 6 到 12 拍。本章若有性愛場面，再加「性描寫要點」，寫明階段、要細寫的身體反應與篇幅比重；沒有性愛場面時不要硬加這類欄位。「本章結束點」寫清楚停在哪裡，結束點之後不再延伸。
 4. 不得描寫、暗示或鋪陳未成年人的性內容，也不得安排人與動物的性行為。
 5. 全部用繁體中文，不夾雜英文單字。"""
 
@@ -95,13 +95,21 @@ class AdultReminderTests(AdultFixtureMixin, TestCase):
         expected_tail = f"{SAMPLE_REMINDER}\n\n{EXPECTED_REMINDER}\n\n篇幅：至少 8000 字"
         self.assertIn(expected_tail, message)
 
-    def test_general_books_and_expansion_do_not_get_it(self):
+    def test_general_books_do_not_get_the_reminder(self):
         for genre in (self.general, None):
             with self.subTest(genre=getattr(genre, "name", None)):
                 chapter = self.chapter_for(genre)
                 self.assertNotIn("寫法提醒：", generation_messages(chapter.book, chapter, 8000)[-1]["content"])
+                chapter.content = "原稿。"
+                self.assertNotIn("寫法提醒：", expansion_messages(chapter.book, chapter, 8000)[-1]["content"])
+
+    def test_restricted_expansion_gets_the_reminder_right_before_the_length_requirement(self):
         chapter = self.chapter_for(self.adult, content="原稿。")
-        self.assertNotIn("寫法提醒：", expansion_messages(chapter.book, chapter, 8000)[-1]["content"])
+        message = expansion_messages(chapter.book, chapter, 8000)[-1]["content"]
+        reminder = message.index(EXPECTED_REMINDER)
+        length = message.index("擴寫後的篇幅：至少 8000 字")
+        self.assertLess(reminder, length)
+        self.assertTrue(message[reminder:length].endswith(EXPECTED_REMINDER + "\n\n"))
 
     def test_backend_text_wins_and_a_blank_row_falls_back(self):
         chapter = self.chapter_for(self.adult)

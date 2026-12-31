@@ -1,10 +1,12 @@
 """依寫作任務組裝提示訊息，沿用後台管理的系統提示詞。"""
 from core.prompts import (
     CHAPTER_EXPAND,
+    CHAPTER_EXPAND_ADULT,
     CHAPTER_GENERATE,
     CHAPTER_GENERATE_ADULT,
     CHAPTER_GENERATE_ADULT_REMINDER,
     CHARACTER_AI_NOTES,
+    CHARACTER_AI_NOTES_ADULT,
     PROMPT_FILL,
     PROMPT_FILL_ADULT,
     system_prompt,
@@ -25,7 +27,7 @@ def generation_messages(
     最後才是篇幅要求——模型讀到「現在請撰寫」時，該知道的事都已經知道了，
     緊貼在前面的是這本書的上一段故事，不是範文。重寫時的一次性額外要求擺在本章提示之後並言明優先。
     分類為 18 禁的作品改用專屬的 system 提示，並在篇幅要求之前（範文提醒之後）多接一段結尾提醒，
-    讓模型最後讀到的仍是對話推進的寫法（擴寫不分分類，兩者都不用）。
+    讓模型最後讀到的仍是對話推進的寫法。
     """
     adult = genre_is_restricted(book.genre)
     system = system_prompt(CHAPTER_GENERATE_ADULT if adult else CHAPTER_GENERATE)
@@ -59,8 +61,10 @@ def expansion_messages(
     """把現有整章擴寫加長：劇情與脈絡原封不動，只補細節。輸出完整全文，不是續寫。
 
     補進去的描寫也要像作者要的那種文字，所以文風範例同樣擺在最前面，篇幅要求之前再提醒一次。
+    分類為 18 禁的作品改用專屬擴寫提示，並在篇幅要求之前多接一段結尾提醒。
     """
-    system = system_prompt(CHAPTER_EXPAND)
+    adult = genre_is_restricted(book.genre)
+    system = system_prompt(CHAPTER_EXPAND_ADULT if adult else CHAPTER_EXPAND)
     samples = style_sample_context(book)
     user_parts = [samples] if samples else []
     user_parts.append(book_context(book, chapter, character_blocks))
@@ -72,6 +76,8 @@ def expansion_messages(
         user_parts.append(f"本次擴寫的額外要求：\n{extra_prompt.strip()}")
     if samples:
         user_parts.append(SAMPLE_REMINDER)
+    if adult:
+        user_parts.append(system_prompt(CHAPTER_GENERATE_ADULT_REMINDER))
     user_parts.append(
         f"擴寫後的篇幅：至少 {target_chars} 字，必須比原文長；寧長勿短。"
     )
@@ -114,8 +120,9 @@ def character_ai_note_messages(book, chapter, characters) -> list[dict]:
             '{"updates": []}。'
         ),
     ]
+    adult = genre_is_restricted(book.genre)
     return [
-        {"role": "system", "content": system_prompt(CHARACTER_AI_NOTES)},
+        {"role": "system", "content": system_prompt(CHARACTER_AI_NOTES_ADULT if adult else CHARACTER_AI_NOTES)},
         {"role": "user", "content": "\n\n".join(user_parts)},
     ]
 

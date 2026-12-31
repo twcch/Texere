@@ -3,9 +3,13 @@ import re
 
 from django.db.models import Prefetch
 
+from ..age_access import genre_is_restricted
 from ..models import Chapter
 
 # 章節生成只帶實際登場的人物與物件，兩種設定各有一份總長度上限。
+# 前一章結尾節錄：一般作品 1,500 字；18 禁場面常跨章，帶到 4,000 字。
+PREVIOUS_CHAPTER_TAIL_CHARS = 1_500
+ADULT_PREVIOUS_CHAPTER_TAIL_CHARS = 4_000
 CHARACTER_CONTEXT_LIMIT = 12_000
 CHARACTER_HEADING = "主要角色設定（登場人物的身分、性格與說話方式須與此一致）"
 PROP_CONTEXT_LIMIT = 12_000
@@ -148,14 +152,18 @@ def book_context(book, chapter, character_blocks=None) -> str:
     )
     if previous:
         lines.append("已完成章節：" + "、".join(f"{c.prompt_no}〈{c.title}〉" for c in previous))
-        # 前情摘要：有產生摘要的章節才有；沒有就只剩下面那 1,500 字的結尾節錄。
+        # 前情摘要：有產生摘要的章節才有；沒有就只剩下面的結尾節錄。
         from ..recaps import recap_context  # recaps 經 services 間接依賴本模組，延後匯入避免循環
 
         recap = recap_context(book, chapter)
         if recap:
             lines.append(recap)
         # 保留原本 strip 後取尾段的語意，只有最後一章才需要載入正文。
-        tail = previous[-1].content.strip()[-1500:]
+        tail_chars = (
+            ADULT_PREVIOUS_CHAPTER_TAIL_CHARS
+            if genre_is_restricted(book.genre) else PREVIOUS_CHAPTER_TAIL_CHARS
+        )
+        tail = previous[-1].content.strip()[-tail_chars:]
         if tail:
             lines.append(f"前一章（{previous[-1].prompt_no}）結尾節錄：\n…{tail}")
     return "\n\n".join(lines)

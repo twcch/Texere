@@ -95,11 +95,11 @@ class SiteConfiguration(models.Model):
         help_text="一般不需修改。只接受 https 且主機在允許清單內的位址（預設 openrouter.ai），金鑰不會被送到其他主機。",
     )
     llm_max_tokens = models.PositiveIntegerField(
-        "單章生成 token 上限", default=8192,
-        help_text="傳給模型的 max_tokens，避免單次生成失控。",
+        "單章生成 token 上限", default=16384,
+        help_text="傳給模型的 max_tokens，避免單次生成失控。單章目標 8,000 字時需要高於舊預設 8,192。",
     )
     default_chapter_chars = models.PositiveIntegerField(
-        "預估單章字數", default=2000,
+        "預估單章字數", default=8000,
         help_text="用於畫面上的費用預估（實際仍依生成字數計費）。",
     )
     registration_mode = models.CharField(

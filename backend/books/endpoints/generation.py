@@ -14,11 +14,13 @@ from audit.services import log_event, set_audit_context
 from core.api import api_error, json_body
 from core.concurrency import SlotUnavailable, acquire_generation_slot, busy_response
 from core.models import SiteConfiguration
+from core.prompts import CHAPTER_GENERATE_ADULT_REMINDER, system_prompt
 from core.streaming import OwnedEventStream, closing_upstream, event_stream_response
 from core.streaming import sse_event as sse
 from core.texts import site_text
 
 from .. import services
+from ..age_access import genre_is_restricted
 from ..application.character_notes import (
     CHARACTER_AI_NOTES_ESTIMATE_CHARS,
     _update_character_ai_notes,
@@ -63,6 +65,24 @@ CONTINUATION_PROMPT = (
     "照本章提示把還沒寫到的部分逐步演出，寫到本章的結束點為止；只輸出接續的正文。"
     "如果本章的結束點已經寫到，只回覆「{sentinel}」。"
 )
+
+
+def continuation_instruction(written: int, target: int, *, adult: bool = False) -> str:
+    """自動續寫指令；18 禁作品在最後再帶一次成人寫法提醒。"""
+    text = CONTINUATION_PROMPT.format(
+        written=written, target=target, sentinel=CONTINUATION_DONE_SENTINEL,
+    )
+    if adult:
+        text += "\n" + system_prompt(CHAPTER_GENERATE_ADULT_REMINDER)
+    return text
+
+
+def adult_segment_instruction(label, segment, *, first: bool, last: bool, adult: bool = False) -> str:
+    """節拍分段指令；18 禁作品在最後再帶一次成人寫法提醒。"""
+    text = segment_instruction(label, segment, first=first, last=last)
+    if adult:
+        text += "\n" + system_prompt(CHAPTER_GENERATE_ADULT_REMINDER)
+    return text
 # 哨兵的寬鬆寫法：半形括號或漏掉括號也算。
 _SENTINEL_FORMS = (CONTINUATION_DONE_SENTINEL, CONTINUATION_DONE_SENTINEL.strip("（）"))
 # 前文停在這些字元上時，續寫的開頭另起一段，段落才不會黏在一起。
@@ -128,6 +148,7 @@ def generations(request, book_id, chapter_id):
     """POST：生成本章。成功時回 text/event-stream 逐段串流，失敗時回 JSON 錯誤。"""
     chapter = own_chapter(request, book_id, chapter_id)
     book = chapter.book
+    adult = genre_is_restricted(book.genre)
     config = SiteConfiguration.get()
     model = book.default_model if (book.default_model and book.default_model.is_active) else active_models().first()
     if model is None:
@@ -566,9 +587,7 @@ def generations(request, book_id, chapter_id):
                     return None
                 period, outcome = yield from stream_next_round(
                     written_text,
-                    CONTINUATION_PROMPT.format(
-                        written=written, target=target_chars, sentinel=CONTINUATION_DONE_SENTINEL,
-                    ),
+                    continuation_instruction(written, target_chars, adult=adult),
                     f"（自動續寫第 {round_no} 輪）", {"continuation_round": round_no},
                 )
                 if period:
@@ -592,7 +611,9 @@ def generations(request, book_id, chapter_id):
             """
             total = len(beat_segments)
             first = beat_segments[0]
-            instruction = segment_instruction(beat_label, first, first=True, last=total == 1)
+            instruction = adult_segment_instruction(
+                beat_label, first, first=True, last=total == 1, adult=adult,
+            )
             first_messages = [*messages[:-1], {
                 "role": messages[-1]["role"], "content": f"{messages[-1]['content']}\n\n{instruction}",
             }]
@@ -608,7 +629,9 @@ def generations(request, book_id, chapter_id):
                 try:
                     period, _ = yield from stream_next_round(
                         written_text,
-                        segment_instruction(beat_label, beat_segments[index - 1], first=False, last=index == total),
+                        adult_segment_instruction(
+                            beat_label, beat_segments[index - 1], first=False, last=index == total, adult=adult,
+                        ),
                         segment_repr(index), segment_meta(index), sentinel=False,
                     )
                 except services.LlmError as exc:

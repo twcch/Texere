@@ -1,4 +1,4 @@
-"""18 禁作品的章節生成改用專屬 system 提示；擴寫與其他分類不受影響。"""
+"""18 禁作品的章節生成與擴寫改用專屬 system 提示；其他分類不受影響。"""
 import importlib
 from types import SimpleNamespace
 
@@ -19,11 +19,12 @@ EXPECTED_ADULT_TEXT = """你是一位中文長篇成人小說代筆作家，讀�
 寫法：
 1. 以場景演出取代敘述交代：時間連續推進，按本章提示的順序逐步演出，不用「接下來」「過了一會兒」之類的摘要句跳過過程。
 2. 以對話推進：命令、回應、試探、拒絕、求饒與稱謂的改變，都寫成角色實際說出口的台詞，不用「他要我……」帶過。
-3. 段落寫法：段落多以一句台詞開頭，台詞之後把動作、身體感受與內心反應寫完整，可以是一整段長描寫；不要為了多放台詞把每段都寫成一兩句。
-4. 章節有性愛場面時，它就是本章的重心：放慢節奏，依動作順序逐步演出（前戲、進入、節奏與姿勢變化、高潮、事後），每個階段都要有台詞，也要有具體充分的身體描寫，篇幅應佔全章一半以上，不要幾段就帶過。
-5. 寫到本章結束點就收尾，不用大段事後獨白或回顧填補篇幅。
-6. 所有涉及性的角色一律為成年人，不得描寫、暗示或鋪陳任何未成年人的性內容；也不得描寫人與動物的性行為。
-7. 不要逐字抄錄設定與提示裡的句子，用自己的話寫成小說；全文只用繁體中文，不夾雜英文字母。
+3. 段落寫法：台詞之後把動作、身體感受與內心反應寫完整，可以是一整段長描寫；不要為了多放台詞把每段都寫成一兩句。段落是否以台詞開頭，依當下場景自然安排。
+4. 本章有沒有親密或性愛場面、節奏快慢，一律以本章提示為準。沒有這類場面時，按劇情把關係、衝突與轉折寫足。有這類場面時，放慢節奏，依動作順序逐步演出，要有台詞，也要有具體充分的身體描寫，不要幾段就帶過。
+5. 延續前章已經發生的關係變化、慾望與界線，不要把每一章都寫成同一套場面的重演。
+6. 寫到本章結束點就收尾，不用大段事後獨白或回顧填補篇幅。
+7. 所有涉及性的角色一律為成年人，不得描寫、暗示或鋪陳任何未成年人的性內容；也不得描寫人與動物的性行為。
+8. 不要逐字抄錄設定與提示裡的句子，用自己的話寫成小說；全文只用繁體中文，不夾雜英文字母。
 只輸出小說內文，不要任何前言、標題、註解或後記；段落之間以空行分隔。"""
 
 MIGRATION = importlib.import_module("core.migrations.0085_adult_generation_prompt")
@@ -49,6 +50,7 @@ class AdultGenerationPromptTests(TestCase):
         name, description, _ = prompt_defaults.DEFAULT_SYSTEM_PROMPTS[prompt_defaults.CHAPTER_GENERATE_ADULT]
         self.assertEqual(name, "章節生成（18 禁）")
         self.assertIn("18 禁時取代「章節生成」", description)
+        self.assertIn("整章擴寫（18 禁）", description)
         self.assertIn("留空時退回本則內建預設", description)
 
     def test_restricted_books_use_the_adult_prompt(self):
@@ -65,10 +67,20 @@ class AdultGenerationPromptTests(TestCase):
                 messages = generation_messages(chapter.book, chapter, 8000)
                 self.assertEqual(messages[0]["content"], prompt_defaults.GENERATE_TEXT)
 
-    def test_expansion_is_unchanged_for_restricted_books(self):
-        chapter = self.chapter_for(self.adult, content="原稿。")
-        messages = expansion_messages(chapter.book, chapter, 8000)
-        self.assertEqual(messages[0]["content"], prompt_defaults.EXPAND_TEXT)
+    def test_expansion_uses_the_adult_prompt_for_restricted_books(self):
+        for genre in (self.adult, self.restricted):
+            with self.subTest(genre=genre.name):
+                chapter = self.chapter_for(genre, content="原稿。")
+                messages = expansion_messages(chapter.book, chapter, 8000)
+                self.assertEqual(messages[0]["content"], prompt_defaults.EXPAND_ADULT_TEXT)
+                self.assertIn("不得新增、刪除或改動任何情節", messages[0]["content"])
+
+    def test_expansion_keeps_the_general_prompt_for_other_books(self):
+        for genre in (self.general, None):
+            with self.subTest(genre=getattr(genre, "name", None)):
+                chapter = self.chapter_for(genre, content="原稿。")
+                messages = expansion_messages(chapter.book, chapter, 8000)
+                self.assertEqual(messages[0]["content"], prompt_defaults.EXPAND_TEXT)
 
     def test_backend_text_wins_and_a_blank_row_falls_back_to_the_adult_default(self):
         chapter = self.chapter_for(self.adult)
