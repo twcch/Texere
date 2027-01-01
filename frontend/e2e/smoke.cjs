@@ -356,6 +356,8 @@ async function smoke() {
     await page.selectOption('[data-theme-select]', 'dark');
     await check('studio-narrow');
     await click('#story-open');
+    // 工作台會先存好再非同步換頁，必須等審閱頁出現，否則會檢查到舊頁並打斷下一次 goto。
+    await el('#story-review').waitFor();
     await check('review-narrow');
 
     await page.setViewportSize({width:390, height:844});
@@ -403,7 +405,9 @@ async function smoke() {
     assert.equal(await el('#result_list .field-mismatches').innerText(), '0');
     await check('daily-report');
   } catch (err) {
-    console.error(new URL(page.url()).pathname, errors, await page.locator('[role=status]:visible').allTextContents());
+    // 頁面可能正在換頁，讀不到狀態文字時也不能蓋掉原本的錯誤。
+    const status = await page.locator('[role=status]:visible').allTextContents().catch(() => []);
+    console.error(new URL(page.url()).pathname, errors, status);
     if (process.env.SMOKE_SHOTS) await page.screenshot({path: process.env.SMOKE_SHOTS + '/failed.png'});
     throw err;
   } finally {
