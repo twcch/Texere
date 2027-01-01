@@ -409,6 +409,34 @@ class StyleSamplePageTests(SampleFixtureMixin, TestCase):
         self.assertContains(response, "目前有另一筆修改正在儲存", status_code=409)
         self.assertContains(response, "鎖住的草稿", status_code=409)
 
+    def with_the_book_deleted_first(self, service):
+        """包住寫入服務：頁面已經查到作品、還沒寫入的那一瞬間，另一個分頁把整本書刪了。"""
+        def wrapper(book, *args, **kwargs):
+            Book.objects.filter(pk=book.pk).delete()
+            return service(book, *args, **kwargs)
+
+        self.client.raise_request_exception = False   # 沒接住的例外照正式環境回 500
+        return wrapper
+
+    def test_adding_to_a_book_deleted_meanwhile_is_a_404(self):
+        with patch("books.sample_views.create_sample", self.with_the_book_deleted_first(create_sample)):
+            response = self.post_add("書已經不在了")
+        self.assertEqual(response.status_code, 404)
+
+    def test_saving_in_a_book_deleted_meanwhile_is_a_404(self):
+        sample = StyleSample.objects.create(book=self.book, content="原本的範文")
+        save_url = reverse("books:sample_save", args=[self.book.pk, sample.pk])
+        with patch("books.sample_views.update_sample", self.with_the_book_deleted_first(update_sample)):
+            response = self.client.post(save_url, {"content": "改過的範文", "is_active": "on"})
+        self.assertEqual(response.status_code, 404)
+
+    def test_deleting_from_a_book_deleted_meanwhile_is_a_404(self):
+        sample = StyleSample.objects.create(book=self.book, content="原本的範文")
+        delete_url = reverse("books:sample_delete", args=[self.book.pk, sample.pk])
+        with patch("books.sample_views.remove_sample", self.with_the_book_deleted_first(remove_sample)):
+            response = self.client.post(delete_url)
+        self.assertEqual(response.status_code, 404)
+
     def test_samples_page_keeps_the_studio_tabs_with_samples_current(self):
         html = self.client.get(self.url).content.decode()
         navigation = html.split('class="subnav-inner"', 1)[1].split("</nav>", 1)[0]

@@ -1,6 +1,6 @@
 """作品設定、複製、刪除、全文與書櫃排序。"""
 from django.contrib.auth.decorators import login_required
-from django.db import transaction
+from django.db import OperationalError, transaction
 from django.http import Http404, JsonResponse
 from django.urls import reverse
 from django.views.decorators.cache import never_cache
@@ -8,6 +8,7 @@ from django.views.decorators.http import require_http_methods, require_POST
 
 from audit.services import set_audit_context
 from core.api import api_error, clean_id, json_body
+from core.db_errors import is_lock_conflict
 from core.models import SiteConfiguration
 from core.texts import site_text
 
@@ -63,6 +64,11 @@ def book_duplicate(request, book_id):
         return api_error("chapter_busy", site_text("book.duplicate_generating"), 409)
     except Book.DoesNotExist:
         raise Http404
+    except OperationalError as exc:
+        # 和同一本書上的另一筆交易互搶列鎖：副本已整筆回滾，請作者稍後再試，不當成站方錯誤。
+        if not is_lock_conflict(exc):
+            raise
+        return api_error("book_busy", site_text("book.duplicate_error"), 409)
     audit_target(request, "book", copied.pk, details={"source_book_id": book.pk})
     return JsonResponse(
         {"id": copied.pk, "title": copied.title, "url": studio_url(copied.pk)},

@@ -5,11 +5,13 @@
     /healthz  健康檢查（部署與監測用，core.views.healthz）
     /admin/   Django 後台
     /api/     JSON 與 SSE（config.api_urls，namespace: api）
+    /         搜尋引擎用的 robots.txt 與 sitemap（core.seo_urls）
+    /         廣告授權賣家清單 ads.txt（advertising.urls）
     /         會員相關的登入註冊與帳號（accounts.urls）
     /         付款訂單與綠界回呼（payments.urls：/my/payment-orders/、/payments/ecpay/）
     /         前台頁面與工作台（books.urls）
 
-accounts、payments 與 books 都掛在根目錄下，彼此的路徑不重疊；順序上 accounts 在前，
+這幾組都掛在根目錄下，彼此的路徑不重疊；順序上 accounts 在 books 前面，
 `/login/`、`/logout/` 這類固定路徑不會被 books 的 `/books/<id>/` 之類吃掉。
 """
 from django.conf import settings

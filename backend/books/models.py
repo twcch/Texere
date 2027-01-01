@@ -127,8 +127,8 @@ def cn_number(n: int) -> str:
     if rest and ((thousands and not hundreds) or (hundreds and not tens)):
         text += "零"
     if tens:
-        # 十幾不念「一十幾」；接在百位後面才把「一」念出來：110 -> 一百一十。
-        text += ("" if tens == 1 and not hundreds else CN_NUMERALS[tens]) + "十"
+        # 十幾不念「一十幾」；前面有千或百時才把「一」念出來：110 -> 一百一十、1010 -> 一千零一十。
+        text += ("" if tens == 1 and not (thousands or hundreds) else CN_NUMERALS[tens]) + "十"
     if ones:
         text += CN_NUMERALS[ones]
     return text

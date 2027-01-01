@@ -4,12 +4,14 @@ from unittest.mock import patch
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
+from django.db import OperationalError
 from django.test import Client, TestCase
 from django.urls import reverse
 
 from accounts.models import CreditTransaction
 from audit.models import ActivityLog, AiCallLog
 from chat.models import Conversation, Message
+from core.testing import lock_conflict
 
 from .models import (
     Book,
@@ -333,6 +335,24 @@ class BookDuplicateTests(TestCase):
 
         for model, rows in before.items():
             self.assertEqual(list(model.objects.order_by("pk").values()), rows, model.__name__)
+
+    def test_lock_conflict_asks_the_author_to_retry_and_leaves_no_copy(self):
+        """複製到一半和別的交易互搶列鎖、被資料庫中止時，回「稍後再試」而不是 500。"""
+        books_before = Book.objects.count()
+        self.client.raise_request_exception = False   # 沒接住的例外照正式環境回 500，不要在測試裡直接炸開
+
+        with patch("books.duplication._copy_chapters", side_effect=lock_conflict()):
+            response = self.client.post(self.url)
+
+        self.assertEqual(response.status_code, 409, response.content)
+        self.assertEqual(response.json()["error"]["message"], "小說本未能複製，請稍後再試。")
+        self.assertEqual(Book.objects.count(), books_before)
+
+    def test_other_database_failures_are_not_reported_as_busy(self):
+        """連線中斷這類錯誤不是「稍後再試」就會好的事，要照常往外丟，讓它被記錄下來。"""
+        with patch("books.duplication._copy_chapters", side_effect=OperationalError("connection lost")):
+            with self.assertRaisesMessage(OperationalError, "connection lost"):
+                self.client.post(self.url)
 
     def test_repeated_copies_use_distinct_titles(self):
         """同一原作連續複製時，標題足以在書櫃中區分。"""

@@ -111,6 +111,21 @@ class ScheduledPublicationTests(TestCase):
         self.assertIsNotNone(self.chapter.published_at)
         self.assertIsNone(self.chapter.scheduled_publish_at)
 
+    def test_republishing_an_unchanged_chapter_answers_with_the_cleared_schedule(self):
+        """已發布、沒再改過的章節帶著排程時按立即發布：排程清掉了，回應不能還帶著舊的排程時間。"""
+        token = draft_publication_token(self.chapter)
+        self.assertEqual(self.post(expected_token=token).status_code, 200)
+        scheduled, _ = self.schedule()
+        self.assertEqual(scheduled.status_code, 200, scheduled.content)
+
+        response = self.post(expected_token=token)
+
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertTrue(response.json()["unchanged"])
+        self.chapter.refresh_from_db()
+        self.assertIsNone(self.chapter.scheduled_publish_at)
+        self.assertIsNone(response.json()["scheduled_publish_at"])
+
     def test_command_publishes_due_chapters_and_dry_run_only_lists(self):
         _, when = self.schedule()
         output = StringIO()

@@ -10,6 +10,7 @@ AI 呼叫記錄鏈則相反：它就是要留原文，所以測的是「原文�
 「金鑰有沒有混進去」，以及「記錄失敗時會不會反過來弄壞正在生成的那一章」。
 """
 import json
+from io import StringIO
 from unittest.mock import MagicMock, patch
 
 from django.contrib import admin
@@ -877,6 +878,35 @@ class AiCallLogTests(TestCase):
         call_command("purge_ai_logs", days=0, verbosity=0)
 
         self.assertTrue(AiCallLog.objects.filter(pk=stale.pk).exists())
+
+    def _expired_record(self):
+        record = AiCallLog.objects.create(purpose=AiCallLog.Purpose.OTHER)
+        AiCallLog.objects.filter(pk=record.pk).update(
+            created_at=timezone.now() - timezone.timedelta(days=120)
+        )
+        return record
+
+    def test_purge_command_dry_run_reports_the_count_and_deletes_nothing(self):
+        """試跑報的是真的會被清掉的筆數，而且一筆都不刪。"""
+        AiCallLog.objects.create(purpose=AiCallLog.Purpose.OTHER)
+        self._expired_record()
+        self._expired_record()
+        output = StringIO()
+
+        call_command("purge_ai_logs", days=90, dry_run=True, stdout=output)
+
+        self.assertIn("共 2 筆", output.getvalue())
+        self.assertEqual(AiCallLog.objects.count(), 3)
+
+    def test_purge_command_does_not_count_the_table_before_deleting(self):
+        """實際清除時不先數一遍：筆數只有試跑用得到，而這是全站長得最快的一張表。"""
+        stale = self._expired_record()
+
+        with CaptureQueriesContext(connection) as queries:
+            call_command("purge_ai_logs", days=90, verbosity=0)
+
+        self.assertFalse(AiCallLog.objects.filter(pk=stale.pk).exists())
+        self.assertEqual([query["sql"] for query in queries if "COUNT(" in query["sql"].upper()], [])
 
 
 class AiCallLogTransportTests(TestCase):

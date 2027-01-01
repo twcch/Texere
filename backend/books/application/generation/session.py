@@ -35,6 +35,13 @@ def _open_record(request, plan: GenerationPlan, purpose: str, label: str = "", *
     )
 
 
+def _give_back(user, plan: GenerationPlan, claim: ChapterClaim) -> None:
+    """什麼都還沒交付就收手：整筆預扣退回，章節放回搶佔前的狀態。"""
+    with transaction.atomic():
+        user.settle_credits(plan.estimates.total, 0, "")
+        claim.release()
+
+
 def start_generation(request, plan: GenerationPlan, brief: WritingBrief) -> "ChapterGeneration":
     """搶佔生成權並預扣；任何一步不成都不留下搶佔、版本或扣款，改擲 GenerationRejected。"""
     try:
@@ -60,12 +67,17 @@ def start_generation(request, plan: GenerationPlan, brief: WritingBrief) -> "Cha
         )
 
     beats = brief.beats
-    record = _open_record(
-        request, plan, plan.mode.purpose, beats.record_label(1) if beats else "",
-        estimated_credits=plan.estimates.chapter,
-    )
-    rounds = CallRounds(record, beats.record_meta(1) if beats else {})
-    return ChapterGeneration(request, plan, brief, claim, rounds)
+    try:
+        record = _open_record(
+            request, plan, plan.mode.purpose, beats.record_label(1) if beats else "",
+            estimated_credits=plan.estimates.chapter,
+        )
+        rounds = CallRounds(record, beats.record_meta(1) if beats else {})
+        return ChapterGeneration(request, plan, brief, claim, rounds)
+    except Exception:
+        # 預扣已經成立、串流還沒交出去：沒有人會替這次生成收場，在這裡退回並保留原本的錯誤。
+        _give_back(user, plan, claim)
+        raise
 
 
 class ChapterGeneration:
@@ -134,9 +146,7 @@ class ChapterGeneration:
 
     def abandon(self) -> None:
         """回應未開始消耗就關閉：沒有交付內容，完整退還且恢復原生成狀態。"""
-        with transaction.atomic():
-            self.user.settle_credits(self.plan.estimates.total, 0, "")
-            self.claim.release()
+        _give_back(self.user, self.plan, self.claim)
         self.rounds.current.record.disconnected(
             charged_credits=0,
             error_type="ClientDisconnected",

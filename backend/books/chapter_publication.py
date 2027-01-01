@@ -182,6 +182,13 @@ def _locked_own_chapter(user, book_id, chapter_id):
     return chapter
 
 
+def _clear_schedule(chapter) -> None:
+    """清掉排程，並把清掉後的值補回手上的物件：呼叫端接著就拿這份章節組回應。"""
+    Chapter.objects.filter(pk=chapter.pk).update(**CLEAR_SCHEDULE)
+    for field, value in CLEAR_SCHEDULE.items():
+        setattr(chapter, field, value)
+
+
 def _check_publishable(chapter, expected_token):
     if chapter.status == Chapter.Status.GENERATING:
         raise PublicationError("publication_busy")
@@ -200,7 +207,7 @@ def publish_chapter(*, user, book_id, chapter_id, expected_token):
         _check_publishable(chapter, expected_token)
         if draft_matches_publication(chapter):
             if chapter.scheduled_publish_at is not None:
-                Chapter.objects.filter(pk=chapter.pk).update(**CLEAR_SCHEDULE)
+                _clear_schedule(chapter)
             return PublicationResult(chapter, unchanged=True)
         _update_unchanged_draft(chapter, _publication_values(chapter))
         bump_catalog_version()  # 發布走 UPDATE，不發訊號；首頁要看到新章
@@ -229,9 +236,7 @@ def cancel_schedule(*, user, book_id, chapter_id):
         chapter = _locked_own_chapter(user, book_id, chapter_id)
         if chapter.scheduled_publish_at is None:
             raise PublicationError("schedule_missing")
-        Chapter.objects.filter(pk=chapter.pk).update(**CLEAR_SCHEDULE)
-        for field, value in CLEAR_SCHEDULE.items():
-            setattr(chapter, field, value)
+        _clear_schedule(chapter)
         return chapter
 
 

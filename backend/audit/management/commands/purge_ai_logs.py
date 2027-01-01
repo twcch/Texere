@@ -48,9 +48,8 @@ class Command(BaseCommand):
 
         cutoff = timezone.now() - timezone.timedelta(days=days)
         stale = AiCallLog.objects.filter(created_at__lt=cutoff)
-        count = stale.count()
         if options["dry_run"]:
-            self.stdout.write(f"（試跑）{cutoff:%Y-%m-%d %H:%M} 之前共 {count} 筆會被清除。")
+            self.stdout.write(f"（試跑）{cutoff:%Y-%m-%d %H:%M} 之前共 {stale.count()} 筆會被清除。")
             return
         # 大量刪除時 Django 會把 pk 全載進記憶體，分批走避免一次撐爆
         deleted = 0

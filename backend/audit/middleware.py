@@ -7,8 +7,10 @@ HTTP 方法、狀態碼與回應標頭推斷「發生了什麼」。ROUTE_EVENTS
 view 想補充只有它才知道的細節（改了哪些欄位、扣了幾點）時，走
 audit.services.set_audit_context() 從白名單塞進 details，這裡再一併寫出去。
 
-刻意做不到的事：讀取 request body。密碼、提示詞與小說內文都在 body 裡，
-只要這裡沒有讀它的能力，就不可能哪天不小心把它寫進資料庫。
+刻意不做的事：把 request body 整包讀進來或寫出去。密碼、提示詞與小說內文都在 body 裡；
+這裡只從表單取寫死的幾個欄位——後台批次動作的名稱、會員中心送的是哪一張表單、
+支援方案的編號，以及登入帳號（只留不可還原的指紋）——JSON 本文完全不碰。
+要多記一個欄位時照這個做法逐一點名，不要把整份 POST 存進 details。
 """
 from __future__ import annotations
 

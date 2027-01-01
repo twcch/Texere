@@ -6,9 +6,11 @@
     PATCH  /api/books/<id>/
     DELETE /api/books/<id>/
     POST   /api/books/<id>/duplicate/
+    POST   /api/books/<id>/workspace-visit/
     PUT    /api/books/<id>/chapters/order/
     PUT    /api/books/<id>/characters/order/
     POST   /api/books/<id>/prompt-suggestions/
+    POST   /api/books/<id>/prompt-ideas/
     GET    /api/books/<id>/content/
     POST   /api/books/<id>/characters/
     PATCH  /api/books/<id>/characters/<id>/
@@ -24,7 +26,19 @@
     DELETE /api/books/<id>/chapters/<id>/
     POST   /api/books/<id>/chapters/<id>/prompt-suggestions/
     POST   /api/books/<id>/chapters/<id>/generations/
+    GET    /api/books/<id>/chapters/<id>/publication/
+    POST   /api/books/<id>/chapters/<id>/publication/
+    GET    /api/books/<id>/chapters/<id>/revisions/
+    GET    /api/books/<id>/chapters/<id>/revisions/<id>/
+    POST   /api/books/<id>/chapters/<id>/revisions/<id>/restore/
     PATCH  /api/books/<id>/samples/<id>/
+
+讀者端的閱讀進度與通知匣的未讀數：
+
+    GET    /api/reading/books/<id>/progress/
+    PUT    /api/reading/books/<id>/progress/
+    DELETE /api/reading/books/<id>/progress/
+    GET    /api/inbox/summary/
 
 右下角的 AI 對話另成一組：
 

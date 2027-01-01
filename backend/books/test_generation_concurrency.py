@@ -90,6 +90,27 @@ class GenerationConcurrencyTests(TestCase):
         self.assertEqual(self.user.credits, 1000)
         self.assertFalse(AiCallLog.objects.exists())
 
+    def test_failure_after_the_hold_refunds_it_and_releases_claim_and_slot(self):
+        """預扣成立後、串流還沒交出去就出錯：點數要退回，章節要放回原狀，名額也要釋放。"""
+        slots = concurrency.GenerationSlots(global_limit=1, per_user_limit=1)
+
+        def fail_with_the_hold_in_place(**kwargs):
+            self.user.refresh_from_db()
+            self.assertLess(self.user.credits, 1000)
+            raise DatabaseError("record failed")
+
+        with patch.object(concurrency, "slots", slots), patch(
+            "books.application.generation.session.start_call", side_effect=fail_with_the_hold_in_place,
+        ), self.assertRaisesMessage(DatabaseError, "record failed"):
+            self.response()
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.credits, 1000)
+        self.assertFalse(self.user.transactions.exists())
+        self.chapter.refresh_from_db()
+        self.assertEqual(self.chapter.status, Chapter.Status.DRAFT)
+        self.assertEqual(self.chapter.generation_token, "")
+        self.assertEqual(slots.active(), 0)
+
     def test_slot_is_released_when_the_stream_closes(self):
         slots = concurrency.GenerationSlots(global_limit=5, per_user_limit=1)
         with patch.object(concurrency, "slots", slots):

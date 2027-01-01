@@ -171,6 +171,9 @@ def add_sample(request, book_id):
     except SampleError as exc:
         form.add_error(None, exc.message())
         return _render(request, book, add_form=form, status=exc.status)
+    except Book.DoesNotExist:
+        # 查到作品之後、寫入之前，整本書被另一個分頁刪掉了。
+        raise Http404
     if not created:
         messages.info(request, site_text("sample.duplicate_existing"))
         return _redirect(book, sample)
@@ -192,7 +195,7 @@ def save_sample(request, book_id, sample_id):
     except SampleError as exc:
         form.add_error(None, exc.message())
         return _render(request, book, edit_forms={sample.pk: form}, status=exc.status)
-    except StyleSample.DoesNotExist:
+    except (StyleSample.DoesNotExist, Book.DoesNotExist):
         raise Http404
     _audit(request, book, "book.style_sample_updated", sample)
     messages.success(request, site_text("sample.saved"))
@@ -209,6 +212,8 @@ def delete_sample(request, book_id, sample_id):
     except SampleError as exc:
         messages.error(request, exc.message())
         return _redirect(book, sample)
+    except Book.DoesNotExist:
+        raise Http404
     _audit(request, book, "book.style_sample_deleted", sample)
     messages.success(request, site_text("sample.deleted"))
     return _redirect(book)
