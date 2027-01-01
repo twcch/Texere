@@ -160,7 +160,7 @@
     var compare = pendingComparison();
     var name = invalid ? 'invalid' : state.failed || compare ? 'failed'
       : state.pending ? 'saving'
-      : state.queued ? 'pending' : touched ? 'saved' : 'ready';
+      : state.queued || composingContent ? 'pending' : touched ? 'saved' : 'ready';
     var labels = {
       ready: T.saveReady, pending: T.savePending, saving: T.saveSaving,
       saved: T.saveSaved, failed: T.saveFailed,
@@ -235,20 +235,21 @@
   }
 
   function flushEdits() {
+    if (composingContent) return Promise.resolve(false);
     if (titleDirty && document.activeElement === $('title-edit-input')) $('title-edit-input').blur();
     if (invalidFields.size) {
       // 其他合法欄位照常送出；有欄位不能存時仍回報失敗，導航、生成與匯出因此停下。
       return saves.flush().catch(function () { return false; }).then(function () { return false; });
     }
     return saves.flush().then(function (done) {
-      if (!done || invalidFields.size || pendingComparison()) return false;
+      if (!done || composingContent || invalidFields.size || pendingComparison()) return false;
       // 續寫位置也要先存好，離開後回來才會停在同一章與分頁。
       return (workspaceVisitChain || Promise.resolve()).then(function () { return true; });
     });
   }
 
   function hasUnsavedEdits() {
-    return titleDirty || invalidFields.size || lastSaveState.queued || lastSaveState.pending || lastSaveState.failed
+    return composingContent || titleDirty || invalidFields.size || lastSaveState.queued || lastSaveState.pending || lastSaveState.failed
       || pendingComparison();
   }
   window.addEventListener('beforeunload', function (event) {
@@ -398,10 +399,21 @@
 
   function estimate() { return bodyEstimate() + notesEstimate() + recapEstimate(); }
 
+  function showDuration(id, mode) {
+    var m = selectedModel(), output = $(id);
+    if (!m || !output || !window.Texere.generationTime) return;
+    var target = mode === 'expand'
+      ? Math.max(cfg.defaultChars, Math.ceil(cfg.chapterWords * cfg.expandGrowth)) : cfg.defaultChars;
+    if (notesEstimate()) target += cfg.characterAiNotesEstimateChars;
+    if (recapEstimate()) target += cfg.recapEstimateChars;
+    output.textContent = window.Texere.generationTime(target, cfg.generationSpeeds[m.id], $('story-messages').dataset);
+  }
+
   function refreshCostUI() {
     var m = selectedModel();
     if (!m) return;
     var est = estimate();
+    showDuration('generation-eta', 'rewrite');
     $('rate-line').textContent = m.rate + ' ' + T.rateUnit;
     $('est-line').textContent = fmt(T.estimateValue, { n: est });
     var breakdown = $('generation-estimate-breakdown');
@@ -1249,39 +1261,67 @@
   var reloadButton = $('gen-reload-btn');
   if (reloadButton) reloadButton.addEventListener('click', function () { window.location.reload(); });
 
-  /* 串流每個片段只排一次重繪；沒有 requestAnimationFrame 的環境立即重繪。 */
-  var renderFrame = null;
-  var pendingRender = null;
-  function flushRender() {
-    if (renderFrame !== null && typeof window.cancelAnimationFrame === 'function') window.cancelAnimationFrame(renderFrame);
-    renderFrame = null;
-    if (pendingRender === null) return;
-    var text = pendingRender;
-    pendingRender = null;
-    renderContent(text);
-  }
-  function cancelRender() {
-    pendingRender = null;
-    flushRender();
-  }
-  function scheduleRender(text) {
-    pendingRender = text;
-    if (typeof window.requestAnimationFrame !== 'function') { flushRender(); return; }
-    if (renderFrame === null) renderFrame = window.requestAnimationFrame(function () { renderFrame = null; flushRender(); });
+  function appendParagraph(container, index) {
+    var p = document.createElement('p');
+    p.className = 'prose-para';
+    p.dataset.paraIndex = String(index);
+    container.appendChild(p);
+    return p;
   }
 
-  /* 只動有變的段落：串流時每個影格幾乎都只有最後一段變長，前面的段落不必拆掉重建。 */
+  /* 每次生成只處理新抵達的文字。已完成的段落不再讀取，隱藏的編輯器等收尾時才寫回。 */
+  function createContentStream() {
+    var container = $('chapter-content');
+    var frame = null, pending = '', leading = '', paragraph = null, nextIndex = 0;
+    container.replaceChildren();
+
+    function paint() {
+      frame = null;
+      if (!pending) return;
+      pending.split('\n').forEach(function (text, index) {
+        if (index) { paragraph = null; leading = ''; }
+        if (!text) return;
+        if (!paragraph) {
+          // 片段可能剛好切在縮排中間。只有整行皆為空白時才略過它。
+          if (!text.trim()) { leading += text; return; }
+          paragraph = appendParagraph(container, nextIndex++);
+          paragraph.textContent = leading + text;
+          leading = '';
+        } else if (paragraph.firstChild && typeof paragraph.firstChild.appendData === 'function') {
+          paragraph.firstChild.appendData(text);
+        } else {
+          paragraph.textContent += text;
+        }
+      });
+      pending = '';
+    }
+    function append(delta) {
+      pending += delta;
+      if (typeof window.requestAnimationFrame !== 'function') { paint(); return; }
+      if (frame === null) frame = window.requestAnimationFrame(paint);
+    }
+    function cancelFrame() {
+      if (frame !== null && typeof window.cancelAnimationFrame === 'function') window.cancelAnimationFrame(frame);
+      frame = null;
+    }
+    function finish(text) {
+      cancelFrame();
+      paint();
+      contentEditor.value = text;
+    }
+    function discard() {
+      cancelFrame();
+      pending = '';
+    }
+    return { append: append, finish: finish, discard: discard };
+  }
+
+  /* 非串流更新（手動編輯、伺服器修訂稿、同步）可能改到任何段落。 */
   function renderContent(buffer) {
     var container = $('chapter-content');
     var paras = buffer.split(/\n+/).filter(function (p) { return p.trim(); });
     paras.forEach(function (text, index) {
-      var p = container.children[index];
-      if (!p) {
-        p = document.createElement('p');
-        p.className = 'prose-para';
-        p.dataset.paraIndex = String(index);
-        container.appendChild(p);
-      }
+      var p = container.children[index] || appendParagraph(container, index);
       if (p.textContent !== text) p.textContent = text;
     });
     while (container.children.length > paras.length) container.lastElementChild.remove();
@@ -1307,7 +1347,6 @@
   }
 
   function restoreChapterUI(snap) {
-    cancelRender();   // 尚未畫出的串流片段不能蓋回已還原的內容
     cfg.chapterStatus = snap.status;
     $('chapter-meta').textContent = snap.metaText;
     $('chapter-content').innerHTML = snap.html;
@@ -1398,7 +1437,7 @@
     showView('content');        // 生成中要看得到文字一段段長出來
     setGeneratingUI(true, model.name);
     var buffer = '';
-    var started = false;   // 收到第一段內容才清空舊稿，生成失敗時舊內容留在畫面上
+    var streamView = null;   // 收到第一段內容才清空舊稿，生成失敗時舊內容留在畫面上
     var finished = false;
     var stopRequested = false;
     var controller = typeof window.AbortController === 'function' ? new window.AbortController() : null;
@@ -1432,11 +1471,11 @@
     function awaitOutcome(kind) {
       finished = true;
       endStop();
-      flushRender();
+      if (streamView) streamView.finish(buffer);
       if (!cfg.urls.publication) {
         showError(T.errStream);
         setGeneratingUI(false, model.name);
-        if (!started) restoreChapterUI(snap);
+        if (!streamView) restoreChapterUI(snap);
         return;
       }
       $('gen-status-text').textContent = kind === 'stopped'
@@ -1477,12 +1516,12 @@
       function settle(event) {
         finished = true;
         endStop();
-        flushRender();
         // 自動續寫出狀況（例如重複迴圈）時，伺服器只保存刪掉重複後的正文；畫面與編輯器改用它，重複的文字不留下。
-        if (typeof event.content === 'string') {
+        if (typeof event.content === 'string' && (!streamView || event.content !== buffer)) {
+          if (streamView) streamView.discard();
           buffer = event.content;
           renderContent(buffer);
-        }
+        } else if (streamView) streamView.finish(buffer);
         setGeneratingUI(false, model.name);
         if (typeof event.balance === 'number') setBalance(event.balance);
         showGenerationCosts(event);
@@ -1507,6 +1546,7 @@
         refreshCostUI();
       }
       function handleEvent(event) {
+        if (finished) return;
         if (event.ai_notes_updating || event.recap_updating) {
           // 正文已定稿並結算，之後只剩角色註記與前情摘要；這時不再提供停止。
           endStop();
@@ -1517,21 +1557,21 @@
         if (event.ai_notes_warning) showError(event.ai_notes_warning);
         if (event.recap_warning) showError(event.recap_warning);
         if (event.delta) {
-          if (!started) { started = true; renderContent(''); }
+          if (!streamView) streamView = createContentStream();
           buffer += event.delta;
-          scheduleRender(buffer);
+          streamView.append(event.delta);
         } else if (Object.prototype.hasOwnProperty.call(event, 'error')) finishError(event);
         else if (event.done) finishDone(event);
       }
 
       return window.Texere.stream.consumeJSON(resp, handleEvent).then(function () {
         if (finished) return;
-        if (started || stopRequested) awaitOutcome(stopRequested ? 'stopped' : 'interrupted');
+        if (streamView || stopRequested) awaitOutcome(stopRequested ? 'stopped' : 'interrupted');
         else fail(T.errStream);
       });
     }).catch(function () {
       if (!generating || finished) return;
-      if (started || stopRequested) { awaitOutcome(stopRequested ? 'stopped' : 'interrupted'); return; }
+      if (streamView || stopRequested) { awaitOutcome(stopRequested ? 'stopped' : 'interrupted'); return; }
       endStop();
       showError(T.errStream);
       setGeneratingUI(false, model.name);
@@ -1632,6 +1672,7 @@
       var target = Math.max(cfg.defaultChars, Math.ceil(cfg.chapterWords * cfg.expandGrowth));
       expandHint.textContent = fmt(T.regenExpandHint, { n: num(target) });
     }
+    showDuration('regen-eta', mode);
     $('regen-confirm-btn').textContent = fmt(T.regenConfirm, { cost: costFor(mode) });
   }
 
@@ -1675,6 +1716,7 @@
   var editContentBtn = $('edit-content-btn');
   var saveNote = $('content-save-note');
   var editingContent = false;
+  var composingContent = false;
   // 編輯狀態依會員與章節記在這個分頁；切章、重新整理後回到同一個狀態。
   var editingKey = 'texere:studio-editing:' + cfg.userId + ':' + cfg.chapterId;
   var contentCount = $('content-editor-count');
@@ -1685,7 +1727,10 @@
   var countFrame = null;
   function updateContentCount() {
     countFrame = null;
-    if (contentCount) contentCount.textContent = fmt(T.contentWordCount || '{n}', { n: num(wordCount(contentEditor.value)) });
+    if (contentCount) {
+      contentCount.dataset.words = num(wordCount(contentEditor.value));
+      contentCount.textContent = fmt(T.contentWordCount || '{n}', { n: contentCount.dataset.words });
+    }
   }
   function scheduleContentCount() {
     if (typeof window.requestAnimationFrame !== 'function') { updateContentCount(); return; }
@@ -1781,12 +1826,26 @@
     });
   });
 
-  contentEditor.addEventListener('input', function () {
+  function queueContent() {
     scheduleContentCount();
+    if (composingContent) return;
     if (!withinLimit('content', contentEditor, limits.content)) { setSaveNote('', false); return; }
     setSaveNote(T.contentSaving, false);
     debounce('content', saveContent);
+  }
+  contentEditor.addEventListener('input', queueContent);
+  // 手機注音選字有時超過 debounce 間隔，送出組字結果即可。本機暫存仍逐次接收 input。
+  contentEditor.addEventListener('compositionstart', function () {
+    composingContent = true;
+    cancelDebounce('content');
   });
+  function finishComposition() {
+    if (!composingContent) return;
+    composingContent = false;
+    queueContent();
+  }
+  contentEditor.addEventListener('compositionend', finishComposition);
+  contentEditor.addEventListener('blur', finishComposition);
 
   /* 雙擊段落直接進入編輯，游標放在該段開頭。段落規則與伺服器 Chapter.paragraphs 相同：非空白的一行就是一段。 */
   function paragraphOffset(text, index) {
@@ -2639,6 +2698,7 @@
   }
   function workspaceBusy() { return generating || generationPreparing || cfg.chapterStatus === 'generating'; }
   window.Texere.workspace = {
+    characterNotesChars: cfg.characterAiNotesEstimateChars, recapChars: cfg.recapEstimateChars,
     flush: flushEdits, isBusy: workspaceBusy, generationPayload: generationPayload, setBalance: setBalance,
   };
   if (window.Texere.studioTools && cfg.contentVersion && document.querySelector('[data-studio-tools]')) {
@@ -2670,6 +2730,49 @@
     });
   }
   if (fieldDrafts) fieldDrafts.refresh();
+  if (studioTools && fieldDrafts && cfg.urls.sync && window.Texere.studioSync) {
+    window.Texere.studioSync.mount({
+      id: cfg.chapterId, flush: flushEdits, busy: workspaceBusy,
+      snapshot: function () {
+        if (workspaceBusy() || hasUnsavedEdits() || !$('title-edit-row').hidden
+            || document.hidden || $('workspace-grid').dataset.tab !== 'write'
+            || document.querySelector('dialog[open], .dialog-backdrop:not([hidden])')
+            || contentEditor.value !== studioTools.guard.current()) return null;
+        var version = studioTools.guard.expected().expected_content_version;
+        var titles = fieldDrafts.expected(cfg.urls.chapter, ['title']).expected_versions;
+        return version && titles && titles.title ? { content: version, title: titles.title } : null;
+      },
+      fetch: function (snapshot) {
+        return send('GET', cfg.urls.sync, undefined, {
+          cache: 'no-store', headers: { 'X-Content-Version': snapshot.content, 'X-Title-Version': snapshot.title },
+          signal: window.AbortSignal && AbortSignal.timeout ? AbortSignal.timeout(15000) : undefined,
+        }).then(readJSON).then(function (result) { return result.ok ? result.data : {}; });
+      },
+      apply: function (data) {
+        var start = contentEditor.selectionStart, end = contentEditor.selectionEnd;
+        var scroll = contentEditor.scrollTop, direction = contentEditor.selectionDirection;
+        if (contentEditor.value !== data.content) {
+          renderContent(data.content);
+          if (editingContent) {
+            contentEditor.setSelectionRange(start, end, direction);
+            contentGrower.refresh(true);
+            contentEditor.scrollTop = scroll;
+            updateContentCount();
+            if (contentCounter) contentCounter.update();
+          }
+          setSaveNote('', false);
+        }
+        studioTools.guard.reset(contentEditor.value, data.content_version);
+        applyChapterTitle(data.title);
+        fieldDrafts.reset(cfg.urls.chapter, 'title', data.title, data.title_version);
+        cfg.chapterModel = data.model;
+        applyContentState(data);
+        applyPublicationState(data);
+        $('empty-state').hidden = editingContent || data.status !== 'draft' || !!data.content.trim();
+        refreshDblclickHint();
+      },
+    });
+  }
   (function () {
     var current = document.querySelector('[data-chapter-item="' + cfg.chapterId + '"]');
     var list = document.querySelector('[data-chapter-list]');

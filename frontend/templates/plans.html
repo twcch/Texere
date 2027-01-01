@@ -5,7 +5,7 @@
 {% block content %}
 <main class="account-ui plans-page">
   <header class="account-intro">
-    <div>
+    <div class="plans-heading">
       <div class="kicker">{% t "plans.kicker" %}</div>
       <h1>{% t "plans.title" %}</h1>
     </div>
@@ -25,11 +25,13 @@
     <div class="plans-grid">
       {% for card in pack_cards %}{% with pack=card.pack %}
       <article class="account-surface plan-card" id="pack-{{ pack.pk }}" data-popular="{{ pack.is_popular|yesno:'true,false' }}" data-available="{% if card.can_purchase %}true{% else %}false{% endif %}" aria-labelledby="pack-title-{{ pack.pk }}">
-        <div class="plan-heading">
-          <h3 id="pack-title-{{ pack.pk }}">{{ pack.name }}</h3>
-          {% if pack.is_popular %}<span class="tag tag-accent">{% t "plans.popular" %}</span>{% endif %}
+        <div class="plan-ticket">
+          <div class="plan-heading">
+            <h3 id="pack-title-{{ pack.pk }}">{{ pack.name }}</h3>
+            {% if pack.is_popular %}<span class="tag tag-accent">{% t "plans.popular" %}</span>{% endif %}
+          </div>
+          <p class="plan-price"><strong class="tnum">{{ pack.price_display }}</strong><span>{% t "plans.per_month" %}</span></p>
         </div>
-        <p class="plan-price"><strong class="tnum">{{ pack.price_display }}</strong><span>{% t "plans.per_month" %}</span></p>
         <p class="plan-credits tnum">{% include "partials/icon.html" with name="spark" %}{% t "plans.monthly_line" n=pack.credits|kcomma %}</p>
         <p class="plan-validity">{% t "plans.credit_permanent" %}</p>
         {% if pack.brief %}<p class="plan-brief">{{ pack.brief }}</p>{% endif %}

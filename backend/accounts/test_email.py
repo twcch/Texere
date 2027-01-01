@@ -1,4 +1,6 @@
 """郵件管道：信箱驗證、重寄節流、改信箱重置、安全通知；未設定郵件主機時一律安靜略過。"""
+from unittest.mock import patch
+
 from django.contrib.auth import get_user_model
 from django.core import mail
 from django.core.cache import cache
@@ -14,6 +16,7 @@ from .emailing import (
     send_verification_email,
     verify_email_token,
 )
+from .forms import ProfileForm
 
 User = get_user_model()
 
@@ -67,6 +70,22 @@ class EmailVerificationTests(TestCase):
         self.user.refresh_from_db()
         self.assertEqual(self.user.email, "changed@example.com")
         self.assertIsNone(self.user.email_verified_at)
+
+    def test_email_claimed_after_profile_validation_cannot_be_used(self):
+        original_validate = ProfileForm.is_valid
+
+        def validate_before_other_registration(form):
+            valid = original_validate(form)
+            User.objects.create_user("first-member", email="changed@example.com", birth_date="1990-01-01")
+            return valid
+
+        with patch.object(ProfileForm, "is_valid", validate_before_other_registration):
+            response = self.client.post(reverse("accounts:account"), {
+                "form_type": "profile", "email": "changed@example.com", "pen_name": "",
+            })
+        self.assertIn("email", response.context["profile_form"].errors)
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.email, "me@example.com")
 
     def test_password_change_sends_a_security_notice(self):
         response = self.client.post(reverse("accounts:account"), {

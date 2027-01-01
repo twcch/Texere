@@ -10,6 +10,7 @@
     <div><p class="kicker">{{ book.title }}</p><h1>{% t "sample.title" %}</h1><p class="page-lede">{% t "sample.lede" %}</p></div>
     {# 額度摘要隨自動儲存更新；儲存結果已由頂列的狀態播報，這裡不設 live region，以免每次存檔重複朗讀。 #}
     <p class="samples-budget" data-samples-budget>{{ budget }}</p>
+    <img class="samples-train" src="{% static_v 'images/editorial/woodland.svg' %}" width="308" height="103" alt="">
   </header>
   {% if confirm %}
   <section class="samples-card samples-confirm" id="sample-confirm" aria-labelledby="sample-confirm-title" tabindex="-1">

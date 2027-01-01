@@ -52,6 +52,17 @@ class BrowseAuditTests(TestCase):
         self.visit()
         self.assertEqual(ActivityLog.objects.count(), 1)
 
+    def test_studio_sync_coalesces_only_successful_polls_per_chapter(self):
+        actor = User.objects.create_user("writer", birth_date="1990-01-01")
+        path = "/api/books/8/chapters/5/sync/"
+        self.visit(path, actor=actor)
+        self.visit(path, actor=actor)
+        self.visit(path, actor=actor, status=404)
+        self.visit("/api/books/8/chapters/6/sync/", actor=actor)
+        events = ActivityLog.objects.filter(actor=actor, action="chapter.synced")
+        self.assertEqual(events.count(), 3)
+        self.assertEqual(events.filter(succeeded=False).count(), 1)
+
     @override_settings(AUDIT_BROWSE_SECONDS=0)
     def test_interval_zero_restores_individual_records(self):
         self.visit()

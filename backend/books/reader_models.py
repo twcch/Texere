@@ -41,3 +41,17 @@ class ReadingProgress(models.Model):
         ]
         verbose_name = "會員閱讀進度"
         verbose_name_plural = "會員閱讀進度"
+
+
+class ReadingActivity(models.Model):
+    """每人每天每章一次。不記正文、精確時間、裝置或造訪次數。"""
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="reading_activity")
+    day = models.DateField()
+    chapter = models.ForeignKey("books.Chapter", on_delete=models.CASCADE, related_name="reading_activity")
+
+    class Meta:
+        app_label = "books"
+        constraints = [models.UniqueConstraint(fields=["user", "day", "chapter"], name="daily_reader_chapter")]
+        verbose_name = "每日閱讀紀錄"
+        verbose_name_plural = "每日閱讀紀錄"

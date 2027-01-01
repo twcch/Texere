@@ -1,7 +1,7 @@
 """OpenRouter Adapter：集中 HTTP、串流、重試與稽核事件的生命週期。"""
 import json
 from collections.abc import Callable, Iterator
-from contextlib import closing
+from contextlib import closing, nullcontext
 
 import requests
 
@@ -38,13 +38,14 @@ def _endpoint(config: LlmConfiguration) -> str:
     # 這個模組刻意不在匯入時載入 Django（parsers／transport 可獨立測試），白名單檢查用到才匯入
     from core.hosts import openrouter_url_problem
 
-    problem = openrouter_url_problem(config.openrouter_base_url)
+    base_url = config.openrouter_base_url
+    problem = openrouter_url_problem(base_url)
     if problem:
         raise LlmError(
             f"OpenRouter API 位址不在允許的主機清單：{problem}",
             text_key="errors.llm_base_url_blocked",
         )
-    return config.openrouter_base_url.rstrip("/") + "/chat/completions"
+    return base_url.rstrip("/") + "/chat/completions"
 
 
 # 常見狀態碼各有對應說法：「金鑰過期」要找站長、「額度不足」要去儲值、「流量限制」等一下再試，
@@ -65,12 +66,14 @@ def _raise_for_response(resp: requests.Response):
     if resp.status_code in _STATUS_ERRORS:
         message, text_key = _STATUS_ERRORS[resp.status_code]
         raise LlmError(message, text_key=text_key)
-    if resp.status_code >= 400:
+    if resp.status_code >= 300:
+        # 轉址只記狀態碼，避免將 Location 或回應本文帶入錯誤訊息。
         detail = ""
-        try:
-            detail = resp.json().get("error", {}).get("message", "")
-        except (ValueError, TypeError, AttributeError):
-            pass
+        if resp.status_code >= 400:
+            try:
+                detail = resp.json().get("error", {}).get("message", "")
+            except (ValueError, TypeError, AttributeError):
+                pass
         raise LlmError(
             f"OpenRouter 回應錯誤（{resp.status_code}）{detail}".strip(),
             text_key="errors.llm_http", params={"status": resp.status_code, "detail": detail},
@@ -85,7 +88,8 @@ def _post(endpoint: str, payload: dict, config: LlmConfiguration, **kwargs):
     try:
         return requests.post(
             endpoint, headers=_headers(config), json=payload,
-            timeout=REQUEST_TIMEOUT, **kwargs,
+            # 307／308 會將原本的 POST 本文連同會員作品一起重送。
+            timeout=REQUEST_TIMEOUT, allow_redirects=False, **kwargs,
         )
     except requests.RequestException as exc:
         raise LlmError(
@@ -207,11 +211,18 @@ RESPONSE_FORMAT_REJECTED = (400, 422)
 JSON_OBJECT_FORMAT = {"type": "json_object"}
 
 
+def _observe_cost(result, body):
+    usage = body.get("usage") if isinstance(body, dict) else None
+    if isinstance(usage, dict) and "cost" in usage:
+        result["cost"] = usage["cost"]
+
+
 class OpenRouterClient:
     """用可注入的 HTTP 傳送函式連接供應商，不依賴 Django model。"""
 
-    def __init__(self, config: LlmConfiguration, *, post: Callable | None = None):
+    def __init__(self, config: LlmConfiguration, *, post: Callable | None = None, budget: Callable | None = None):
         self.config = config
+        self._budget = budget or (lambda record, model_id: nullcontext({}))
         self._post = post if post is not None else _post
 
     def stream_chat(
@@ -232,20 +243,25 @@ class OpenRouterClient:
         }
         endpoint = _endpoint(config)
         record.request_sent(endpoint=endpoint, payload=payload, streaming=True)
-        resp = self._post(endpoint, payload, config, stream=True)
         try:
-            with closing(resp):
+            with (
+                self._budget(record, model_id) as result,
+                closing(self._post(endpoint, payload, config, stream=True)) as resp,
+            ):
                 record.response_received(http_status=resp.status_code)
                 _raise_for_response(resp)
                 # SSE 未帶 charset 時 requests 會猜 ISO-8859-1；供應商一律回 UTF-8。
                 resp.encoding = "utf-8"
                 meta = {}
                 for event in _stream_events(resp):
+                    _observe_cost(result, event)
                     _raise_for_stream_error(event)
                     _collect_stream_meta(meta, event)
                     for choice in _stream_choices(event):
                         content = _delta_content(choice)
                         if content:
+                            if content.strip():
+                                result["output"] = True
                             record.append_delta(content)
                             yield content
                 if meta:
@@ -278,22 +294,29 @@ class OpenRouterClient:
         endpoint = _endpoint(config)
         record.request_sent(endpoint=endpoint, payload=payload, streaming=False)
         while True:
-            with closing(self._post(endpoint, payload, config)) as resp:
+            with (
+                self._budget(record, model_id) as result,
+                closing(self._post(endpoint, payload, config)) as resp,
+            ):
                 record.response_received(http_status=resp.status_code)
                 if "response_format" in payload and resp.status_code in RESPONSE_FORMAT_REJECTED:
                     # 移除參數後不會再進入此分支；先釋放舊 response 再發出第二次請求。
+                    result["retry"] = True
                     payload = {key: value for key, value in payload.items() if key != "response_format"}
                     record.request_sent(payload=payload)
                     record.response_received(meta={"response_format_retry": True})
                     continue
                 _raise_for_response(resp)
-                return self._completion_text(resp, record)
+                content = self._completion_text(resp, record, result)
+                result["output"] = True
+                return content
 
     @staticmethod
-    def _completion_text(resp: requests.Response, record: CallRecord) -> str:
+    def _completion_text(resp: requests.Response, record: CallRecord, result: dict) -> str:
         """先記錄供應商原文與 metadata，再驗證可交給呼叫端的文字。"""
         try:
             body = resp.json()
+            _observe_cost(result, body)
             content = body["choices"][0]["message"]["content"]
         except (KeyError, IndexError, TypeError, ValueError) as exc:
             raise LlmError("OpenRouter 回應格式異常，請稍後再試。", text_key="errors.llm_response_format") from exc

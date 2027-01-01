@@ -1,37 +1,43 @@
 /* 綴章 Texere — 前台共用色彩、排版與元件。
-   墨綠文字、霧白紙面與蜜金色的點數提示。導覽與頁首在 platform.css，
+   列車繪本的深綠線條、奶油色紙面與蜂蜜金點數。導覽與頁首在 platform.css，
    作品與書封在 catalog.css；各頁使用同一套深淺色變數。 */
 
 :root {
   color-scheme: light;
-  --forest: #103f36;
+  --forest: #184f45;
   --ink-on-forest: #f9fbf5;
-  --honey: #f5cd79;
+  --honey: #ffcf59;
+  --color-ink: #23463f;
+  --color-outline: #97b5a7;
+  --color-mint: #d5f4e5;
+  --color-peach: #ffe3d0;
+  --color-sky: #daf1ff;
+  --color-butter: #fff1be;
   --page-max: 1264px;
-  --color-bg: #f6f8f5;
+  --color-bg: #fffaf0;
   --color-surface: #ffffff;
-  --color-surface-soft: #eef3ef;
+  --color-surface-soft: #f5f6eb;
   /* 文字與圖示用的主色（連結、目前項目）；實心操作另用 --color-action-*。 */
-  --color-primary: #116451;
+  --color-primary: #096956;
   /* 輔助文字在白底、區塊底與柔和綠底上都維持 4.5:1 以上。 */
-  --color-muted: #5c7068;
+  --color-muted: #5b6a62;
   --nav-height: 72px;
-  --color-text: #152f29;
-  --color-text-2: #405a51;
-  --color-accent: #116451;
+  --color-text: #233f39;
+  --color-text-2: #435950;
+  --color-accent: #096956;
   --color-accent-2: #915718;
-  --color-divider: #dae4dd;
-  --color-line-strong: #bbcdc4;
+  --color-divider: #dedfce;
+  --color-line-strong: #b5c6b9;
   /* 前景與實心操作分開：深色模式的文字提亮後，按鈕仍保有足夠對比。 */
-  --color-action-bg: #116553;
-  --color-action-hover: #0c503f;
-  --color-action-active: #073f34;
-  --color-action-edge: #0a493b;
+  --color-action-bg: #12745f;
+  --color-action-hover: #0c624f;
+  --color-action-active: #0e5749;
+  --color-action-edge: #154e42;
   --color-on-action: #fff;
-  --color-primary-soft: #e6f2eb;
-  --color-chip-bg: #d9ebe0;
-  --color-chip-text: #135643;
-  --color-accent-fill: #116553;
+  --color-primary-soft: #e1f5eb;
+  --color-chip-bg: #cdf1df;
+  --color-chip-text: #105845;
+  --color-accent-fill: #12745f;
   --color-on-accent: #fff;
   --color-danger: #b02a37;
   --color-danger-bg: #f8d7da;
@@ -45,16 +51,16 @@
   --color-info: #055160;
   --color-info-bg: #cff4fc;
   --color-info-border: #9eeaf9;
-  --color-credit: #996014;
-  --color-credit-bg: #fff1d2;
-  --color-credit-text: #754913;
-  --color-mascot: #f0564a;
+  --color-credit: #925007;
+  --color-credit-bg: #ffedb5;
+  --color-credit-text: #713d0a;
+  --color-mascot: #ff8d48;
   /* 未讀數徽章：深淺色共用同一組，白字在紅底上維持 4.5:1。 */
   --color-badge-bg: #c82333;
   --color-on-badge: #fff;
   --color-paper: #fff;
-  --color-paper-stack: #edf2ec;
-  --color-paper-border: #d7e1d9;
+  --color-paper-stack: #f7f0df;
+  --color-paper-border: #dedcca;
   --color-paper-rule: #dce4dc;
   --color-overlay: #091c18a1;
 
@@ -81,7 +87,8 @@
 
   --font-body: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
   --font-display: "Avenir Next", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif;
-  --font-heading: var(--font-display);
+  --font-playful: ui-rounded, "Hiragino Maru Gothic ProN", "PingFang TC", "Microsoft JhengHei", var(--font-display);
+  --font-heading: var(--font-playful);
   --font-heading-weight: 700;
   --font-reading: "Noto Serif TC", "Songti TC", "PMingLiU", serif;
 
@@ -101,47 +108,53 @@
   --space-6: 24px;
   --space-8: 32px;
 
-  --radius-sm: 6px;
-  --radius-md: 10px;
-  --radius-lg: 15px;
-  --radius-xl: 18px;
-  --radius-btn: 12px;
-  --radius-panel: 18px;
-  --radius-hero: 22px;
+  --radius-sm: 9px;
+  --radius-md: 13px;
+  --radius-lg: 18px;
+  --radius-xl: 22px;
+  --radius-btn: 15px;
+  --radius-panel: 22px;
+  --radius-hero: 28px;
   --radius-pill: 999px;
 
   /* 小面積按鈕、卡片與浮層各有自己的陰影深度。 */
-  --edge: 0 3px 10px #123e2e05, 0 8px 26px #123e2e04;
-  --edge-strong: 0 5px 16px #113f2d10;
-  --edge-sm: 0 1px 2px #133c3010;
-  --edge-action: 0 4px 12px #0b4c3921;
-  --edge-action-sm: 0 2px 4px #0b4c3917;
+  --edge: 0 3px 0 #5549250d, 0 5px 14px #66482505;
+  --edge-strong: 0 3px 0 #2b482e20;
+  --edge-sm: 0 2px 0 #2b482e17;
+  --edge-action: 0 4px 0 var(--color-action-edge);
+  --edge-action-sm: 0 2px 0 var(--color-action-edge);
   --shadow-card: var(--edge);
   --shadow-sm: var(--edge-sm);
-  --shadow-md: 0 8px 24px #0c3d2e17;
+  --shadow-md: 0 5px 0 #5549250d, 0 9px 24px #634a2914;
   --shadow-lg: 0 16px 48px #10362724, 0 2px 6px #0a3c2612;
 }
 
 /* 有效色系由 theme.js 在載入樣式前套用；系統偏好變更亦會同步。 */
 html[data-color-scheme="dark"] {
   color-scheme: dark;
-  --color-bg: #101b19;
-  --color-surface: #192824;
-  --color-surface-soft: #1d302b;
-  --color-primary: #89d9ba;
-  --color-muted: #a2bab0;
-  --color-text: #ecf4ef;
-  --color-text-2: #c0d2cb;
-  --color-accent: #89d9ba;
+  --color-ink: #fff4d5;
+  --color-outline: #63867b;
+  --color-mint: #244b40;
+  --color-peach: #50382f;
+  --color-sky: #233f4e;
+  --color-butter: #483d23;
+  --color-bg: #142322;
+  --color-surface: #1e302e;
+  --color-surface-soft: #263c38;
+  --color-primary: #8ae4bf;
+  --color-muted: #b0c5ba;
+  --color-text: #fff7e4;
+  --color-text-2: #d6dfd4;
+  --color-accent: #8ae4bf;
   --color-accent-2: #f2c983;
-  --color-divider: #30443e;
-  --color-line-strong: #455f55;
+  --color-divider: #3a534c;
+  --color-line-strong: #55766c;
   --color-action-bg: #18725d;
   --color-action-hover: #1c7b64;
   --color-action-active: #135b48;
-  --color-action-edge: #083e32;
+  --color-action-edge: #082b25;
   --color-on-action: #fff;
-  --color-primary-soft: #213d32;
+  --color-primary-soft: #25473c;
   --color-chip-bg: #23473b;
   --color-chip-text: #ade9d1;
   --color-accent-fill: #18725d;
@@ -161,7 +174,7 @@ html[data-color-scheme="dark"] {
   --color-credit: #f1c976;
   --color-credit-bg: #3c3223;
   --color-credit-text: #ffda8e;
-  --color-paper: #192824;
+  --color-paper: #1e302e;
   --color-paper-stack: #172520;
   --color-paper-border: #334c40;
   --color-paper-rule: #334c40;
@@ -184,11 +197,11 @@ html[data-color-scheme="dark"] {
   --color-accent-700: #a4e9ce;
   --color-accent-800: #cff1e0;
   --color-accent-900: #e6f7ee;
-  --edge: 0 4px 12px #0002;
-  --edge-strong: 0 3px 8px #0003;
-  --edge-sm: 0 1px 3px #0002;
-  --edge-action: 0 4px 12px #0003;
-  --edge-action-sm: 0 2px 5px #0002;
+  --edge: 0 3px 0 #05191477;
+  --edge-strong: 0 3px 0 #061511a1;
+  --edge-sm: 0 2px 0 #091c16ad;
+  --edge-action: 0 4px 0 var(--color-action-edge);
+  --edge-action-sm: 0 2px 0 var(--color-action-edge);
   --shadow-md: 0 8px 24px #00000059;
   --shadow-lg: 0 12px 32px #00000073;
 }
@@ -206,8 +219,8 @@ h1, h2, h3, h4, h5, h6 {
   font-family: var(--font-heading); font-weight: var(--font-heading-weight);
   line-height: 1.35; letter-spacing: 0.01em; margin: 0 0 var(--space-2);
 }
-/* 書名與頁名使用明體，操作元件沿用介面的黑體。 */
-h1, h2 { font-family: var(--font-reading); font-weight: 700; overflow-wrap: anywhere; }
+/* 主要介面使用圓體，正文與書封依頁面設定使用閱讀字體。 */
+h1, h2 { font-family: var(--font-playful); font-weight: 800; overflow-wrap: anywhere; }
 h1 { font-size: 36px; line-height: 1.4; }
 h2 { font-size: 28px; }
 h3 { font-size: 20px; }
@@ -256,6 +269,11 @@ img { display: block; max-width: 100%; }
 .btn-lg { min-height: 48px; padding-inline: 24px; font-size: 16px; border-radius: var(--radius-btn); }
 .btn-lg.btn-primary { box-shadow: var(--edge-action); }
 .btn-lg.btn-secondary { box-shadow: var(--edge-strong); }
+@media (prefers-reduced-motion: no-preference) {
+  .btn:is(.btn-primary,.btn-secondary):not(:disabled,[aria-disabled="true"]):active {
+    transform: translateY(2px); box-shadow: none;
+  }
+}
 /* 危險動作：單獨使用時是紅邊的次要按鈕；與 .btn-ghost 併用時只留紅字。 */
 .btn-danger { color: var(--color-danger); background: var(--color-surface); border-color: var(--color-danger-border); box-shadow: var(--edge-sm); }
 .btn-danger:not(:disabled):hover { background: var(--color-danger-bg); color: var(--color-danger); }
@@ -670,11 +688,14 @@ html[data-color-scheme="dark"] select.input {
   position: fixed; right: 24px; bottom: 24px; z-index: 95;
   width: 52px; height: 52px; display: grid; place-items: center; cursor: pointer;
   background: var(--color-accent-fill); color: var(--color-on-accent);
-  border: 1px solid #ffffff45; border-radius: 50%;
-  box-shadow: 0 5px 18px #0a433532, 0 1px 3px #0c291f22;
+  border: 2px solid var(--color-ink); border-radius: 50%;
+  box-shadow: 0 3px 0 var(--color-ink), 0 7px 12px #0a43351a;
   transition: transform 0.18s ease, background 0.18s ease;
 }
-.chat-launcher:hover { background: var(--color-accent-600); transform: translateY(-1px); }
+.chat-launcher:hover { background: var(--color-accent-600); }
+@media (prefers-reduced-motion: no-preference) {
+  .site-shell > .chat-launcher:hover { transform: translateY(-3px) rotate(-5deg); }
+}
 .chat-launcher:focus-visible { outline: 2px solid var(--color-accent-700); outline-offset: 3px; }
 .chat-launcher .chat-launcher-close { display: none; }
 .chat-launcher[aria-expanded="true"] .chat-launcher-open { display: none; }
@@ -716,7 +737,7 @@ body.chat-open .back-to-top { bottom: 88px; }
 }
 .chat-head-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .chat-head-title {
-  font: 700 18px/1.5 var(--font-reading);
+  font: 800 18px/1.5 var(--font-playful);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .chat-head-sub {
@@ -781,7 +802,7 @@ body.chat-open .back-to-top { bottom: 88px; }
   content: ""; display: block; margin: 0 auto 12px; width: 46px; height: 46px;
   background: url("../images/mark.svg") center / contain no-repeat;
 }
-.chat-greeting-title { font: 700 21px/1.5 var(--font-reading); margin-bottom: var(--space-2); }
+.chat-greeting-title { font: 800 21px/1.5 var(--font-playful); margin-bottom: var(--space-2); }
 .chat-greeting-body {
   margin: 0 auto; font-size: var(--text-ui); line-height: 1.75;
   max-width: 22em; color: var(--color-muted); text-wrap: pretty;
@@ -1012,3 +1033,23 @@ body:has(.chat-launcher) .back-to-top { bottom: 92px; }
 .avatar-image { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
 .following-avatar, .account-member-avatar { overflow: hidden; }
 .cover-art-upload { object-fit: cover; }
+
+/* 不遮住底部導覽，等待提示可用鍵盤取消。 */
+.generation-queue:not([hidden]) {
+  position: fixed;
+  z-index: 10020;
+  inset: auto 0 calc(5.5rem + env(safe-area-inset-bottom));
+  margin-inline: auto;
+  width: min(32rem, calc(100% - 2rem));
+  padding: 1rem 1.25rem;
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  background: var(--color-surface);
+  color: var(--color-text);
+  border: 2px solid currentColor;
+  border-radius: 1.25rem;
+  box-shadow: 0 5px 0 rgb(48 40 32 / 18%);
+}
+.generation-queue p { margin: .2rem 0 0; font-size: .875rem; }
+.generation-queue button { flex-shrink: 0; }

@@ -15,6 +15,7 @@ from django.db.models.functions import Coalesce, Greatest
 
 from core.texts import site_text
 
+from .assignments import assigned_chapter_ids
 from .covers import COVER_ARTS, COVER_BY_KEY, COVER_CHOICES, random_cover_key
 
 CN_NUMERALS = "零一二三四五六七八九"
@@ -448,7 +449,7 @@ class Character(models.Model):
         既有作品不必回頭一一補勾。"""
         if self.is_lead:
             return True
-        assigned = {c.pk for c in self.chapters.all()}
+        assigned = assigned_chapter_ids(self)
         return not assigned or chapter.pk in assigned
 
     def as_prompt(self, ai_notes: str | None = None) -> str:
@@ -505,7 +506,7 @@ class Prop(models.Model):
 
     def appears_in(self, chapter) -> bool:
         """沒勾選出場章節時視為全書都在，既有作品不必回頭一一補勾。"""
-        assigned = {c.pk for c in self.chapters.all()}
+        assigned = assigned_chapter_ids(self)
         return not assigned or chapter.pk in assigned
 
     def as_prompt(self) -> str:
@@ -590,6 +591,15 @@ class Chapter(models.Model):
         constraints = [
             models.UniqueConstraint(fields=["book", "order"], name="unique_chapter_order"),
         ]
+        # 公開書列依作品取得最新發布章節，另統計章數與字數。
+        # 同一份索引涵蓋排序與統計欄位，草稿不佔空間。
+        indexes = [
+            models.Index(
+                fields=["book", "-published_at", "-id", "published_word_count"],
+                condition=models.Q(published_at__isnull=False),
+                name="chapter_published_card_idx",
+            ),
+        ]
 
     def __str__(self):
         """書名＋章次＋章名，後台清單上一眼定位得到。"""
@@ -628,6 +638,10 @@ class Chapter(models.Model):
     @property
     def display_no(self) -> str:
         """「第三章」這種寫法。章次是作品內的序號，刪章後會自動遞補。"""
+        return self.format_number(site_text)
+
+    def format_number(self, site_text) -> str:
+        """批次排版可傳入綁定同一份文案的格式化函式。"""
         return site_text("book.chapter_number", n=cn_number(self.order), number=self.order)
 
     @property
@@ -693,7 +707,7 @@ class ChapterPromptDetail(PromptDetail):
 
 
 # Django 從 models 載入同一 app 的模型；依讀者／作者責任分檔。
-from .catalog_models import BookTag, BookTagLink  # noqa: E402, F401
+from .catalog_models import BookTag, BookTagLink, DiscoveryPreference  # noqa: E402, F401
 from .experience_models import (  # noqa: E402, F401
     InboxPreference,
     SettingChange,
@@ -702,7 +716,7 @@ from .experience_models import (  # noqa: E402, F401
 from .follow_models import AuthorFollow, BookUpdateSeen  # noqa: E402, F401
 from .idea_models import PromptIdeaAttempt, PromptIdeaBatch  # noqa: E402, F401
 from .list_models import ReadingList, ReadingListItem  # noqa: E402, F401
-from .reader_models import BookBookmark, ReadingProgress  # noqa: E402, F401
+from .reader_models import BookBookmark, ReadingActivity, ReadingProgress  # noqa: E402, F401
 from .revision_models import ChapterRevision  # noqa: E402, F401
 from .sample_models import StyleSample  # noqa: E402, F401
 from .story_models import CharacterLink, StoryThread, WritingDay  # noqa: E402, F401

@@ -79,6 +79,23 @@ class FollowingTests(TestCase):
     def mark(self, book=None, **data):
         return self.client.post(reverse("books:mark_update_seen", args=[(book or self.book).pk]), data)
 
+    def test_tracking_joins_are_scoped_to_one_reader_and_reused_for_the_threshold(self):
+        self.follow(at=self.t0)
+        self.bookmark(at=self.t2)
+        self.follow(user=self.other, at=self.t2)
+        self.bookmark(user=self.other, at=self.t2)
+        BookUpdateSeen.objects.create(user=self.other, book=self.book, checked_at=self.t2)
+        unread = _update_books(self.reader).filter(pk=self.book.pk, has_unseen_update=True)
+        with CaptureQueriesContext(connection) as queries:
+            book = unread.get()
+        self.assertEqual(book.update_threshold, self.t0)
+        self.assertIsNone(book.checked_at)
+        self.assertFalse(_update_books(self.other).get(pk=self.book.pk).has_unseen_update)
+        # 收藏和追蹤各用於候選書及時間聯結，已讀紀錄只需聯結一次。
+        sql = queries[0]["sql"]
+        for model, limit in ((BookBookmark, 2), (AuthorFollow, 2), (BookUpdateSeen, 1)):
+            self.assertLessEqual(sql.count(f'"{model._meta.db_table}"'), limit)
+
     def test_anonymous_author_page_only_has_visible_public_works_and_signature(self):
         self.client.logout()
         with CaptureQueriesContext(connection) as queries:

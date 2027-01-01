@@ -8,10 +8,11 @@
 #       sudo texere-backup --to 檔案.sqlite3    只匯出 SQLite，不清理也不上傳；texere-deploy 在遷移前使用
 #       sudo texere-backup --verify 備份
 #       sudo texere-backup --drill [完整備份.zip]   預設演練回讀最近 48 小時內的最新每日備份
+#       sudo texere-backup --drill-cloud   從 GCS 下載最近 48 小時內的最新加密完整備份並演練
 #       sudo texere-backup --restore 備份 新目錄
 # 還原方式見 README〈部署〉。
 # 設定（/etc/texere/deploy.conf）：TEXERE_BACKUP_BUCKET、TEXERE_BACKUP_PREFIX（預設 texere）、
-# TEXERE_KEEP_DAILY_BACKUPS（預設 14）。
+# TEXERE_KEEP_DAILY_BACKUPS（預設 14）。TEXERE_BACKUP_IDENTITY 設定時自動加密並加上 .age。
 set -Eeuo pipefail
 
 CONF=${TEXERE_DEPLOY_CONF:-/etc/texere/deploy.conf}
@@ -31,6 +32,7 @@ die() { printf '!!! %s\n' "$*" >&2; exit 1; }
 
 HELPER="$(dirname "$0")/texere-sqlite.py"
 umask 077
+export TEXERE_BACKUP_IDENTITY
 UPLOAD=1 OUTPUT="" MODE=""
 while (($#)); do
   case $1 in
@@ -39,6 +41,13 @@ while (($#)); do
       [[ -z $MODE && -n ${2:-} ]] || die "請指定一個備份模式與目標檔案。"
       MODE=$1 OUTPUT=$2
       shift 2 ;;
+    --drill-cloud|--scheduled-cloud)
+      [[ -z $MODE && $# == 1 ]] || die "用法：texere-backup --drill-cloud"
+      if [[ -z $BUCKET && $1 == --scheduled-cloud ]]; then
+        step "未設定 TEXERE_BACKUP_BUCKET，略過異地還原演練。"
+        exit 0
+      fi
+      exec "$PYTHON" -I "$HELPER" drill-cloud "$BUCKET" "$PREFIX" ;;
     --drill)
       [[ -z $MODE && $# -le 2 ]] || die "用法：texere-backup --drill [完整備份.zip]"
       if [[ $# == 1 ]]; then
@@ -57,10 +66,25 @@ while (($#)); do
 done
 
 [[ -r $ENV_FILE ]] || die "讀不到 $ENV_FILE。"
+SUFFIX=""
+if [[ -n ${TEXERE_BACKUP_IDENTITY:-} ]]; then
+  SUFFIX=".age"
+  if [[ -n $OUTPUT && $OUTPUT != *.age ]]; then
+    OUTPUT+=".age"
+    step "加密備份輸出至 $OUTPUT"
+  fi
+elif [[ -e $ROOT/current || -L $ROOT/current || $CONF == /etc/texere/deploy.conf ]]; then
+  "$PYTHON" -I "$HELPER" "$ROOT" "$ENV_FILE" >/dev/null
+  die "正式站備份缺少 TEXERE_BACKUP_IDENTITY，請先核對佈建與私鑰。"
+fi
 case $MODE in
   --to) exec "$PYTHON" -I "$HELPER" "$ROOT" "$ENV_FILE" "$OUTPUT" ;;
   --archive) exec "$PYTHON" -I "$HELPER" archive "$ROOT" "$ENV_FILE" "$OUTPUT" ;;
 esac
+if [[ -n $BUCKET && $UPLOAD -eq 1 ]]; then
+  [[ -n $SUFFIX ]] || die "未啟用 age，拒絕上傳未加密備份。"
+  [[ $BUCKET =~ ^[a-z0-9][a-z0-9._-]{1,220}[a-z0-9]$ ]] || die "請設定有效的 TEXERE_BACKUP_BUCKET。"
+fi
 
 [[ $KEEP =~ ^[1-9][0-9]*$ ]] || die "TEXERE_KEEP_DAILY_BACKUPS 必須是正整數。"
 [[ -d $DEST ]] || install -d -m 700 "$DEST"
@@ -70,7 +94,7 @@ mkdir "$DEST/.lock" 2>/dev/null || die "另一個備份正在進行（$DEST/.loc
 LOCK="$DEST/.lock"
 trap 'rmdir "$LOCK" 2>/dev/null || true' EXIT
 
-NAME="db-$(date -u +%Y%m%dT%H%M%SZ).zip"
+NAME="db-$(date -u +%Y%m%dT%H%M%SZ).zip$SUFFIX"
 ARCHIVE="$DEST/$NAME"
 step "備份 SQLite 與媒體 → $ARCHIVE"
 TEXERE_DAILY_DIR="$DEST" "$PYTHON" -I "$HELPER" archive "$ROOT" "$ENV_FILE" "$ARCHIVE"
@@ -80,7 +104,7 @@ step "已完成備份與完整性檢查（$(du -h "$ARCHIVE" | cut -f1)）"
 shopt -s nullglob
 ARCHIVES=()
 for path in "$DEST"/db-*; do
-  [[ -f $path && ! -L $path && ${path##*/} =~ ^db-[0-9]{8}T[0-9]{6}Z\.(sqlite3|zip)$ ]] && ARCHIVES+=("$path")
+  [[ -f $path && ! -L $path && ${path##*/} =~ ^db-[0-9]{8}T[0-9]{6}Z\.(sqlite3|zip)(\.age)?$ ]] && ARCHIVES+=("$path")
 done
 for ((i = 0; i < ${#ARCHIVES[@]} - KEEP; i++)); do
   rm -f "${ARCHIVES[i]}"
@@ -89,17 +113,25 @@ done
 
 if [[ -n $BUCKET && $UPLOAD -eq 1 ]]; then
   step "上傳到 gs://$BUCKET/$PREFIX/$NAME"
-  TOKEN=$(curl -sf -H 'Metadata-Flavor: Google' \
+  TOKEN=$(curl -q -sf --noproxy '*' --connect-timeout 5 --max-time 30 -H 'Metadata-Flavor: Google' \
     'http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token' |
-    "$PYTHON" -c 'import json, sys; print(json.load(sys.stdin)["access_token"])') ||
+    "$PYTHON" -I -c 'import json, sys
+token = json.load(sys.stdin).get("access_token")
+if not isinstance(token, str) or not token or not token.isascii() or not token.isprintable():
+    sys.exit(1)
+print(token)') ||
     die "拿不到 VM 服務帳號的 token；請確認 VM 有服務帳號且存取範圍包含 Storage。本機備份已完成。"
   OBJECT="$PREFIX/$NAME"
-  ENCODED=$("$PYTHON" -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$OBJECT")
-  curl -sf -o /dev/null -X POST \
-    -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/octet-stream' \
+  ENCODED=$("$PYTHON" -I -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$OBJECT")
+  # 權杖經由標準輸入交給 curl，不放進外部程式的參數或環境。
+  STATUS=$(printf 'Authorization: Bearer %s\n' "$TOKEN" | \
+    curl -q -sf -o /dev/null -w '%{http_code}' --connect-timeout 15 --max-time 1800 -X POST \
+    -H @- -H 'Content-Type: application/octet-stream' \
     --upload-file "$ARCHIVE" \
-    "https://storage.googleapis.com/upload/storage/v1/b/$BUCKET/o?uploadType=media&name=$ENCODED" ||
+    "https://storage.googleapis.com/upload/storage/v1/b/$BUCKET/o?uploadType=media&ifGenerationMatch=0&name=$ENCODED") &&
+    [[ $STATUS == 200 || $STATUS == 201 ]] ||
     die "上傳失敗；本機備份 $ARCHIVE 已保留。請確認 bucket 名稱與服務帳號的 storage.objectCreator 權限。"
+  unset TOKEN
   step "異地備份完成。"
 elif [[ -n $BUCKET ]]; then
   step "略過上傳（--no-upload）。"

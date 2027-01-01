@@ -40,7 +40,7 @@
 
 .prompt-composer-mark svg { width: 23px; height: 23px; }
 .prompt-composer-heading { flex: 1 1 auto; min-width: 0; }
-.prompt-composer-heading h2 { margin: 0; font: 700 22px/1.4 var(--font-reading); }
+.prompt-composer-heading h2 { margin: 0; font: 800 22px/1.4 var(--font-playful); }
 .prompt-composer-context {
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -218,7 +218,7 @@
 }
 .prompt-ideas-summary::-webkit-details-marker { display: none; }
 .prompt-ideas-summary-text { display: flex; flex-direction: column; min-width: 0; gap: 5px; }
-.prompt-ideas-heading { font: 700 17px/1.5 var(--font-reading); color: var(--color-text); }
+.prompt-ideas-heading { font: 800 17px/1.5 var(--font-playful); color: var(--color-text); }
 #ai-fill-ideas-state { font-size: var(--text-meta); line-height: 1.5; color: var(--color-muted); overflow-wrap: anywhere; }
 .prompt-ideas-chevron { flex: 0 0 auto; color: var(--color-muted); }
 .prompt-ideas[open] .prompt-ideas-chevron { transform: rotate(180deg); }

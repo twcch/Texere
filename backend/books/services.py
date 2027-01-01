@@ -9,6 +9,7 @@ from collections.abc import Iterator
 from core.db_errors import drop_lost_connection
 from core.defaults import DEFAULT_SITE_TEXTS
 from core.texts import site_text
+from finops.budget import attempt
 
 from .llm.context import (
     PROP_HEADING,
@@ -57,7 +58,7 @@ def stream_chat(
     record: CallRecord | None = None,
 ) -> Iterator[str]:
     """逐段產生文字；HTTP 與稽核生命週期交給 OpenRouter adapter。"""
-    yield from OpenRouterClient(config, post=_post).stream_chat(model_id, messages, record=record)
+    yield from OpenRouterClient(config, post=_post, budget=attempt).stream_chat(model_id, messages, record=record)
 
 
 def complete_chat(
@@ -67,7 +68,7 @@ def complete_chat(
 ) -> str:
     """回傳完整文字；等待期間斷掉的資料庫連線先丟掉，之後才結算。"""
     try:
-        return OpenRouterClient(config, post=_post).complete_chat(
+        return OpenRouterClient(config, post=_post, budget=attempt).complete_chat(
             model_id, messages, max_tokens=max_tokens, record=record, response_format=response_format,
         )
     finally:

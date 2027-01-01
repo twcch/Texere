@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% load sitetext %}
+{% block title %}{% t "security.mfa" %} — {{ site_config.site_name }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static_v 'css/account.css' %}">{% endblock %}
+{% block content %}
+<main class="account-ui account-page">
+  <header class="account-intro">
+    <p class="kicker">{{ user.username }}</p>
+    <h1>{% t "security.mfa" %}</h1>
+    <p class="account-lede">{% if enrolled %}{% t "security.mfa_help" %}{% else %}{% t "security.mfa_missing" %}{% endif %}</p>
+  </header>
+  {% if enrolled %}
+  <form action="{% url 'accounts:admin_verify' %}" class="account-surface account-section" method="post">
+    {% csrf_token %}
+    <input type="hidden" name="next" value="{{ next }}">
+    {% if error_key %}<p role="alert" class="account-errors">{% t error_key %}</p>{% endif %}
+    <div class="account-form-fields">
+      <div class="field account-field">
+        <label for="admin-current">{% t "security.password" %}</label>
+        <input id="admin-current" class="input" type="password" name="password" autocomplete="current-password" required>
+      </div>
+      <div class="field account-field">
+        <label for="admin-otp">{% t "security.code" %}</label>
+        <input id="admin-otp" class="input" type="text" name="otp" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required>
+      </div>
+    </div>
+    <div class="account-form-actions"><button type="submit" class="btn btn-primary">{% t "security.submit" %}</button></div>
+  </form>
+  {% endif %}
+  <p><a href="{% url 'accounts:account' %}">{% t "recovery.back_account" %}</a></p>
+</main>
+{% endblock %}

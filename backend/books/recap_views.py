@@ -64,7 +64,7 @@ def generate_chapter_recap(request, book_id, chapter_id):
         return redirect(destination)
     # 自動摘要沿用章節生成持有的名額；只有手動入口另取名額。
     try:
-        release_slot = acquire_generation_slot(request.user.pk)
+        release_slot = acquire_generation_slot(request.user.pk, request)
     except SlotUnavailable as exc:
         return _busy_page(request, book, model, exc)
     try:
@@ -94,8 +94,13 @@ def generate_chapter_recap(request, book_id, chapter_id):
 def _busy_page(request, book, model, unavailable):
     """名額滿了：留在摘要頁說明原因，並告訴瀏覽器多久之後再試。"""
     key = "errors.ai_busy_user" if unavailable.scope == "user" else "errors.ai_busy"
-    messages.error(request, site_text(key))
-    response = render(request, "books/recaps.html", _recaps_context(book, model), status=429)
+    context = _recaps_context(book, model)
+    if unavailable.ticket:
+        context["queue"] = unavailable.ticket
+        context["waiting_for"] = request.resolver_match.kwargs["chapter_id"]
+    else:
+        messages.error(request, site_text("queue.expired") if unavailable.scope == "expired" else site_text(key))
+    response = render(request, "books/recaps.html", context, status=429)
     response["Retry-After"] = str(RETRY_AFTER_SECONDS)
     return response
 

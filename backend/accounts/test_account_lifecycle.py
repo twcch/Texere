@@ -15,12 +15,13 @@ from django.utils import timezone
 from audit.models import ActivityLog
 from audit.services import log_event
 from books.list_models import ReadingList
-from books.models import Book, Chapter
-from books.reader_models import ReadingProgress
+from books.models import Book, Chapter, Genre
+from books.reader_models import BookBookmark, ReadingProgress
 from books.testing import publish_chapters
 from chat.models import Conversation
 from payments.models import PaymentOrder
 
+from .forms import DeactivateAccountForm
 from .lifecycle import account_export, anonymize_user
 from .models import SupportPack, SupportPackPurchase, UserRecoveryCode
 from .services import PurchaseTerms, purchase_support_pack
@@ -65,6 +66,23 @@ class DeactivationTests(TestCase):
             self.assertEqual(response.status_code, 200)
             self.user.refresh_from_db()
             self.assertTrue(self.user.is_active)
+
+    def test_password_changed_after_confirmation_cancels_deactivation(self):
+        original_clean = DeactivateAccountForm.clean_password
+
+        def confirm_then_change_password(form):
+            password = original_clean(form)
+            self.user.set_password("Recently-recovered-2026!")
+            self.user.save(update_fields=["password"])
+            return password
+
+        with patch.object(DeactivateAccountForm, "clean_password", confirm_then_change_password):
+            response = self.client.post(self.url, {"password": "Pw-2026-Leave!", "confirm": "on"})
+        self.assertRedirects(response, reverse("accounts:login"))
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.is_active)
+        self.assertNotIn("_auth_user_id", self.client.session)
+        self.assertFalse(ActivityLog.objects.filter(action="account.deactivated", actor=self.user).exists())
 
     def test_confirmed_deactivation_logs_out_hides_works_and_blocks_login_but_keeps_ledgers(self):
         response = self.client.post(self.url, {"password": "Pw-2026-Leave!", "confirm": "on"})
@@ -116,13 +134,16 @@ class ExportTests(TestCase):
     def test_queries_stay_constant_as_conversations_lists_and_progress_grow(self):
         def grow(start, count):
             for number in range(start, start + count):
-                chapter = Chapter.objects.create(book=self.book, title=f"第 {number} 回", content="正文", order=number + 2)
                 conversation = Conversation.objects.create(owner=self.user, title=f"對話 {number}")
                 for role in ("user", "assistant"):
                     conversation.messages.create(role=role, content=f"{role} {number}")
                 reading_list = ReadingList.objects.create(user=self.user, title=f"書單 {number}")
-                book = Book.objects.create(owner=self.other, title=f"讀過的書 {number}")
+                book = Book.objects.create(owner=self.other, title=f"讀過的書 {number}", is_public=True)
+                chapter = publish_chapters(book.chapters.create(
+                    title=f"第 {number} 回", content="正文", status=Chapter.Status.DONE,
+                ))
                 reading_list.items.create(book=book)
+                BookBookmark.objects.create(user=self.user, book=book)
                 ReadingProgress.objects.create(user=self.user, book=book, chapter=chapter, ratio=0.5)
 
         grow(0, 2)
@@ -133,6 +154,13 @@ class ExportTests(TestCase):
             payload = account_export(self.user)
 
         self.assertEqual(len(many), len(few))
+        reading_queries = [query["sql"] for query in many if any(
+            f'FROM "books_{table}"' in query["sql"] for table in ("bookbookmark", "readinglistitem", "readingprogress")
+        )]
+        self.assertEqual(len(reading_queries), 3)
+        for sql in reading_queries:
+            for field in ("global_prompt", "blurb", "content", "published_content"):
+                self.assertNotIn(f'"{field}"', sql)
         self.assertEqual(
             [[(m["role"], m["content"]) for m in c["messages"]] for c in payload["chat_conversations"]],
             [[("user", f"user {number}"), ("assistant", f"assistant {number}")] for number in range(5)],
@@ -141,6 +169,55 @@ class ExportTests(TestCase):
                          {f"書單 {number}": [f"讀過的書 {number}"] for number in range(5)})
         self.assertEqual({(row["book"], row["chapter"]) for row in payload["reading_progress"]},
                          {(f"讀過的書 {number}", f"第 {number} 回") for number in range(5)})
+
+    def test_export_preserves_personal_records_but_rechecks_access_to_titles(self):
+        self.user.birth_date = None
+        restricted = Genre.objects.create(name="年齡限定", is_age_restricted=True)
+        inactive = User.objects.create_user("inactive-author", birth_date="1990-01-01", is_active=False)
+        shelf = ReadingList.objects.create(user=self.user, title="行前讀物", description="保留這份書單")
+
+        def remember(book, chapter):
+            BookBookmark.objects.create(user=self.user, book=book)
+            shelf.items.create(book=book)
+            ReadingProgress.objects.create(user=self.user, book=book, chapter=chapter, ratio=0.25)
+
+        def record_public_book(title, *, owner=None, genre=None, chapter_title="不可見章名"):
+            book = Book.objects.create(owner=owner or self.other, title=title, genre=genre, is_public=True)
+            chapter = publish_chapters(book.chapters.create(title=chapter_title, status=Chapter.Status.DONE))
+            remember(book, chapter)
+            return book
+
+        remember(self.book, self.book.chapters.get())
+        private = record_public_book("已轉私人")
+        Book.objects.filter(pk=private.pk).update(is_public=False)
+        record_public_book("作者停用", owner=inactive)
+        record_public_book("受限作品", genre=restricted)
+        record_public_book("撤下最後一章").chapters.update(published_at=None)
+        public = record_public_book("航海", chapter_title="出發")
+        public.chapters.update(title="尚未公開的修訂")
+
+        payload = account_export(self.user)
+        titles = ["航海", "", "", "", "", "我的作品"]
+        self.assertEqual([row["book"] for row in payload["bookmarks"]], titles)
+        self.assertTrue(all(row["created_at"] for row in payload["bookmarks"]))
+        self.assertEqual(payload["reading_lists"], [{
+            "title": "行前讀物", "description": "保留這份書單", "is_public": False, "books": titles,
+        }])
+        progress = payload["reading_progress"]
+        self.assertEqual([row["book"] for row in progress], titles)
+        self.assertEqual([row["chapter"] for row in progress], ["出發", "", "", "", "", "第一章名"])
+        self.assertTrue(all(row["ratio"] == 0.25 and row["updated_at"] for row in progress))
+
+    def test_missing_and_cross_book_chapters_do_not_supply_a_title(self):
+        public = Book.objects.create(owner=self.other, title="航海", is_public=True)
+        published = publish_chapters(public.chapters.create(title="出發", status=Chapter.Status.DONE))
+        own = self.book.chapters.get()
+        ReadingProgress.objects.create(user=self.user, book=public, chapter=own)
+        ReadingProgress.objects.create(user=self.user, book=self.book, chapter=published)
+        progress = account_export(self.user)["reading_progress"]
+        self.assertEqual({row["book"]: row["chapter"] for row in progress}, {"航海": "", "我的作品": ""})
+        ReadingProgress.objects.filter(user=self.user).update(chapter=None)
+        self.assertEqual([row["chapter"] for row in account_export(self.user)["reading_progress"]], ["", ""])
 
     def test_export_lists_credit_pack_purchases_and_payment_orders_without_coin_fields(self):
         order = paid_pack_order(self.user)

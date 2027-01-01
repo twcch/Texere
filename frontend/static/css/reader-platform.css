@@ -40,8 +40,9 @@
 .reading-cover-stage .cover-title { display: none; }
 .reading-book-copy { display: grid; gap: 5px; min-width: 0; }
 .reading-book-badges { display: flex; flex-wrap: wrap; gap: 6px; }
-.reading-genre-tag { background: var(--color-chip-bg); color: var(--color-chip-text); white-space: normal; overflow-wrap: anywhere; }
-.reading-book-header h1 { margin: 0; font: 700 27px/1.4 var(--font-reading); letter-spacing: .02em; overflow-wrap: anywhere; }
+.reading-genre-tag { background: var(--color-butter); color: var(--color-ink); white-space: normal; overflow-wrap: anywhere; }
+.reading-book-badges .tag-accent { background: var(--color-sky); color: var(--color-ink); }
+.reading-book-header h1 { margin: 0; color: var(--color-ink); font: 700 27px/1.4 var(--font-playful); letter-spacing: .02em; overflow-wrap: anywhere; }
 .reading-book-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 0; color: var(--color-text-2); font-size: 14px; overflow-wrap: anywhere; }
 .reading-author-mark { display: flex; margin-right: -6px; color: var(--color-primary); }
 .reading-author-mark .ui-icon { width: 16px; height: 16px; }
@@ -71,6 +72,7 @@
 .reading-resume-title > span { overflow-wrap: anywhere; color: var(--color-text-2); font-weight: 500; }
 .reading-resume-title > span:not(:empty)::before { content: "·"; content: "·" / ""; margin: 0 6px; color: var(--color-muted); }
 .reading-resume-note { flex: 1 1 210px; margin: 0; color: var(--color-muted); font-size: 13px; line-height: 1.6; }
+.reading-resume [data-reading-clear-note] { flex-basis: 100%; order: 3; }
 .reading-resume .reading-sync-status, .reading-resume [data-reading-resume-status] { flex-basis: 100%; order: 2; }
 .reading-resume-actions { display: flex; flex-wrap: wrap; order: 1; gap: 6px; margin-left: auto; }
 .reading-resume-actions:not(:has(> :not([hidden]))) { display: none; }
@@ -100,10 +102,13 @@
 .reading-prose .reader-para { margin-bottom: 1em; color: var(--color-text); font-family: var(--reader-typeface, var(--font-reading)); font-size: var(--reader-font-size); line-height: var(--reader-line-height, 2.1); text-align: start; overflow-wrap: anywhere; line-break: strict; }
 /* 深色長文：正文略降亮度減少眩光，對比仍遠高於 7:1。 */
 html[data-color-scheme="dark"] .reader-platform .reading-prose .reader-para { color: color-mix(in srgb, var(--color-text) 90%, var(--color-paper)); }
-/* 章末以葉片和細線分隔正文與換章導覽。 */
+/* 章末的小貓腳印只作裝飾，不改正文的字型和行距。 */
 .reader-platform .reading-end { display: flex; align-items: center; justify-content: center; gap: 16px; margin: 32px 0; color: var(--color-primary); }
+.reading-end svg { transform: rotate(-12deg); }
 
 /* — 換章 — */
+.reading-finish-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; justify-content: center; margin-bottom: 24px; }
+.reading-finish-actions .btn { white-space: normal; }
 .reading-pagination { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; padding: 24px 0 4px; border-top: 1px solid var(--color-paper-rule); }
 .reader-platform .reading-pagination > .btn { flex: 0 0 auto; min-height: 48px; padding-inline: 22px; border-radius: var(--radius-btn); font-size: 16px; }
 .reading-pagination-center { display: grid; flex: 1; gap: 10px; justify-items: center; min-width: 0; }
@@ -120,17 +125,17 @@ html[data-color-scheme="dark"] .reader-platform .reading-prose .reader-para { co
 .reader-platform .toc-sticky { top: calc(var(--nav-height) + 20px); max-height: calc(100dvh - var(--nav-height) - 40px); padding: 16px; border: 1px solid var(--color-divider); border-radius: var(--radius-lg); background: var(--color-surface); }
 .reading-toc-book { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin: -17px -17px 10px; padding: 20px 22px; border-radius: var(--radius-lg) var(--radius-lg) 0 0; background: var(--forest); color: var(--ink-on-forest); }
 .reading-toc-book .kicker { max-width: 100%; margin: 0; padding: 0; min-height: 0; background: none; color: var(--honey); overflow-wrap: anywhere; }
-.reading-toc-book > strong { display: -webkit-box; overflow: hidden; font: 700 18px/1.5 var(--font-reading); overflow-wrap: anywhere; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.reading-toc-book > strong { display: -webkit-box; color: var(--ink-on-forest); overflow: hidden; font: 700 18px/1.5 var(--font-playful); overflow-wrap: anywhere; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .reading-toc-book > span:last-child { max-width: 100%; overflow: hidden; color: #c6ded0; font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
 .reader-platform .toc-head { flex: none; margin-bottom: 8px; padding-left: 6px; }
-.reading-toc-title { display: flex; align-items: center; gap: 6px; margin: 0; font: 700 16px/1.4 var(--font-body); }
+.reading-toc-title { display: flex; align-items: center; gap: 6px; margin: 0; font: 700 16px/1.4 var(--font-playful); }
 .reading-toc-title .ui-icon { color: var(--color-primary); }
 .reading-toc-count { margin-left: auto; color: var(--color-muted); font-size: 13px; }
 /* 圖形化章次，數值由目錄標題的文字提供。 */
 .reading-toc-progress { display: block; flex: none; width: 100%; height: 3px; margin-bottom: 12px; appearance: none; border: 0; border-radius: var(--radius-pill); overflow: hidden; background: var(--color-neutral-200); }
 .reading-toc-progress::-webkit-progress-bar { background: var(--color-neutral-200); }
-.reading-toc-progress::-webkit-progress-value { background: var(--color-action-bg); }
-.reading-toc-progress::-moz-progress-bar { background: var(--color-action-bg); }
+.reading-toc-progress::-webkit-progress-value { background: var(--color-primary); }
+.reading-toc-progress::-moz-progress-bar { background: var(--color-primary); }
 .reader-platform .toc-toggle { min-width: 40px; min-height: 40px; border: 1px solid var(--color-divider); color: var(--color-primary); font-size: 18px; }
 .reader-platform .toc-toggle:hover { border-color: var(--color-accent-200); background: var(--color-primary-soft); }
 .reader-platform .toc-list { display: flex; flex-direction: column; gap: 3px; padding-right: 2px; scrollbar-width: thin; overscroll-behavior: contain; }
@@ -139,7 +144,7 @@ html[data-color-scheme="dark"] .reader-platform .reading-prose .reader-para { co
 .reader-platform .toc-item:focus-visible { outline: 3px solid var(--color-primary); outline-offset: -3px; }
 .reader-platform .toc-no { line-height: 1.4; }
 .reader-platform .toc-title { line-height: 1.5; overflow-wrap: anywhere; white-space: normal; }
-.reader-platform .toc-item.is-current { background: var(--color-primary-soft); color: var(--color-primary); box-shadow: inset 3px 0 var(--color-primary); }
+.reader-platform .toc-item.is-current { background: var(--color-mint); color: var(--color-ink); box-shadow: inset 4px 0 var(--color-primary); }
 .reader-platform .toc-item.is-current .toc-no { color: inherit; }
 .reader-platform .toc-item.is-current .toc-title { font-weight: 700; }
 
@@ -237,6 +242,30 @@ html[data-color-scheme="dark"] .reader-platform .reading-prose .reader-para { co
 .reader-focused .reading-controls { justify-content: flex-end; }
 .reader-focused .reading-paper { margin: 0; padding: clamp(16px, 4vw, 48px) 0; border: 0; box-shadow: none; }
 .reader-focused .reading-prose { scroll-margin-top: 76px; }
+
+/* 護眼配色只替換閱讀紙張，目錄與操作按鈕仍使用全站色彩。 */
+.reader-platform[data-reader-tone="honey"], html.reader-focused:has([data-reader-tone="honey"]) {
+  --tone-paper: #f7edcf; --tone-ink: #483628; --tone-muted: #766046; --tone-accent: #875222;
+}
+.reader-platform[data-reader-tone="sage"], html.reader-focused:has([data-reader-tone="sage"]) {
+  --tone-paper: #dfeddf; --tone-ink: #253d34; --tone-muted: #50695c; --tone-accent: #25634e;
+}
+.reader-platform[data-reader-tone="night"], html.reader-focused:has([data-reader-tone="night"]) {
+  --tone-paper: #202938; --tone-ink: #d0d8e6; --tone-muted: #a5b2c5; --tone-accent: #93d6c7;
+}
+.reader-focused, .reader-focused body, .reader-focused .site-shell, .reader-focused .reading-toolbar {
+  background: var(--tone-paper, var(--color-paper));
+}
+.reader-platform[data-reader-tone]:not([data-reader-tone="default"]) .reading-paper {
+  --color-paper: var(--tone-paper);
+  --color-paper-rule: color-mix(in srgb, var(--tone-ink) 28%, var(--tone-paper));
+  color: var(--tone-ink);
+}
+.reader-platform[data-reader-tone]:not([data-reader-tone="default"]) .reading-prose {
+  --color-text: var(--tone-ink); --color-primary: var(--tone-accent); --color-muted: var(--tone-muted);
+}
+.reading-chapter-header h2 { color: var(--tone-ink, var(--color-ink)); }
+.reader-platform .reading-progress, .reader-keyboard-hint, .reader-swipe-hint { color: var(--tone-muted, var(--color-muted)); }
 
 .reader-sync-choice { order: 3; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; width: 100%; }
 .reader-sync-choice p { grid-column: 1 / -1; margin: 4px 0; font-size: 15px; font-weight: 700; color: var(--color-text); }

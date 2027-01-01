@@ -1,0 +1,32 @@
+{# 裝飾插畫。連結名稱、作品與進度由旁邊的文字提供。 #}
+<svg class="home-resume-icon" width="46" height="46" viewBox="0 0 48 48" aria-hidden="true" fill="none" stroke="#25453e" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round">
+  {% if name == 'book' %}
+    <g transform="rotate(-9 24 24)">
+      <path fill="#4fbb99" d="M3 12q10-2 21 3 10-5 21-3v27q-10-2-21 2-10-4-21-2Z"/>
+      <path fill="#fffbdd" d="M7 8q9-1 17 5 8-6 17-5v26q-8-1-17 4-8-5-17-4Z"/>
+      <path d="M24 13v25m-12-21 7 2m-7 4 7 2m10-3 7-2m-7 8 7-2" stroke-width="1.8"/>
+      <path fill="#ff926b" d="M30 10v10l3-3 3 1V8Z"/>
+    </g>
+    <path fill="#ffce4f" d="m16 2 2 5 5 2-5 2-2 5-2-5-5-2 5-2Z" stroke-width="1.6"/>
+  {% elif name == 'pen' %}
+    <path d="M6 42q7-4 13-2t11 0 10 1" stroke="#3ba789" stroke-width="3"/>
+    <g transform="rotate(36 24 24)">
+      <rect x="17" y="2" width="14" height="13" rx="5" fill="#ff9074"/>
+      <path fill="#ffca48" d="M17 13h14v21l-7 11-7-11Z"/>
+      <path d="M22 16v16" stroke="#fff4aa"/>
+      <path fill="#fff0cd" d="m17 34 3-2 4 2 4-2 3 2-7 11Z"/>
+      <path fill="#25453e" d="m22 42 2-3 2 3-2 3Z"/>
+      <rect x="16" y="9" width="16" height="5" rx="2" fill="#96dec6"/>
+    </g>
+    <path fill="#ffce4f" d="m10 6 2 5 5 2-5 2-2 5-2-5-5-2 5-2Z" stroke-width="1.6"/>
+  {% else %}
+    <g transform="rotate(12 24 24)">
+      <circle cx="24" cy="9" r="4" fill="#ff996b"/>
+      <circle cx="24" cy="37" r="6" fill="#ef8151"/>
+      <path fill="#ffcb54" d="M9 31c3-2 2-9 3-12 3-13 21-13 24 0 1 4 0 10 4 12Z"/>
+      <path stroke="#fff5bf" stroke-width="3" d="M17 23q0-6 5-8"/>
+      <rect x="6" y="30" width="36" height="7" rx="3.5" fill="#ffac49"/>
+    </g>
+    <path d="m9 9 2 3m-8 2 4 2m34 3 3-2m-2 7h4"/>
+  {% endif %}
+</svg>

@@ -84,7 +84,7 @@ def _payments(orders, since, now):
         created_at__range=(now - timedelta(hours=72), now - timedelta(minutes=30)),
         merchant_id=settings.ECPAY_MERCHANT_ID,
     ) if settings.ECPAY_ENABLED and settings.ECPAY_ENVIRONMENT == "production" else Q(pk__in=[])
-    data = orders.filter(review | paid | overdue, environment="production").aggregate(
+    data = orders.filter(review | paid | overdue, environment="production", simulate_paid=False).aggregate(
         review=Count("pk", filter=review), overdue=Count("pk", filter=overdue),
         paid=Count("pk", filter=paid), revenue=Sum("amount_twd", filter=paid, default=0),
     )

@@ -1,6 +1,7 @@
 # 每日備份資料庫與媒體（本機保留最近幾份，設定 bucket 時另上傳 GCS）；排程見 texere-backup.timer。
 # 以 root 執行，讀取 texere.env 的資料庫路徑，並寫入 root 擁有的備份目錄。
 [Unit]
+OnFailure=texere-alert@%n.service
 Description=Texere: daily SQLite and media backup
 After=network-online.target
 Wants=network-online.target
@@ -8,8 +9,18 @@ Wants=network-online.target
 [Service]
 Type=oneshot
 ExecStart=/usr/local/sbin/texere-backup
+UMask=0077
+Environment=TMPDIR=/var/tmp
 Nice=10
 IOSchedulingClass=idle
 PrivateTmp=true
+PrivateDevices=true
 ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+RestrictNamespaces=true
+LockPersonality=true
 NoNewPrivileges=true

@@ -12,6 +12,7 @@ from audit.models import AiCallLog
 from core.prompts import CHAPTER_GENERATE_ADULT_REMINDER, system_prompt
 from core.streaming import closing_upstream
 from core.streaming import sse_event as sse
+from finops.budget import record_charge
 
 from ... import services
 from ...llm.beats import segment_instruction
@@ -167,6 +168,7 @@ class CallRounds:
             shares.append(max(0, capped - covered))
             covered = max(covered, capped)
         for item, share in zip(self._rounds[:-1], shares):
+            record_charge(item.record, share)
             log = getattr(item.record, "log", None)
             if log is None:
                 continue

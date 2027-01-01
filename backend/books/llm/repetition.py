@@ -16,11 +16,15 @@ _TAIL_CHARS = LOOP_MAX_PERIOD * LOOP_MIN_REPEATS  # 檢查時需要的最長結�
 def loop_period(text: str) -> int | None:
     """結尾是否卡在迴圈：回傳最短的重複單位長度；沒有就回 None。"""
     length = len(text)
-    for period in range(1, LOOP_MAX_PERIOD + 1):
+    if length < LOOP_MIN_CHARS:
+        return None
+    # 能重複的單位，末字必定相同。由近往遠找，仍會先命中最短週期。
+    last = length - 1
+    start = last - min(LOOP_MAX_PERIOD, length // LOOP_MIN_REPEATS)
+    cursor = last
+    while (cursor := text.rfind(text[last], start, cursor)) >= 0:
+        period = last - cursor
         span = max(LOOP_MIN_CHARS, period * LOOP_MIN_REPEATS)
-        if span > length:
-            # span 隨單位變長只增不減，更長的單位只會需要更多文字。
-            return None
         if text[length - span + period:] == text[length - span:length - period]:
             return period
     return None
@@ -47,12 +51,17 @@ class RepetitionGuard:
 
     def __init__(self):
         self._tail = ""
+        self._pending = []
         self._unchecked = 0
 
     def feed(self, delta: str) -> int | None:
-        self._tail = (self._tail + delta)[-_TAIL_CHARS:]
+        if not delta:
+            return None
+        self._pending.append(delta[-_TAIL_CHARS:])
         self._unchecked += len(delta)
         if self._unchecked < CHECK_EVERY_CHARS:
             return None
+        self._tail = (self._tail + "".join(self._pending))[-_TAIL_CHARS:]
+        self._pending.clear()
         self._unchecked = 0
         return loop_period(self._tail)

@@ -23,6 +23,7 @@
     POST   /api/books/<id>/props/<id>/profile-suggestions/
     POST   /api/books/<id>/chapters/
     PATCH  /api/books/<id>/chapters/<id>/
+    GET    /api/books/<id>/chapters/<id>/sync/
     DELETE /api/books/<id>/chapters/<id>/
     POST   /api/books/<id>/chapters/<id>/prompt-suggestions/
     POST   /api/books/<id>/chapters/<id>/generations/
@@ -63,10 +64,12 @@ from books import (
 from books.endpoints import chapters
 from books.endpoints.ideas import prompt_ideas
 from chat import api as chat_api
+from ops.queue import generation_queue
 
 app_name = "api"
 
 urlpatterns = [
+    path("ai/queue/", generation_queue, name="generation_queue"),
     path("books/<int:book_id>/chapters/<int:chapter_id>/preview/", story_ai.preview, name="generation_preview"),
     path("books/<int:book_id>/chapters/<int:chapter_id>/assist/", story_ai.assist, name="story_assist"),
     path("books/<int:book_id>/chapters/volumes/", chapters.chapter_volumes, name="chapter_volumes"),
@@ -76,6 +79,10 @@ urlpatterns = [
     path(
         "books/<int:book_id>/chapters/<int:chapter_id>/publication/",
         publication_views.chapter_publication, name="chapter_publication",
+    ),
+    path(
+        "books/<int:book_id>/chapters/<int:chapter_id>/sync/",
+        revision_views.chapter_sync, name="chapter_sync",
     ),
     path(
         "books/<int:book_id>/chapters/<int:chapter_id>/revisions/",

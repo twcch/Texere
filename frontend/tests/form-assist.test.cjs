@@ -94,6 +94,27 @@ test('counting matches the server: code points for limits, Python isspace for wo
   assert.equal(assist.fill('$& {n}', { n: 1 }), '$& 1', 'replacement patterns in copy are literal');
 });
 
+test('paragraph normalization trims only Python whitespace at both edges of a long paste', () => {
+  const spaces = ' '.repeat(24000);
+  const body = '\uFEFF甲' + spaces + '乙';
+  const pasted = '\x85\x1c' + body + '\x1f　';
+  assert.equal(assist.normalize(pasted, 'paragraphs'), body);
+  assert.equal(assist.countChars(pasted, 'paragraphs'), body.length);
+  assert.equal(assist.normalize(spaces, 'paragraphs'), '');
+});
+
+test('pageshow shares one counter listener and only measures fields still on the page', () => {
+  const doc = makeDocument(), win = makeWindow();
+  const fields = [makeElement(doc, 'textarea'), makeElement(doc, 'input')];
+  const counters = fields.map(field => assist.attachCounter(field, { limit: 8, window: win }));
+  doc.querySelectorAll = selector => selector === 'input, textarea' ? fields : [];
+  assert.equal(win.listenerCount('pageshow'), 1);
+  fields.shift().value = '已移除';
+  fields[0].value = '還原的值';
+  win.emit(makeEvent('pageshow', win, { persisted: true }));
+  assert.deepEqual(counters.map(counter => counter.count()), [0, 4]);
+});
+
 test('counter marks near and over states, keeps the draft and announces only transitions', () => {
   const doc = makeDocument();
   const win = makeWindow();

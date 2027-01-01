@@ -15,19 +15,25 @@ from .account_lifecycle_defaults import ACCOUNT_LIFECYCLE_SITE_TEXTS
 from .billing_defaults import BILLING_SITE_TEXTS
 from .catalog_defaults import CATALOG_SITE_TEXTS
 from .cover_defaults import COVER_SITE_TEXTS
+from .creator_experience_defaults import CREATOR_EXPERIENCE_DEFAULTS
+from .discovery_experience_defaults import DISCOVERY_EXPERIENCE_DEFAULTS
 from .editing_defaults import EDITING_UX_SITE_TEXTS
 from .email_defaults import EMAIL_SITE_TEXTS
 from .follow_defaults import DEFAULT_FOLLOW_SITE_TEXTS
 from .generation_guard_defaults import GENERATION_GUARD_SITE_TEXTS
 from .list_defaults import LIST_SITE_TEXTS
 from .media_defaults import MEDIA_SITE_TEXTS
+from .queue_defaults import QUEUE_SITE_TEXTS
 from .reading_defaults import READING_SITE_TEXTS
+from .reading_experience_defaults import READING_EXPERIENCE_DEFAULTS
 from .recap_defaults import RECAP_SITE_TEXTS
 from .recovery_journey_defaults import RECOVERY_JOURNEY_TEXTS
 from .sample_defaults import SAMPLE_SITE_TEXTS
 from .schedule_defaults import SCHEDULE_SITE_TEXTS
+from .security_defaults import SECURITY_SITE_TEXTS
 from .story_defaults import STORY_TEXTS
 from .studio_tools_defaults import STUDIO_TOOLS_TEXTS
+from .writing_experience_defaults import WRITING_EXPERIENCE_DEFAULTS
 
 DEFAULT_SITE_TEXTS = {
     # ── 生日與限制級閱讀 ──
@@ -1291,7 +1297,7 @@ JOURNEY_INBOX_SETTINGS_TEXTS = {'journey.resume': ('接續任務：區塊', '接
  'inbox.save': ('整合收件匣：儲存', '儲存通知設定'),
  'inbox.saved': ('整合收件匣：已儲存', '通知來源設定已儲存。'),
  'inbox.empty': ('整合收件匣：空狀態', '目前沒有尚未查看的更新。'),
- 'inbox.limit': ('整合收件匣：範圍', '每個來源顯示最近 20 筆未讀項目；較早記錄可從下方來源頁面查看。關閉來源不會刪除原紀錄。'),
+ 'inbox.limit': ('整合收件匣：範圍', '每頁顯示 20 部作品，關閉通知會保留原紀錄。'),
  'inbox.history': ('整合收件匣：歷史', '各來源歷史紀錄'),
  'inbox.busy': ('整合收件匣：忙碌', '目前無法標記，請稍後再試。'),
  'settings.history': ('AI 設定歷史：標題', 'AI 設定變更紀錄'),
@@ -1348,3 +1354,9 @@ DEFAULT_SITE_TEXTS.update(GENERATION_GUARD_SITE_TEXTS)
 DEFAULT_SITE_TEXTS.update(READING_SITE_TEXTS)
 DEFAULT_SITE_TEXTS.update(STORY_TEXTS)
 DEFAULT_SITE_TEXTS.update(STUDIO_TOOLS_TEXTS)
+DEFAULT_SITE_TEXTS.update(SECURITY_SITE_TEXTS)
+DEFAULT_SITE_TEXTS.update(CREATOR_EXPERIENCE_DEFAULTS)
+DEFAULT_SITE_TEXTS.update(DISCOVERY_EXPERIENCE_DEFAULTS)
+DEFAULT_SITE_TEXTS.update(READING_EXPERIENCE_DEFAULTS)
+DEFAULT_SITE_TEXTS.update(WRITING_EXPERIENCE_DEFAULTS)
+DEFAULT_SITE_TEXTS.update(QUEUE_SITE_TEXTS)

@@ -9,11 +9,12 @@ from django.contrib.auth.decorators import login_required
 from django.contrib.auth.views import LoginView, LogoutView
 from django.core.paginator import Paginator
 from django.db import transaction
-from django.db.models import Count, Sum
+from django.db.models import Count, Q, Sum
 from django.http import HttpResponseRedirect
 from django.shortcuts import redirect, render
 from django.urls import reverse, reverse_lazy
 from django.views.decorators.cache import never_cache
+from django.views.decorators.debug import sensitive_post_parameters, sensitive_variables
 from django.views.decorators.http import require_http_methods
 
 from audit.services import set_audit_context
@@ -101,13 +102,26 @@ def _create_member(form, registration_credits):
     這時擲 _InviteTaken 讓整筆回滾，不會出現「碼被扣了但帳號沒建成」或
     「帳號建了卻沒發點數」的半套狀態。
     """
+    # SQLite IMMEDIATE 會在交易開始就佔住全站寫入權，慢速密碼雜湊先算好。
+    user = form.save(commit=False)
     invite = form.invite
     with transaction.atomic():
+        # 驗證後到取得寫入權之間可能有另一筆註冊或信箱變更先完成。
+        existing = User.objects.filter(
+            Q(username__iexact=user.username) | Q(email__iexact=user.email),
+        ).values_list("username", flat=True).first()
+        if existing is not None:
+            if existing.casefold() == user.username.casefold():
+                form.add_error("username", site_text("auth.username_taken"))
+            else:
+                form.add_error("email", site_text("auth.email_taken"))
+            return None, 0
         # 邀請碼在交易內以條件式 UPDATE 佔用：驗證與遞增是同一個動作，
         # 兩個人同時拿同一組碼也不會超過設定的次數。
         if invite is not None and not invite.claim():
             raise _InviteTaken
-        user = form.save()
+        user.save()
+        form.save_m2m()
         if invite is not None:
             InviteRedemption.objects.create(
                 invite_code=invite, user=user, code_snapshot=invite.code,
@@ -119,6 +133,7 @@ def _create_member(form, registration_credits):
     return user, registration_credits if granted else 0
 
 
+@sensitive_post_parameters()
 @require_http_methods(["GET", "POST"])
 def register(request):
     """註冊。
@@ -151,6 +166,9 @@ def register(request):
         form.add_error("invite_code", site_text("auth.invite_exhausted"))
         return _register_page(request, form, next_url)
 
+    if user is None:
+        record_failure("register", network=network)
+        return _register_page(request, form, next_url)
     login(request, user)
     # 驗證信是盡力而為：郵件未啟用或寄不出去都不影響註冊完成。
     send_verification_email(user, base_url=public_base_url(request))
@@ -162,13 +180,14 @@ def register(request):
         details={
             "registration_credits": credits_granted,
             "registration_mode": config.registration_mode,
-            "invite_code": form.invite.code if form.invite else "",
+            "invite_id": form.invite.pk if form.invite else None,
         },
     )
     return HttpResponseRedirect(next_url or _auth_destination(request))
 
 
 @never_cache
+@sensitive_post_parameters()
 @login_required
 @require_http_methods(["GET", "POST"])
 def complete_birth_date(request):
@@ -196,14 +215,18 @@ def complete_birth_date(request):
 
 def _save_profile(request, form):
     """寫入基本資料表單改得到的欄位，並記下這次改了哪些。"""
-    changed_fields = list(form.changed_data)
-    update_fields = ["email", "pen_name"]
-    if "email" in changed_fields:
-        # 換了信箱就回到未驗證；舊信箱的驗證連結因綁定舊地址而失效。
-        form.instance.email_verified_at = None
-        update_fields.append("email_verified_at")
-    # 個人資料更新只寫此表單的可編輯欄位，生日及即時帳務不被舊頁覆蓋。
-    form.instance.save(update_fields=update_fields)
+    changed_fields = [field for field in form.changed_data if field in {"email", "pen_name"}]
+    update_fields = list(changed_fields)
+    with transaction.atomic():
+        if "email" in changed_fields:
+            # 另一筆註冊或個人資料更新可能剛用了同一信箱。改信箱時一定一起清空驗證。
+            if User.objects.filter(email__iexact=form.instance.email).exclude(pk=request.user.pk).exists():
+                form.add_error("email", site_text("account.email_taken"))
+                return False
+            form.instance.email_verified_at = None
+            update_fields.append("email_verified_at")
+        # 只改筆名時，不能用舊信箱覆蓋另一筆請求剛驗證的新信箱。
+        form.instance.save(update_fields=update_fields)
     set_audit_context(
         request,
         target_type="user",
@@ -212,11 +235,20 @@ def _save_profile(request, form):
         details={"changed_fields": changed_fields},
     )
     messages.success(request, site_text("account.profile_saved"))
+    return True
 
 
+@sensitive_variables("original_password")
 def _change_password(request, form):
     """存下新密碼、保住這一次登入，並寄出密碼已變更的安全通知。"""
-    form.save()
+    original_password = form.user.password
+    user = form.save(commit=False)
+    with transaction.atomic():
+        # 不讓已通過舊密碼驗證的請求覆蓋剛完成的會員找回、停用或其他改密碼請求。
+        if not User.objects.filter(pk=user.pk, is_active=True, password=original_password).exists():
+            form.add_error("old_password", site_text("auth.password_incorrect"))
+            return False
+        user.save(update_fields=["password"])
     # 改密碼會使 session 失效，更新雜湊讓使用者保持登入
     update_session_auth_hash(request, form.user)
     send_security_notice(form.user, "password_changed")
@@ -227,6 +259,7 @@ def _change_password(request, form):
         target_repr=f"會員 #{request.user.pk}",
     )
     messages.success(request, site_text("account.password_saved"))
+    return True
 
 
 def _account_overview(user, payment_page_number):
@@ -249,6 +282,7 @@ def _account_overview(user, payment_page_number):
     }
 
 
+@sensitive_post_parameters()
 @login_required
 @require_http_methods(["GET", "POST"])
 def account(request):
@@ -262,13 +296,11 @@ def account(request):
             # 綁定重新查出的實例：驗證失敗時頁首與側欄仍顯示已儲存的筆名。
             stored_user = get_user_model().objects.get(pk=request.user.pk)
             profile_form = ProfileForm(request.POST, instance=stored_user)
-            if profile_form.is_valid():
-                _save_profile(request, profile_form)
+            if profile_form.is_valid() and _save_profile(request, profile_form):
                 return redirect("accounts:account")
         elif form_type == "password":
             password_form = InkPasswordChangeForm(user=request.user, data=request.POST)
-            if password_form.is_valid():
-                _change_password(request, password_form)
+            if password_form.is_valid() and _change_password(request, password_form):
                 return redirect("accounts:account")
 
     return render(

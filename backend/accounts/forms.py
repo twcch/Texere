@@ -14,7 +14,9 @@ from django.contrib.auth.forms import (
     PasswordChangeForm,
     UserCreationForm,
 )
+from django.contrib.auth.hashers import check_password
 from django.utils import timezone
+from django.views.decorators.debug import sensitive_variables
 
 from core.models import SiteConfiguration
 from core.texts import site_text
@@ -54,9 +56,14 @@ class ThrottledLoginMixin:
         try:
             cleaned = super().clean()
         except forms.ValidationError:
+            from .security import warn_failed_login
+
             record_failure(self.throttle_scope, identifier=identifier, network=network)
+            warn_failed_login(identifier)
             raise
-        clear_failures(self.throttle_scope, identifier=identifier, network=network)
+        # 必填欄位未通過時，Django 不會執行認證，也不會拋出登入錯誤。
+        if self.get_user() is not None:
+            clear_failures(self.throttle_scope, identifier=identifier, network=network)
         return cleaned
 
 
@@ -88,7 +95,9 @@ class RegisterForm(EditableFormCopyMixin, UserCreationForm):
 
     email = forms.EmailField(required=True)
     pen_name = forms.CharField(max_length=50, required=False)
-    invite_code = forms.CharField(max_length=20, required=False)
+    invite_code = forms.CharField(
+        max_length=20, required=False, widget=forms.PasswordInput(attrs={"autocomplete": "off"}),
+    )
 
     class Meta(UserCreationForm.Meta):
         model = User
@@ -218,8 +227,22 @@ class InkAdminPasswordChangeForm(_PasswordOnlySaveMixin, AdminPasswordChangeForm
     """後台設定或停用會員密碼，不覆寫其他請求更新的錢包與會員資料。"""
 
 
+@sensitive_variables("password")
+def _check_current_password(user, password, error_text):
+    """登入後的密碼確認共用會員計數；不影響一般登入或備援找回。"""
+    identifier = str(user.pk)
+    if is_blocked("confirm_password", identifier=identifier):
+        raise forms.ValidationError(site_text("auth.too_many_attempts"), code="throttled")
+    # 只讀取登入時的密碼快照，不在確認流程自動升級雜湊並覆蓋並行的改密碼請求。
+    if not check_password(password, user.password):
+        record_failure("confirm_password", identifier=identifier)
+        raise forms.ValidationError(site_text(error_text), code="password_incorrect")
+    clear_failures("confirm_password", identifier=identifier)
+    return password
+
+
 class InkPasswordChangeForm(EditableFormCopyMixin, _PasswordOnlySaveMixin, PasswordChangeForm):
-    """會員中心：修改密碼（沿用 Django 的舊密碼驗證與強度檢查）。"""
+    """會員中心：修改密碼，限制舊密碼驗證次數，沿用 Django 的強度檢查。"""
 
     def __init__(self, *args, **kwargs):
         """設定樣式與執行期文案；舊密碼驗證與強度檢查全部沿用 Django。"""
@@ -236,11 +259,14 @@ class InkPasswordChangeForm(EditableFormCopyMixin, _PasswordOnlySaveMixin, Passw
         self.fields["new_password1"].help_text = password_help_text()
         self.fields["new_password2"].help_text = site_text("auth.password_confirm_help")
 
+    def clean_old_password(self):
+        return _check_current_password(self.user, self.cleaned_data["old_password"], "auth.password_incorrect")
+
 
 class DeactivateAccountForm(forms.Form):
     """停用帳號：要再輸入一次密碼並明確勾選，避免誤觸或借用登入狀態的人代為停用。"""
 
-    password = forms.CharField(widget=forms.PasswordInput(attrs={"autocomplete": "current-password"}))
+    password = forms.CharField(strip=False, widget=forms.PasswordInput(attrs={"autocomplete": "current-password"}))
     confirm = forms.BooleanField(required=False)
 
     def __init__(self, *args, user, **kwargs):
@@ -250,10 +276,7 @@ class DeactivateAccountForm(forms.Form):
         self.fields["confirm"].label = site_text("account.deactivate_confirm")
 
     def clean_password(self):
-        password = self.cleaned_data["password"]
-        if not self.user.check_password(password):
-            raise forms.ValidationError(site_text("account.deactivate_wrong_password"))
-        return password
+        return _check_current_password(self.user, self.cleaned_data["password"], "account.deactivate_wrong_password")
 
     def clean_confirm(self):
         if not self.cleaned_data.get("confirm"):

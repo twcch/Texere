@@ -4,6 +4,7 @@
 私有／回環來源不做網段節流；被擋下時不洩漏密碼對錯，成功後歸零。
 """
 import re
+from unittest.mock import patch
 
 from django.conf import settings
 from django.core.cache import cache
@@ -13,6 +14,7 @@ from django.urls import reverse
 from core.models import SiteConfiguration
 from core.texts import site_text
 
+from .forms import RegisterForm
 from .models import InviteCode, User
 from .throttle import LIMITS, is_blocked, record_failure, request_network
 
@@ -64,6 +66,24 @@ class LoginThrottleTests(TestCase):
         self.client.logout()
         for _ in range(LIMITS["login"]["pair"] - 1):
             self.attempt("victim", "wrong")
+        self.assertEqual(self.attempt("victim", PASSWORD).status_code, 302)
+
+    def test_incomplete_form_does_not_count_as_successful_authentication(self):
+        for _ in range(LIMITS["login"]["pair"] - 1):
+            record_failure("login", identifier="victim", network="185.199.108.0")
+        self.assertEqual(self.attempt("victim", "").status_code, 200)
+        self.attempt("victim", "wrong")
+        self.assert_blocked(self.attempt("victim", PASSWORD))
+
+    def test_logged_in_password_confirmations_share_a_limit_separate_from_login(self):
+        self.client.force_login(self.user)
+        for _ in range(LIMITS["confirm_password"]["id"]):
+            self.client.post(reverse("accounts:account"), {"form_type": "password", "old_password": "wrong"})
+        response = self.client.post(reverse("accounts:deactivate"), {"password": PASSWORD, "confirm": "on"})
+        self.assertContains(response, site_text("auth.too_many_attempts"))
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.is_active)
+        self.client.logout()
         self.assertEqual(self.attempt("victim", PASSWORD).status_code, 302)
 
     def test_username_matching_ignores_case_and_surrounding_spaces(self):
@@ -173,6 +193,21 @@ class RegistrationThrottleTests(TestCase):
         for index in range(LIMITS["invite"]["net"] + 1):
             self.assertEqual(self.register(self.invite.code, username=f"member-{index}").status_code, 302)
             self.client.logout()
+
+    def test_email_claimed_during_registration_does_not_use_or_redisplay_the_invite(self):
+        original_save = RegisterForm.save
+
+        def competing_save(form, commit=True):
+            User.objects.create_user("first-member", email="newcomer@example.com", birth_date="1990-01-01")
+            return original_save(form, commit=commit)
+
+        with patch.object(RegisterForm, "save", competing_save):
+            response = self.register(self.invite.code)
+        self.assertContains(response, site_text("auth.email_taken"))
+        self.assertNotContains(response, self.invite.code)
+        self.assertFalse(User.objects.filter(username="newcomer").exists())
+        self.invite.refresh_from_db()
+        self.assertEqual(self.invite.used_count, 0)
 
     def test_probing_existing_usernames_is_throttled_and_stops_revealing_field_errors(self):
         for _ in range(LIMITS["register"]["net"]):

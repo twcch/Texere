@@ -9,13 +9,36 @@ if [[ -z ${TEXERE_CHECK_PYTHON:-} && -x "$project/.venv/bin/python" ]]; then
 fi
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
-"$python_bin" -m ruff check --no-cache backend deploy/texere-sqlite.py
+"$python_bin" -m ruff check --no-cache backend deploy/texere-sqlite.py deploy/render-nginx.py deploy/texere-monitor.py deploy/load-check.py
 (
   cd backend
+  # 所有檢查都不繼承開發機憑證。測試會重新載入 settings，只略過專案的 .env，保留測試用檔。
+  isolated_manage='
+import os, secrets
+from pathlib import Path
+from unittest.mock import patch
+from core.env import load_env_file
+from manage import main
+
+project_env = Path.cwd().parent / ".env"
+def load_fixture(path, *args, **kwargs):
+    if path != project_env:
+        return load_env_file(path, *args, **kwargs)
+
+if os.environ["DJANGO_DEBUG"] == "0":
+    os.environ["DJANGO_SECRET_KEY"] = secrets.token_urlsafe(64)
+with patch("core.env.load_env_file", load_fixture):
+    main()
+'
+  env -i PATH="$PATH" HOME="$scratch" LANG=C.UTF-8 PYTHONDONTWRITEBYTECODE=1 \
+    DJANGO_DEBUG=0 DJANGO_ALLOWED_HOSTS=stories.example DJANGO_CSRF_TRUSTED_ORIGINS=https://stories.example \
+    DJANGO_TRUST_X_FORWARDED_PROTO=1 TEXERE_TRUST_PROXY_HEADERS=1 TEXERE_ECPAY_ENABLED=0 \
+    TEXERE_PUBLIC_BASE_URL=https://stories.example TEXERE_SQLITE_PATH="$scratch/deploy.sqlite3" \
+    "$python_bin" -c "$isolated_manage" check --deploy --fail-level WARNING
   manage() {
     env -i PATH="$PATH" HOME="$scratch" LANG=C.UTF-8 PYTHONDONTWRITEBYTECODE=1 \
       DJANGO_DEBUG=1 TEXERE_SQLITE_PATH="$scratch/check.sqlite3" TEXERE_DATABASE_URL='' \
-      "$python_bin" manage.py "$@"
+      "$python_bin" -c "$isolated_manage" "$@"
   }
   manage check
   manage makemigrations --check --dry-run --noinput
@@ -27,7 +50,8 @@ for script in .githooks/pre-push deploy/{checks,post-receive,setup-server.sh,tex
   bash -n "$script"
 done
 if command -v systemd-analyze >/dev/null; then
-  for timer in deploy/texere-{operations,reconcile,restore-drill}.timer; do
-    systemd-analyze calendar "$(sed -n 's/^OnCalendar=//p' "$timer")" >/dev/null
+  for timer in deploy/texere-*.timer; do
+    schedule=$(sed -n 's/^OnCalendar=//p' "$timer")
+    if [[ -n "$schedule" ]]; then systemd-analyze calendar "$schedule" >/dev/null; fi
   done
 fi

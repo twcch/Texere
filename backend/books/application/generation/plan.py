@@ -1,6 +1,8 @@
 """一次章節生成的計畫：哪一種寫法、哪個模型、目標篇幅、預扣多少，以及交給模型的指示。"""
 from dataclasses import dataclass
 
+from django.db.models import prefetch_related_objects
+
 from audit.models import AiCallLog
 from core.api import json_body
 from core.models import SiteConfiguration
@@ -192,6 +194,8 @@ def plan_generation(request, chapter: Chapter, *, preview=False) -> GenerationPl
     mode = mode_for(data.get("mode"))
     mode.check(chapter)
     target_chars = mode.target_chars(config, chapter)
+    # 角色篩選、前情排序、正文提示及分段計畫共用同一份章節細項。
+    prefetch_related_objects([chapter], "prompt_details")
     # 後處理也是一次模型呼叫：先保留本次實際參考的角色與作者支付的額度，
     # 不在正文交付後才追加一筆未告知或沒有足夠餘額的費用。
     character_blocks = services.generation_character_blocks(book, chapter)

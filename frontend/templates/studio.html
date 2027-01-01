@@ -4,7 +4,7 @@
 {# 切換只是顯示與隱藏，不重新載入。左欄隨分頁換成章節／角色／物件清單。 #}
 {# 頁面要用的資料與文案一次由 #studio-data 交給 static/js/studio.js，之後全走 API。 #}
 
-{% block title %}{{ book.title }}・{{ chapter.display_no }} — {{ site_config.site_name }}{% endblock %}
+{% block title %}{{ book.title }}・{{ chapter.studio_no }} — {{ site_config.site_name }}{% endblock %}
 
 {% block head %}
 <link rel="stylesheet" href="{% static_v 'css/workspace.css' %}">
@@ -20,12 +20,11 @@
 <div class="workspace-shell workspace-platform">
 {% include "books/partials/studio_topbar.html" with autosave=True %}
 <div class="workspace-navigation">
-{% url 'books:studio_chapter' book.pk chapter.pk as studio_tab_base %}
-{% include "books/partials/studio_tabs.html" with tab_base=studio_tab_base tab_in_page=True %}
+{% include "books/partials/studio_tabs.html" with tab_base=chapter.studio_url tab_in_page=True %}
 <div class="workspace-mobile-controls">
   <label for="workspace-chapter-select">{% t "ui.studio_chapter_jump" %}</label>
   <select class="input" id="workspace-chapter-select">
-    {% for ch in chapters %}<option value="{% url 'books:studio_chapter' book.pk ch.pk %}" data-chapter-option="{{ ch.pk }}" {% if ch.pk == chapter.pk %}selected{% endif %}>{{ ch.display_no }}〈{{ ch.title }}〉</option>{% endfor %}
+    {% for ch in chapters %}<option value="{{ ch.studio_url }}" data-chapter-option="{{ ch.pk }}" {% if ch.pk == chapter.pk %}selected{% endif %}>{{ ch.pick_label }}</option>{% endfor %}
   </select>
   <button type="button" id="workspace-nav-toggle" class="btn btn-secondary" aria-expanded="false" aria-controls="workspace-grid" hidden>{% t "ui.studio_nav_open" %}</button>
   <button type="button" id="mobile-add-chapter-btn" class="btn btn-secondary workspace-mobile-add">{% t "studio.add_chapter" %}</button>
@@ -50,12 +49,12 @@
     </div>
     <nav class="workspace-chapter-list" data-chapter-list aria-label="{% t 'reader.toc_title' %}">
     {% for ch in chapters %}
-    <a href="{% url 'books:studio_chapter' book.pk ch.pk %}" data-chapter-item="{{ ch.pk }}"
+    <a href="{{ ch.studio_url }}" data-chapter-item="{{ ch.pk }}"
        draggable="true" title="{% t 'studio.drag_hint' %}" data-ch-volume="{{ ch.volume }}"
        {% if ch.pk == chapter.pk %}aria-current="page"{% endif %}
        class="workspace-chapter-item">
       <span class="workspace-chapter-item-head">
-        <span data-ch-no class="workspace-chapter-no tnum">{{ ch.display_no }}</span>
+        <span data-ch-no class="workspace-chapter-no tnum">{{ ch.studio_no }}</span>
         <span data-ch-tag class="tag {% if ch.status == 'done' %}tag-accent{% else %}tag-neutral{% endif %}">{% if ch.status == 'done' %}{% t "studio.status_done" %}{% elif ch.status == 'generating' %}{% t "studio.status_generating" %}{% else %}{% t "studio.status_draft" %}{% endif %}</span>
       </span>
       <span data-ch-title class="workspace-chapter-name">{{ ch.title }}</span>
@@ -113,7 +112,7 @@
   </section>
   <section class="workspace-editor" data-tab-panel="write" {% if active_tab != 'write' %}hidden{% endif %}>
     <header class="workspace-chapter-header">
-      <div class="kicker" data-current-ch-no>{{ chapter.display_no }}</div>
+      <div class="kicker" data-current-ch-no>{{ chapter.studio_no }}</div>
       <div class="workspace-chapter-title-row">
         <h1 id="chapter-title">{{ chapter.title }}</h1>
         <button type="button" id="edit-title-btn" aria-controls="title-edit-row" aria-expanded="false" class="btn btn-ghost">{% include "partials/icon.html" with name="pen" %}{% t "studio.edit_title" %}</button>
@@ -145,9 +144,15 @@
     </div>
     <div class="studio-focus-bar" hidden>
       <span class="tnum" id="studio-focus-count"></span>
-      <span id="studio-focus-save"></span>
+      <button type="button" class="btn btn-ghost" id="studio-focus-save" title="{% t 'studio.focus_save' %}" aria-keyshortcuts="Control+S Meta+S">
+        <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" fill="none" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M4 3h12l5 5v13H3V3z M8 3v6h7V3 M7 21v-7h10v7"/></svg>
+        <span></span>
+      </button>
       <button class="btn btn-secondary" id="studio-focus-exit" type="button" aria-keyshortcuts="Escape">{% t "studio.exit_focus" %}</button>
     </div>
+    <p class="studio-sync-note" id="studio-sync-note" role="status"
+       data-check="{% t 'studio.sync_check' %}" data-updated="{% t 'studio.sync_updated' %}" data-current="{% t 'studio.sync_current' %}"
+       data-failed="{% t 'studio.sync_failed' %}" data-pending="{% t 'studio.sync_pending' %}" data-busy="{% t 'studio.sync_busy' %}"></p>
     <div id="studio-draft-note" class="studio-draft-note" hidden
          data-found="{% t 'studio.draft_found' %}" data-conflict="{% t 'studio.content_conflict' %}" data-unavailable="{% t 'studio.draft_unavailable' %}">
       <span role="status"></span>
@@ -177,6 +182,7 @@
       {% include "books/partials/studio_rewrite.html" %}
       <button type="button" id="chapter-publication-btn" class="btn btn-secondary">{% t "publish.preview" %}</button>
       <button type="button" id="chapter-revisions-btn" class="btn btn-secondary" hidden>{% t "revision.open" %}</button>
+      <button type="button" id="studio-sync" class="btn btn-secondary" title="{% t 'studio.sync_hint' %}" hidden>{% t "studio.sync" %}</button>
       <button type="button" id="regen-btn" class="btn btn-ghost"
               {% if chapter.status != 'done' %}hidden{% endif %}>{% t "studio.regen" cost=estimate %}</button>
     </div>
@@ -215,10 +221,16 @@
   </section>
 
   <aside class="workspace-generation" data-tab-panel="write" {% if active_tab != 'write' %}hidden{% endif %}>
-    <div class="workspace-generation-heading"><span class="workspace-generation-icon" aria-hidden="true">{% include "partials/icon.html" with name="spark" %}</span><h2 class="workspace-action-title">{% t "studio.cost_title" %}</h2></div>
+    <div class="workspace-generation-heading">
+      <span class="workspace-generation-icon" aria-hidden="true">{% include "partials/icon.html" with name="spark" %}</span>
+      <h2 class="workspace-action-title">{% t "studio.cost_title" %}</h2>
+      <img src="{% static_v 'images/mark.svg' %}" width="46" height="46" alt="">
+    </div>
     <p class="workspace-help">{% t "ui.studio_generation_hint" %}</p>
-    <a class="workspace-model-link" data-tab-link="settings" href="{% url 'books:studio_chapter' book.pk chapter.pk %}?tab=settings" id="workspace-model-name">{% t "ui.studio_model" model=selected_model.name %}</a>
+    <a class="workspace-model-link" data-tab-link="settings" href="{{ chapter.studio_url }}?tab=settings" id="workspace-model-name">{% t "ui.studio_model" model=selected_model.name %}</a>
     <p id="generation-estimate-breakdown" class="workspace-help workspace-cost-copy">{% t "studio.generation_cost_estimate" body=body_estimate notes=notes_estimate total=estimate %}</p>
+    <p id="recap-cost-hint" class="workspace-help workspace-cost-copy"{% if not recap_estimate %} hidden{% endif %}>{% if recap_estimate %}{% t "studio.recap_cost_hint" n=recap_estimate %}{% endif %}</p>
+    <p class="workspace-help workspace-cost-copy"><span id="generation-eta"></span> <a href="{% url 'books:generation_tasks' %}" target="_blank" rel="noopener">{% t "creator.tasks" %} ↗</a></p>
     <details class="workspace-cost-details">
       <summary><span>{% t "ui.studio_cost_details" %}</span><strong id="est-line">{% t "studio.estimate_value" n=estimate %}</strong></summary>
       <div class="workspace-cost-info tnum">
@@ -226,7 +238,6 @@
         <div><span>{% t "studio.cost_rate" %}</span><span id="rate-line">{{ selected_model.rate_per_kchars|default:0 }} {% t "studio.rate_unit" %}</span></div>
         <div><span>{% t "studio.cost_balance" %}</span><span><span data-credit-balance>{{ user.credits|kcomma }}</span> {% t "common.credit_unit" %}</span></div>
         <p id="character-ai-notes-cost-hint" class="workspace-help workspace-cost-note">{% if notes_estimate %}{% t "studio.character_ai_notes_cost_hint" n=notes_estimate %}{% else %}{% t "studio.character_ai_notes_no_cost" %}{% endif %}</p>
-        <p id="recap-cost-hint" class="workspace-help workspace-cost-note"{% if not recap_estimate %} hidden{% endif %}>{% if recap_estimate %}{% t "studio.recap_cost_hint" n=recap_estimate %}{% endif %}</p>
         <p id="sample-hint" class="workspace-help workspace-cost-note">{% if sample_stats.count %}{% t "studio.sample_hint" count=sample_stats.count chars=sample_stats.chars|kcomma %}{% else %}{% t "studio.sample_none" %} <a href="{% url 'books:book_samples' book.pk %}">{% t "sample.title" %}</a>{% endif %}</p>
       </div>
     </details>
@@ -250,7 +261,7 @@
       <nav data-book-toc class="toc-list" data-toc-scroll>
       {% for ch in chapters %}
       <a class="toc-item" href="#" data-book-toc-item="{{ ch.pk }}">
-        <span class="toc-no tnum" data-toc-no>{{ ch.display_no }}</span>
+        <span class="toc-no tnum" data-toc-no>{{ ch.studio_no }}</span>
         <span class="toc-title" data-toc-title>{{ ch.title }}</span>
       </a>
       {% endfor %}
@@ -413,9 +424,18 @@
         <p class="revision-help" data-revision-meta></p>
         <button type="button" class="btn btn-secondary" hidden data-revision-compare aria-pressed="false"
                 data-original="{% t 'studio.compare_original' %}" data-compare="{% t 'studio.compare_changes' %}">{% t "studio.compare_changes" %}</button>
+        <label class="revision-target" hidden>
+          {% t "studio.compare_with" %}
+          <select class="input" data-revision-target><option value="">{% t "studio.compare_new" %}</option></select>
+        </label>
         <p class="revision-legend" data-revision-legend hidden>
-          <del>− {% t "studio.compare_old" %}</del><ins>+ {% t "studio.compare_new" %}</ins>
+          <del>− {% t "studio.compare_old" %}</del><ins>+ {% t "studio.compare_target" %}</ins>
         </p>
+        <div class="revision-steps" hidden>
+          <button type="button" class="btn btn-secondary" data-revision-prev>{% t "studio.compare_prev" %}</button>
+          <span class="tnum" role="status" data-revision-step></span>
+          <button type="button" class="btn btn-secondary" data-revision-next>{% t "studio.compare_next" %}</button>
+        </div>
         <p role="status" data-revision-same hidden>{% t "studio.compare_same" %}</p>
         <pre class="revision-content" data-revision-content></pre>
       </section>
@@ -425,6 +445,7 @@
       <button type="button" class="btn btn-primary" data-revision-restore disabled
               data-ready="{% t 'revision.restore' %}" data-restoring="{% t 'revision.restoring' %}">{% t "revision.restore" %}</button>
     </div>
+    <p class="revision-help" data-revision-explain hidden>{% t "studio.compare_restore" %}</p>
   </div>
 </div>
 
@@ -545,6 +566,7 @@
       </div>
       <p data-regen-hint="rewrite" style="margin:0 0 var(--space-2);line-height:1.7">{% t "dialog.regen_body" %}</p>
       <p data-regen-hint="expand" hidden style="margin:0 0 var(--space-2);line-height:1.7"></p>
+      <p id="regen-eta" class="workspace-help"></p>
       <textarea class="input" id="regen-prompt" aria-label="{% t 'dialog.regen_title' %}" rows="5" style="font-size:13px;line-height:1.7"
                 data-char-limit="2000" placeholder="{% t 'dialog.regen_placeholder' %}"></textarea>
     </div>
@@ -574,7 +596,7 @@
 <div class="dialog-backdrop workspace-dialog" id="delete-dialog" hidden>
   <div class="dialog" role="dialog" aria-modal="true" aria-label="{% t 'dialog.delete_title' %}" aria-describedby="delete-dialog-body">
     <div class="dialog-title">{% t "dialog.delete_title" %}</div>
-    <div class="dialog-body" id="delete-dialog-body" data-delete-dialog-body>{% t "dialog.delete_body" chapter=chapter.display_no title=chapter.title %}</div>
+    <div class="dialog-body" id="delete-dialog-body" data-delete-dialog-body>{% t "dialog.delete_body" chapter=chapter.studio_no title=chapter.title %}</div>
     <div class="dialog-actions">
       <button type="button" class="btn btn-ghost" data-delete-cancel>{% t "dialog.cancel" %}</button>
       <button type="button" class="btn btn-danger" id="delete-confirm-btn">{% t "dialog.delete_confirm" %}</button>
@@ -613,6 +635,7 @@
 <script src="{% static_v 'js/detail-editor.js' %}"></script>
 <script src="{% static_v 'js/revisions.js' %}"></script>
 <script src="{% static_v 'js/studio-tools.js' %}" nonce="{{ csp_nonce }}"></script>
+<script src="{% static_v 'js/studio-sync.js' %}" nonce="{{ csp_nonce }}"></script>
 <script src="{% static_v 'js/studio-fields.js' %}" nonce="{{ csp_nonce }}"></script>
 <script src="{% static_v 'js/prompt-composer.js' %}" nonce="{{ csp_nonce }}"></script>
 <script src="{% static_v 'js/idea-panel.js' %}" nonce="{{ csp_nonce }}"></script>
@@ -620,6 +643,7 @@
 <script src="{% static_v 'js/chapter-publication.js' %}" nonce="{{ csp_nonce }}"></script>
 <script src="{% static_v 'js/book-export.js' %}" nonce="{{ csp_nonce }}"></script>
 <script src="{% static_v 'js/book-duplicate.js' %}" nonce="{{ csp_nonce }}"></script>
+<script src="{% static_v 'js/generation-time.js' %}" nonce="{{ csp_nonce }}"></script>
 <script src="{% static_v 'js/studio.js' %}"></script>
 <script src="{% static_v 'js/story-tools.js' %}" nonce="{{ csp_nonce }}"></script>
 {% endblock %}

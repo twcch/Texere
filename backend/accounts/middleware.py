@@ -1,16 +1,44 @@
-"""會員補填生日與逾時點數預扣回收。"""
+"""會員私密回應、補填生日與逾時點數預扣回收。"""
 from urllib.parse import urlencode
 
 from django.conf import settings
 from django.shortcuts import redirect
 from django.urls import reverse
-from django.utils.cache import patch_cache_control
+from django.utils.cache import add_never_cache_headers, patch_cache_control
 
 from core.api import api_error
 from core.middleware import ECPAY_CALLBACK_PREFIX
 from core.texts import site_text
 
 from .reservations import recover_expired
+
+
+class PrivateResponseMiddleware:
+    """會員和 API 回應不落地快取，包含重新導向、錯誤回應與串流。
+
+    在 SessionMiddleware 外側同時檢查送入與送出的 cookie，涵蓋登入、登出及
+    一般頁首的會員資訊。只檢查名稱，不會為此讀取 session 或查詢會員資料。
+    """
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        response = self.get_response(request)
+        path = request.path_info
+        if path.startswith((settings.STATIC_URL, settings.MEDIA_URL)):
+            return response
+        cookie = settings.SESSION_COOKIE_NAME
+        if (
+            cookie in request.COOKIES or cookie in response.cookies
+            or path.startswith(("/api/", "/my/", "/admin/", ECPAY_CALLBACK_PREFIX))
+            or getattr(request.resolver_match, "app_name", None) == "accounts"
+            or request.method not in {"GET", "HEAD", "OPTIONS"}
+        ):
+            # 金流結帳等 view 已明確指定 no-store，保留原本的回應契約。
+            if "no-store" not in (token.strip().lower() for token in response.get("Cache-Control", "").split(",")):
+                add_never_cache_headers(response)
+        return response
 
 
 class CreditRecoveryMiddleware:
@@ -49,6 +77,7 @@ class BirthDateRequiredMiddleware:
             return None
         if request.resolver_match.view_name in {
             "accounts:complete_birth_date", "accounts:login", "accounts:logout",
+            "accounts:admin_verify", "accounts:devices", "accounts:revoke_device", "accounts:revoke_others",
             "accounts:recovery", "accounts:recovery_setup",
             "accounts:recovery_request",
             "admin:login", "admin:logout",

@@ -1,0 +1,10 @@
+[Unit]
+Description=Process notifications and sample server statistics
+
+[Timer]
+OnCalendar=*-*-* *:*:20
+AccuracySec=5s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

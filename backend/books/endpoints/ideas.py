@@ -31,7 +31,7 @@ def prompt_ideas(request, book_id):
         resolve = {"chapter": own_chapter, "character": own_character, "prop": own_prop}[scope]
         resource = resolve(request, book.pk, resource_id)
     try:
-        release_slot = acquire_generation_slot(request.user.pk)
+        release_slot = acquire_generation_slot(request.user.pk, request)
     except SlotUnavailable as exc:
         return busy_response(exc, billing_state="not_charged")
     try:

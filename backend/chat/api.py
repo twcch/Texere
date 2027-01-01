@@ -241,7 +241,7 @@ def _start_reply(request, conversation, model, book, question, config):
     並行名額排在回覆權與預扣之前：被拒絕的請求不留下任何狀態。
     """
     try:
-        release_slot = acquire_generation_slot(request.user.pk)
+        release_slot = acquire_generation_slot(request.user.pk, request)
     except SlotUnavailable as exc:
         return busy_response(exc)
     try:

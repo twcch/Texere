@@ -85,6 +85,33 @@ class RecoveryTests(TestCase):
         self.user.save(update_fields=["password"])
         self.assertFalse(recover_password(self.user.username, new[0], "Another-secret-326!"))
 
+    def test_unsuccessful_recovery_never_renders_submitted_code(self):
+        code = replace_codes(self.user, "Old-secret-752!")[0]
+        response = self.post_recovery(code, new_password2="mismatch")
+        self.assertNotContains(response, code)
+        self.assertEqual(response.context["form"]["username"].value(), self.user.username)
+
+    def test_code_replacement_rechecks_current_password_before_writing(self):
+        old = replace_codes(self.user, "Old-secret-752!")
+        get_user_model().objects.filter(pk=self.user.pk).update(is_active=False)
+        self.assertIsNone(replace_codes(self.user, "Old-secret-752!"))
+        self.assertTrue(UserRecoveryCode.objects.filter(digest=code_digest(old[0])).exists())
+
+    def test_rotating_codes_during_password_hashing_invalidates_the_old_request(self):
+        code = replace_codes(self.user, "Old-secret-752!")[0]
+
+        def rotate(password):
+            from django.contrib.auth.hashers import make_password
+
+            replace_codes(self.user, "Old-secret-752!")
+            return make_password(password)
+
+        with patch("accounts.recovery.make_password", side_effect=rotate):
+            self.assertFalse(recover_password(self.user.username, code, "Another-secret-326!"))
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password("Old-secret-752!"))
+        self.assertEqual(UserRecoveryCode.objects.filter(used_at__isnull=True).count(), 8)
+
     def test_missing_duplicate_email_inactive_and_wrong_code_do_not_bypass_proof(self):
         codes = replace_codes(self.user, "Old-secret-752!")
         get_user_model().objects.create_user(username="duplicate-mail", email=self.user.email)

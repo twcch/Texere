@@ -12,3 +12,6 @@ class AccountsConfig(AppConfig):
     default_auto_field = "django.db.models.BigAutoField"
     name = "accounts"
     verbose_name = "會員與計費"
+
+    def ready(self):
+        from . import security  # noqa: F401

@@ -7,13 +7,23 @@ from .defaults import DEFAULT_SITE_TEXTS
 from .models import SiteText
 
 
+def request_site_texts(request):
+    """同一次請求的模板與聊天視窗共用一份唯讀文案，下一次請求再檢查版本。"""
+    if not hasattr(request, "_texere_site_texts"):
+        request._texere_site_texts = SiteText.all_texts()
+    return request._texere_site_texts
+
+
 def site_text(key: str, **kwargs) -> str:
+    return format_site_text(SiteText.all_texts(), key, **kwargs)
+
+
+def format_site_text(texts, key: str, /, **kwargs) -> str:
     """取一段文案，並以具名參數填入其中的花括號佔位符。
 
     找不到 key 時回傳 key 本身而不是空字串：畫面上出現 `chat.title` 這種字樣，
     一眼就知道是漏了哪一則文案；回空白則會變成一塊查不出原因的空洞。
     """
-    texts = SiteText.all_texts()
     value = texts.get(key)
     if value is None:
         value = DEFAULT_SITE_TEXTS.get(key, ("", key))[1]

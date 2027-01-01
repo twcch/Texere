@@ -3,19 +3,35 @@
   <section>
     <div class="story-metrics">
       <div>{% t "story.today" %}<strong>{{ today.words|kcomma }} / {{ today.goal|kcomma }}</strong><progress max="100" value="{{ today.percent }}" aria-label="{% t 'story.today' %}"></progress> {{ today.percent }}%</div>
-      <div>{% t "story.total" %}<strong>{{ total|kcomma }}</strong></div>
-      <div>{% t "story.days" %}<strong>{{ successes }} / 28</strong></div>
+      <div>{% if month %}{% t "creator.month_total" %}{% else %}{% t "story.total" %}{% endif %}<strong>{{ total|kcomma }}</strong></div>
+      <div>{% t "story.days" %}<strong>{{ successes }} / {{ days|length }}</strong></div>
     </div>
-    <h2>{% t "story.calendar" %}</h2>
+    <div class="calendar-heading">
+      {% if month %}
+        {% if previous %}<a class="btn btn-secondary" href="?section=stats&amp;month={{ previous|date:'Y-m' }}{% if chapter_id %}&amp;chapter={{ chapter_id }}{% endif %}" aria-label="{% t 'creator.prev' %}">‹</a>{% endif %}
+        <h2>{% t "creator.month" year=month.year month=month.month %}</h2>
+        {% if following %}<a class="btn btn-secondary" href="?section=stats&amp;month={{ following|date:'Y-m' }}{% if chapter_id %}&amp;chapter={{ chapter_id }}{% endif %}" aria-label="{% t 'creator.next' %}">›</a>{% endif %}
+        <a href="?section=stats{% if chapter_id %}&amp;chapter={{ chapter_id }}{% endif %}">{% t "creator.recent" %}</a>
+      {% else %}
+        <h2>{% t "story.calendar" %}</h2>
+        <a href="?section=stats&amp;month={{ current|date:'Y-m' }}{% if chapter_id %}&amp;chapter={{ chapter_id }}{% endif %}">{% t "creator.current" %}</a>
+      {% endif %}
+    </div>
+    <div class="calendar-week" aria-hidden="true">
+      {% for day in weekdays %}<span>{{ day.date|date:"D" }}</span>{% endfor %}
+    </div>
     <ol class="story-calendar">
-      {% for day in days %}<li{% if day.met %} class="met"{% endif %}{% if forloop.last %} aria-current="date"{% endif %}>
+      {% for i in padding %}<li aria-hidden="true"></li>{% endfor %}
+      {% for day in days %}<li{% if day.met %} class="met"{% endif %}{% if day.date == today.date %} aria-current="date"{% endif %}>
         <time datetime="{{ day.date|date:'Y-m-d' }}">{{ day.date|date:"n/j" }}</time>
-        <strong>{{ day.words|kcomma }}</strong>
-        {% if day.met %}<span class="sr-only">{% t "story.met" %}</span>✓{% endif %}
+        <strong>{% if day.date <= today.date %}{{ day.words|kcomma }}{% else %}–{% endif %}</strong>
+        {% if day.met %}<span class="sr-only">{% t "story.met" %}</span><span class="story-stamp" aria-hidden="true">✓</span>{% endif %}
       </li>{% endfor %}
     </ol>
+    <p>{% t "creator.streak" n=longest %}</p>
   </section>
   <form class="story-panel story-stack" method="post">{% csrf_token %}
+    <strong>{% if today.met %}{% t "creator.goal_met" %}{% else %}{% t "creator.remaining" n=today.remaining|kcomma %}{% endif %}</strong>
     <input type="hidden" name="action" value="goal">
     <label>{% t "story.goal" %}（{% t "story.goal_unit" %}）<input class="input" type="number" name="goal" min="1" max="100000" value="{{ book.daily_goal }}" required></label>
     <button type="submit" class="btn btn-primary">{% t "story.save" %}</button>

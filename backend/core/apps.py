@@ -12,3 +12,6 @@ class CoreConfig(AppConfig):
     default_auto_field = "django.db.models.BigAutoField"
     name = "core"
     verbose_name = "網站設定"
+
+    def ready(self):
+        from . import checks  # noqa: F401  # 登錄 check --deploy 的專案檢查

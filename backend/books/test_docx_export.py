@@ -94,6 +94,19 @@ class DocxExportTests(TestCase):
         self.assertIn("含\ufffd書名", text)
         self.assertIn("正文\ufffd結尾\ufffd", text)
 
+    def test_large_document_preserves_escaped_runs_tabs_and_final_empty_line(self):
+        line = " 🐚 ]]> & </w:t><w:br/> \t\t 海風 "
+        chapter = Chapter(book=self.book, title="潮汐", order=1, content=(line + "\r\n") * 1500)
+        with ZipFile(BytesIO(docx_manuscript(self.book, [chapter]))) as package:
+            document = ElementTree.fromstring(package.read("word/document.xml"))
+        paragraphs = list(document.iter(f"{{{WORD_NS}}}p"))
+        self.assertEqual(len(paragraphs), 1503)
+        self.assertEqual(len(list(document.iter(f"{{{WORD_NS}}}tab"))), 3000)
+        self.assertFalse(list(document.iter(f"{{{WORD_NS}}}br")))
+        for row in (paragraphs[2], paragraphs[-2]):
+            self.assertEqual("\t".join(t.text or "" for t in row.iter(f"{{{WORD_NS}}}t")), line)
+        self.assertEqual("".join(paragraphs[-1].itertext()), "")
+
     def test_generating_block_does_not_return_a_partial_document(self):
         Chapter.objects.filter(pk=self.second.pk).update(status=Chapter.Status.GENERATING)
         response = self.client.get(self.url, {"format": "docx"})

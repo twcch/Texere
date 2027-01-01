@@ -436,6 +436,18 @@ class LibraryPaginationTests(ReaderLibraryTestCase):
         self.assertEqual(ids, {book.pk for book in valid})
         self.assertContains(first, '?tab=recent&amp;page=2')
 
+    def test_recent_sorts_only_by_this_members_valid_progress(self):
+        first, second = self.make_books(2, progress=True)
+        ReadingProgress.objects.create(
+            user=self.stranger, book=first, chapter=first.published_chapters().get(), ratio=0.9,
+        )
+        # 失效或指向別本書的進度不得產生卡片。
+        ReadingProgress.objects.create(user=self.reader, book=self.book, chapter=self.private_chapter, ratio=0.7)
+        page = self.client.get(reverse("books:reading_library"), {"tab": "recent"})
+        self.assertEqual(page.context["page_obj"].paginator.count, 2)
+        cards = page.context["reading_cards"]
+        self.assertEqual([(card["book"], card["ratio_percent"]) for card in cards], [(second, 40), (first, 40)])
+
     def test_bookmark_page_query_count_is_fixed_for_five_and_thirty_books_without_body_reads(self):
         self.make_books(5, progress=True)
         url = reverse("books:reading_library")

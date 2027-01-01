@@ -1,9 +1,12 @@
 """作者限定的長篇工具。每個分頁只讀取需要的資料。"""
-from datetime import timedelta
+from calendar import monthrange
+from datetime import date, timedelta
+from math import cos, hypot, pi, sin
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
+from django.db.models import Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -23,21 +26,82 @@ from .story_models import CharacterLink
 from .utils import own_book
 
 
-def _calendar(book):
+def _selected_month(value):
+    if not value:
+        return None
+    try:
+        start = date.fromisoformat(f"{value}-01")
+    except ValueError:
+        raise Http404
+    if start > timezone.localdate() or value != start.isoformat()[:7]:
+        raise Http404
+    return start
+
+
+def _calendar(book, month):
     today = timezone.localdate()
-    start = today - timedelta(days=27)
-    records = {row.date: row for row in book.writing_days.filter(date__range=(start, today))}
-    days = []
-    for i in range(28):
-        date = start + timedelta(days=i)
-        row = records.get(date)
+    first = today.replace(day=1)
+    start, end = today - timedelta(days=27), today
+    if month:
+        start = month
+        end = start.replace(day=monthrange(start.year, start.month)[1])
+    records = {row.date: row for row in book.writing_days.filter(Q(date__range=(start, end)) | Q(date=today))}
+
+    def summary(day):
+        row = records.get(day)
         words, goal = (row.words, row.goal) if row else (0, book.daily_goal)
-        days.append({"date": date, "words": words, "goal": goal, "met": words >= goal,
-                     "percent": words * 100 // max(1, goal)})
+        return {"date": day, "words": words, "goal": goal, "met": words >= goal,
+                "percent": words * 100 // max(1, goal), "remaining": max(0, goal - words)}
+
+    days = [summary(start + timedelta(days=i)) for i in range((end - start).days + 1)]
+    run = longest = 0
+    for day in days:
+        run = run + 1 if day["met"] else 0
+        longest = max(longest, run)
     return {
-        "days": days, "today": days[-1], "total": sum(day["words"] for day in days),
-        "successes": sum(day["met"] for day in days),
+        "days": days, "today": summary(today), "total": sum(day["words"] for day in days),
+        "successes": sum(day["met"] for day in days), "longest": longest, "month": start if month else None,
+        "current": first, "previous": start - timedelta(days=1) if start > date.min else None,
+        "following": end + timedelta(days=1) if end < first else None,
+        "padding": range(start.weekday()) if month else (),
+        "weekdays": sorted(days[:7], key=lambda d: d["date"].weekday()) if month else days[:7],
     }
+
+
+def _network(people, links, focus):
+    """環狀配置的角色。連線止於節點邊緣，互指的兩條線分開走。"""
+    count = len(people)
+    if count < 2:
+        return {}
+    radius = max(104, count * 24)
+    height = round(radius * (0 if count == 2 else .8))
+    points = {}
+    for i, person in enumerate(people):
+        angle = pi + 2 * pi * i / count
+        points[person.pk] = {
+            "person": person, "x": round(70 + radius * (1 + cos(angle))),
+            "y": round(36 + height * (1 + sin(angle))),
+        }
+    pairs = {(link.source_id, link.target_id) for link in links}
+    edges = []
+    for link in links:
+        a, b = points.get(link.source_id), points.get(link.target_id)
+        if not a or not b:
+            continue
+        dx, dy = b["x"] - a["x"], b["y"] - a["y"]
+        length = hypot(dx, dy)
+        trim = min(56 / abs(dx) if dx else 1, 23 / abs(dy) if dy else 1)
+        offset = 10 if (link.target_id, link.source_id) in pairs else 0
+        edges.append({
+            "mx": round((a["x"] + b["x"]) / 2), "my": round((a["y"] + b["y"]) / 2) - 8,
+            "caption": count <= 3 and not offset,
+            "link": link, "active": focus.pk in (link.source_id, link.target_id),
+            "x1": round(a["x"] - offset * dy / length), "y1": round(a["y"] + offset * dx / length),
+            "x2": round(b["x"] - trim * dx - offset * dy / length),
+            "y2": round(b["y"] - trim * dy + offset * dx / length),
+        })
+    return {"nodes": list(points.values()), "edges": sorted(edges, key=lambda edge: edge["active"]),
+            "width": radius * 2 + 140, "height": height * 2 + 72}
 
 
 def _cast(book, person_id):
@@ -46,7 +110,8 @@ def _cast(book, person_id):
         return {}
     focus = next((p for p in people if p.pk == person_id), people[0])
     graph = []
-    for link in relationships(book):
+    links = list(relationships(book).only("label", "source__name", "target__name"))
+    for link in links:
         if focus.pk in (link.source_id, link.target_id):
             outgoing = link.source_id == focus.pk
             graph.append({"link": link, "out": outgoing, "other": link.target if outgoing else link.source})
@@ -61,7 +126,7 @@ def _cast(book, person_id):
     ).values_list("chapter_id", "state")
     by_chapter = {pk: "\n".join(line for line in state.splitlines() if focus.name in line) for pk, state in states}
     timeline = [{"chapter": c, "note": notes.get(c.prompt_no) or by_chapter.get(c.pk)} for c in chapters]
-    return {"people": people, "focus": focus, "graph": graph, "timeline": timeline}
+    return {"people": people, "focus": focus, "graph": graph, "timeline": timeline, "network": _network(people, links, focus)}
 
 
 def _chapter(book, pk):
@@ -122,6 +187,7 @@ def story_tools(request, book_id):
         raise Http404
     person = clean_id(request.GET.get("person"))
     chapter_id = clean_id(request.GET.get("chapter"))
+    month = _selected_month(request.GET.get("month")) if section == "stats" else None
     if request.method == "POST":
         try:
             with transaction.atomic():
@@ -133,13 +199,15 @@ def story_tools(request, book_id):
         target = reverse("books:story_tools", args=[book_id]) + f"?section={section}"
         if person and section == "cast":
             target += f"&person={person}"
+        if month and section == "stats":
+            target += f"&month={month.isoformat()[:7]}"
         if chapter_id:
             target += f"&chapter={chapter_id}"
         return redirect(target)
     book = own_book(request, book_id)
     context = {"book": book, "section": section, "chapter_id": chapter_id}
     if section == "stats":
-        context.update(_calendar(book))
+        context.update(_calendar(book, month))
     elif section == "cast":
         context.update(_cast(book, person))
     else:

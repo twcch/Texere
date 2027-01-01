@@ -8,9 +8,13 @@
 from urllib.parse import urlsplit
 
 from django.conf import settings
+from django.core.exceptions import ValidationError
+from django.core.validators import URLValidator
 
 # 本機開發可以接本機的相容服務（例如轉送用的代理），只在 DEBUG 時放行
 LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1")
+_validate_url = URLValidator(schemes=("http", "https"))
+_INVALID_URL = "請填寫有效的 API 位址，可含連接埠和路徑，不能含帳密、查詢參數或片段。"
 
 
 def allowed_openrouter_hosts() -> tuple[str, ...]:
@@ -23,8 +27,18 @@ def openrouter_url_problem(url: str) -> str:
 
     規則：https，且主機在白名單裡；DEBUG 時另外放行 http／https 的本機位址。
     """
-    parts = urlsplit((url or "").strip())
-    host = (parts.hostname or "").lower()
+    try:
+        _validate_url(url)
+        parts = urlsplit(url)
+        # urlsplit 在取用 port 時才會檢查範圍，0 也不是可連線的連接埠。
+        if parts.port == 0 or parts.username is not None:
+            return _INVALID_URL
+    except (ValidationError, ValueError):
+        return _INVALID_URL
+    # 空的 ? 和 # 也會改變附加 /chat/completions 後的網址。
+    if not url.isprintable() or any(char in url for char in "\\?#"):
+        return _INVALID_URL
+    host = parts.hostname
     allowed = allowed_openrouter_hosts()
     if parts.scheme == "https" and host in allowed:
         return ""

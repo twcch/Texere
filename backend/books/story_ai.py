@@ -22,6 +22,7 @@ from core.texts import site_text
 
 from . import services
 from .application.generation.plan import GenerationRejected, plan_generation
+from .generation_tasks import generation_speeds
 from .idea_context import idea_story_context
 from .llm.parsers import strip_code_fence
 from .models import Chapter
@@ -49,6 +50,7 @@ def preview(request, book_id, chapter_id):
         return api_error(exc.code, exc.message, exc.status, **exc.extra)
     return JsonResponse({
         "model": plan.model.name, "mode": plan.mode.name, "smart": plan.book.smart_context,
+        "ms_per_char": generation_speeds(request.user, [plan.model]).get(plan.model.pk),
         "target": plan.target_chars, "input_chars": sum(len(m["content"]) for m in brief.messages),
         "segments": len(brief.beats) or 1, "characters": [c.name for c in plan.characters],
         "cost": {**asdict(plan.estimates), "total": plan.estimates.total},
@@ -171,7 +173,8 @@ def _request(request, chapter, data, purpose):
         {"role": "system", "content": system_prompt(STORY_REVIEW if review else SELECTION_EDIT)},
         {"role": "user", "content": prompt},
     ]
-    estimate = model.estimate_cost(2400 if review else max(200, len(data["text"]) * 2))
+    target = 2400 if review else max(200, len(data["text"]) * 2)
+    estimate = model.estimate_cost(target)
     if request.user.credits < estimate:
         raise NoCredit
     serial = _serial(chapter.book, purpose)
@@ -181,6 +184,7 @@ def _request(request, chapter, data, purpose):
     fingerprint = hashlib.sha256(json.dumps(stamp).encode()).hexdigest()
     if "quote" not in data:
         return JsonResponse({
+            "ms_per_char": generation_speeds(request.user, [model]).get(model.pk), "target": target,
             "quote": signing.dumps(fingerprint, salt="story"), "estimate": estimate,
             "model": model.name, "balance": request.user.credits, "input_chars": sum(len(m["content"]) for m in messages),
         })
@@ -190,7 +194,7 @@ def _request(request, chapter, data, purpose):
     except signing.BadSignature as exc:
         raise Changed from exc
 
-    release = acquire_generation_slot(request.user.pk)
+    release = acquire_generation_slot(request.user.pk, request)
     try:
         record = start_call(
             request=request, actor=request.user, purpose=purpose, model=model,

@@ -152,6 +152,23 @@ class CatalogTests(TestCase):
         self.assertFalse(self.book.tag_links.exists())
         self.assertTrue(BookTag.objects.filter(pk=self.fantasy.pk).exists())
 
+    def test_bulk_tag_changes_keep_existing_links_and_resubmission_does_not_write(self):
+        self.client.force_login(self.author)
+        existing = self.book.tag_links.get()
+        names = ["奇幻", "戀愛", *(f"新標籤{n}" for n in range(8))]
+
+        def save():
+            with CaptureQueriesContext(connection) as queries:
+                result = self.client.post(self.tag_url, {"tags": "，".join(names)})
+            self.assertEqual(result.status_code, 302)
+            return [q["sql"].split()[0] for q in queries if '"books_booktag' in q["sql"]
+                    and q["sql"].startswith(("INSERT", "UPDATE", "DELETE"))]
+
+        self.assertEqual(save(), ["INSERT", "INSERT"])
+        self.assertEqual(save(), [])
+        self.assertCountEqual(self.book.tag_links.values_list("tag__name", flat=True), names)
+        self.assertEqual(self.book.tag_links.get(tag=self.fantasy).pk, existing.pk)
+
     def test_overlong_and_too_many_tags_preserve_full_bound_input_and_existing_links(self):
         self.client.force_login(self.author)
         for raw in ("長" * 21, "，".join(f"標籤{n}" for n in range(11)), "奇幻\n<script>原稿</script>"):

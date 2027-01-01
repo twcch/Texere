@@ -7,6 +7,7 @@ from django.urls import Resolver404, resolve, reverse
 from core.api import clean_id
 from core.texts import site_text
 
+from .chapter_publication import published_number
 from .models import Book, Chapter
 
 
@@ -55,24 +56,25 @@ class _ReadingOrigin:
 
 def _reading_origin(user, book_id, chapter_id):
     """重新授權網址帶來的作品與章節；已經讀不到的就當作沒有來源。"""
-    book = Book.objects.for_age(user).readable_by(user).filter(pk=book_id).only("pk").first()
-    if book is None:
-        return None
-    published = Chapter.objects.published().filter(book_id=book.pk)
-    chapter = published.filter(pk=chapter_id).only("pk", "order").first() if chapter_id else None
-    if chapter:
-        number = published.filter(order__lte=chapter.order).count()
-        return _ReadingOrigin(
-            url=reverse("books:reader_chapter", args=[book.pk, number]),
-            label=site_text("journey.back_reading"),
-            params={"return_book": book.pk, "return_chapter": chapter.pk},
+    visible = Book.objects.for_age(user).readable_by(user).filter(pk=book_id)
+    if chapter_id:
+        number = (
+            Chapter.objects.published().filter(pk=chapter_id, book__in=visible)
+            .annotate(number=published_number()).values_list("number", flat=True).first()
         )
-    if not chapter_id and published.exists():
+        if not number:
+            return None
+        return _ReadingOrigin(
+            url=reverse("books:reader_chapter", args=[book_id, number]),
+            label=site_text("journey.back_reading"),
+            params={"return_book": book_id, "return_chapter": chapter_id},
+        )
+    if visible.with_published_chapter().exists():
         # 限制級作品沒有公開介紹頁；由 reader 再次檢查資格。
         return _ReadingOrigin(
-            url=reverse("books:reader", args=[book.pk]),
+            url=reverse("books:reader", args=[book_id]),
             label=site_text("journey.back_book"),
-            params={"return_book": book.pk},
+            params={"return_book": book_id},
         )
     return None
 

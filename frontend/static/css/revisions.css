@@ -6,6 +6,7 @@
 .revision-help { margin: 8px 0 0; font-size: 12px; color: var(--color-muted); line-height: 1.8; }
 .revision-status { margin: 0; min-height: 20px; font-size: 13px; color: var(--color-muted); }
 .revision-status[data-error="true"] { color: var(--color-danger); }
+.revision-status:empty { display: none; }
 /* 尚無版本時只顯示說明與狀態，避免出現空白清單與無法操作的還原區。 */
 .revision-panel:has(.revision-list:empty) { width: min(540px, 100%); }
 .revision-panel:has(.revision-list:empty) .revision-layout,
@@ -35,10 +36,22 @@
   .revision-content { max-height: 28vh; }
   .revision-preview { padding: 18px; }
   .revision-actions { align-items: stretch; flex-direction: column; }
+  .revision-panel:has([data-revision-compare][aria-pressed="true"]) :is(.revision-header .revision-help, .revision-list) {
+    display: none;
+  }
 }
 
 /* 比對以段落為單位；符號與刪除線讓色覺差異不影響辨識。 */
 [data-revision-compare] { margin-top: 12px; min-height: 40px; }
+.revision-target { display: grid; gap: 6px; margin-top: 16px; color: var(--color-text-2); font-size: var(--text-sm); }
+.revision-target .input { min-width: 0; width: 100%; padding-inline: 10px; min-height: 44px; font-size: 16px; }
+.revision-steps { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.revision-steps .btn { min-height: 44px; padding-inline: 10px; font-size: var(--text-sm); }
+.revision-steps .tnum { color: var(--color-muted); font-size: var(--text-sm); }
+.revision-content [data-active] { box-shadow: inset 3px 0 currentColor; }
+.revision-content mark, [data-revision-title] mark {
+  color: inherit; background: color-mix(in srgb,currentColor 17%,transparent); border-radius: 3px;
+}
 .revision-legend { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0; font-size: var(--text-sm); }
 .revision-legend > * { padding: 3px 8px; border-radius: var(--radius-sm); }
 :is(.revision-content, [data-revision-title]) > :is(del, ins, span) { display: block; padding: 3px 8px; }

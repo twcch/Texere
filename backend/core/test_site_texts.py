@@ -14,8 +14,10 @@ from django.core.cache import cache
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.db import DatabaseError, connection
+from django.template import Context, Template
 from django.template.base import Lexer, TokenType
 from django.test import RequestFactory, SimpleTestCase, TestCase, override_settings
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils.html import escape
 
@@ -31,6 +33,28 @@ from .models import SiteConfiguration, SiteText
 from .testing import keep_database_connection
 from .texts import site_text
 from .views import ERROR_PAGE_KEYS, page_not_found, server_error
+
+
+class SiteTextRenderTests(SimpleTestCase):
+    def test_one_snapshot_per_render_preserves_format_and_autoescape(self):
+        template = Template('{% load sitetext %}{% for i in ids %}{% t key number=i %}{% endfor %}')
+        context = Context({"ids": [1, 2], "key": "example"})
+        with patch.object(SiteText, "all_texts", side_effect=[{"example": "<{number}>"}, {"example": "{number}!"}]) as load:
+            self.assertEqual(template.render(context), "&lt;1&gt;&lt;2&gt;")
+            self.assertEqual(template.render(context), "1!2!")
+        self.assertEqual(load.call_count, 2)
+
+    def test_request_shares_snapshot_across_renders_but_never_across_users(self):
+        template = Template('{% load sitetext %}{% t key %}')
+        factory = RequestFactory()
+        with patch.object(SiteText, "all_texts", side_effect=[{"example": "舊"}, {"example": "新"}]) as load:
+            for expected in ("舊", "新"):
+                request = factory.get("/")
+                for _ in range(2):
+                    context = Context({"key": "example"})
+                    context.request = request
+                    self.assertEqual(template.render(context), expected)
+        self.assertEqual(load.call_count, 2)
 
 
 class SiteTextReferenceTests(SimpleTestCase):
@@ -168,6 +192,15 @@ class SiteTextCatalogTests(TestCase):
         for key, text in kept.items():
             with self.subTest(key=key):
                 self.assertEqual(SiteText.objects.get(key=key).text, text)
+
+    def test_empty_catalog_is_rebuilt_in_batches_with_one_cache_invalidation(self):
+        SiteText.objects.all().delete()
+        with self.captureOnCommitCallbacks() as callbacks, CaptureQueriesContext(connection) as queries:
+            self.assertEqual(SiteText.sync_defaults(), len(DEFAULT_SITE_TEXTS))
+        self.assertEqual(len(callbacks), 1)
+        self.assertEqual(sum(q["sql"].startswith("SELECT") for q in queries), 1)
+        self.assertLess(len(queries), 20)
+        self.assertEqual(SiteText.all_texts(), {k: text for k, (_, text) in DEFAULT_SITE_TEXTS.items()})
 
     def test_sync_only_fills_missing_rows_and_invalidates_cached_catalog(self):
         SiteText.sync_defaults()

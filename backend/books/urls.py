@@ -17,8 +17,10 @@ from django.urls import path
 from . import (
     catalog,
     cover_views,
+    discovery,
     exports,
     following,
+    generation_tasks,
     inbox,
     publication,
     reader_library,
@@ -34,6 +36,9 @@ app_name = "books"
 
 urlpatterns = [
     path("my/books/<int:book_id>/story/", story_views.story_tools, name="story_tools"),
+    path("my/discovery/preferences/", discovery.preferences, name="discovery_preferences"),
+    path("my/inbox/seen/", inbox.inbox_seen, name="inbox_seen"),
+    path("my/tasks/", generation_tasks.generation_tasks, name="generation_tasks"),
     path("my/inbox/", inbox.inbox, name="inbox"),
     path("my/inbox/preferences/", inbox.inbox_preferences, name="inbox_preferences"),
     path("my/inbox/<str:kind>/<int:source_id>/open/", inbox.inbox_open, name="inbox_open"),

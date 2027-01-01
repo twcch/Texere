@@ -30,41 +30,45 @@ def _new_code():
 
 
 @sensitive_variables("password", "codes")
-@transaction.atomic
 def replace_codes(user, password):
     """只在目前密碼仍一致時換碼；只保存雜湊，一次顯示原碼。"""
-    current = User.objects.filter(pk=user.pk, is_active=True).first()
-    if current is None or not check_password(password, current.password):
+    if not check_password(password, user.password):
         return None
     codes = [_new_code() for _ in range(CODE_COUNT)]
-    UserRecoveryCode.objects.filter(user=current).delete()
-    UserRecoveryCode.objects.bulk_create([
-        UserRecoveryCode(user=current, digest=code_digest(code), password_fingerprint=password_fingerprint(current.password))
+    fingerprint = password_fingerprint(user.password)
+    rows = [
+        UserRecoveryCode(user=user, digest=code_digest(code), password_fingerprint=fingerprint)
         for code in codes
-    ])
+    ]
+    # 耗時的密碼驗證與備援碼準備都在 SQLite 寫入交易外。取得寫入權後再確認帳戶狀態。
+    with transaction.atomic():
+        if not User.objects.filter(pk=user.pk, is_active=True, password=user.password).exists():
+            return None
+        UserRecoveryCode.objects.filter(user=user).delete()
+        UserRecoveryCode.objects.bulk_create(rows)
     return codes
 
 
 @sensitive_variables("code", "new_password")
-@transaction.atomic
 def recover_password(username, code, new_password):
     """消耗一碼與只更新密碼同交易；CAS 防止舊請求覆蓋剛變更的密碼或重用。"""
     user = User.objects.filter(username=username, is_active=True).first()
     if user is None:
         return False
     row = UserRecoveryCode.objects.filter(user=user, digest=code_digest(code), used_at__isnull=True).first()
-    if row is None or not constant_time_compare(row.password_fingerprint, password_fingerprint(user.password)):
+    fingerprint = password_fingerprint(user.password)
+    if row is None or not constant_time_compare(row.password_fingerprint, fingerprint):
         return False
     password_validation.validate_password(new_password, user)
-    if not UserRecoveryCode.objects.filter(pk=row.pk, used_at__isnull=True).update(used_at=timezone.now()):
-        return False
     new_hash = make_password(new_password)
-    if not User.objects.filter(pk=user.pk, password=user.password, is_active=True).update(password=new_hash):
-        # 若另一請求先改密碼，撤銷本次消耗；不影響對方的變動。
-        transaction.set_rollback(True)
-        return False
-    # 剩餘未使用碼可繼續備援；一般改密碼會因快照不同使整批碼失效。
-    UserRecoveryCode.objects.filter(user=user, used_at__isnull=True, password_fingerprint=password_fingerprint(user.password)).update(
-        password_fingerprint=password_fingerprint(new_hash),
-    )
+    # 雜湊期間可能另有請求換碼、重設密碼或停用帳號。只接受原本那一組、仍有效的碼。
+    with transaction.atomic():
+        unused = UserRecoveryCode.objects.filter(user=user, used_at__isnull=True, password_fingerprint=fingerprint)
+        if not unused.filter(pk=row.pk, digest=row.digest).update(used_at=timezone.now()):
+            return False
+        if not User.objects.filter(pk=user.pk, password=user.password, is_active=True).update(password=new_hash):
+            transaction.set_rollback(True)
+            return False
+        # 剩餘未使用碼可繼續備援；一般改密碼會因快照不同使整批碼失效。
+        unused.update(password_fingerprint=password_fingerprint(new_hash))
     return True

@@ -21,9 +21,9 @@
     <section class="discovery-category" aria-labelledby="discovery-category-title">
       <h2 class="sr-only" id="discovery-category-title">{% t "ui.genre_filter" %}</h2>
       <nav class="filter-chips" aria-label="{% t 'ui.genre_filter' %}">
-        <a class="filter-chip" {% if not current_genre %}aria-current="true"{% endif %} href="{% url 'books:shelf' %}?q={{ search_query|urlencode }}&amp;state={{ current_state }}&amp;sort={{ current_sort }}{% if current_tag %}&amp;tag={{ current_tag|urlencode }}{% endif %}{% if current_exclude_tag %}&amp;exclude_tag={{ current_exclude_tag|urlencode }}{% endif %}">{% include "partials/icon.html" with name="grid" %}{% t "shelf.filter_all" %}</a>
+        <a class="filter-chip" {% if not current_genre %}aria-current="true"{% endif %} href="{% url 'books:shelf' %}?{{ genre_base_query }}">{% include "partials/icon.html" with name="grid" %}{% t "shelf.filter_all" %}</a>
         {% for genre in genres %}
-          <a class="filter-chip" {% if current_genre == genre.name %}aria-current="true"{% endif %} href="{% url 'books:shelf' %}?genre={{ genre.name|urlencode }}&amp;q={{ search_query|urlencode }}&amp;state={{ current_state }}&amp;sort={{ current_sort }}{% if current_tag %}&amp;tag={{ current_tag|urlencode }}{% endif %}{% if current_exclude_tag %}&amp;exclude_tag={{ current_exclude_tag|urlencode }}{% endif %}">{% include "partials/genre_icon.html" with name=genre.name only %}{{ genre.name }}</a>
+          <a class="filter-chip" {% if current_genre == genre.name %}aria-current="true"{% endif %} href="{% url 'books:shelf' %}?genre={{ genre.name|urlencode }}&amp;{{ genre_base_query }}">{% include "partials/genre_icon.html" with name=genre.name only %}{{ genre.name }}</a>
         {% endfor %}
       </nav>
     </section>
@@ -39,12 +39,20 @@
             {% endif %}
             <button class="btn btn-primary" type="submit" title="{% t 'ui.search_submit' %}">{% include "partials/icon.html" with name="search" %}<span>{% t "ui.search_submit" %}</span></button>
             {% if search_query %}
-              <a class="btn btn-ghost" href="{% url 'books:shelf' %}?genre={{ current_genre|urlencode }}&amp;state={{ current_state }}&amp;sort={{ current_sort }}{% if current_tag %}&amp;tag={{ current_tag|urlencode }}{% endif %}{% if current_exclude_tag %}&amp;exclude_tag={{ current_exclude_tag|urlencode }}{% endif %}">{% t "ui.search_clear" %}</a>
+              <a class="btn btn-ghost" href="{% url 'books:shelf' %}?{{ clear_search_query }}">{% t "ui.search_clear" %}</a>
             {% endif %}
           </div>
           <details class="discovery-filter-panel" data-discovery-filters open>
             <summary>{% include "partials/icon.html" with name="settings" %}<span>{% t "discovery.filters_title" %}</span><span class="discovery-filter-chevron" aria-hidden="true">{% include "partials/icon.html" with name="chevron-right" %}</span></summary>
             <div class="discovery-options">
+              <label for="discovery-scope">{% t "discovery.scope" %}
+                <select class="input" id="discovery-scope" name="scope">
+                  <option value="">{% t "discovery.scope_all" %}</option>
+                  <option value="title"{% if current_scope == 'title' %} selected{% endif %}>{% t "discovery.scope_title" %}</option>
+                  <option value="author"{% if current_scope == 'author' %} selected{% endif %}>{% t "discovery.scope_author" %}</option>
+                  <option value="tag"{% if current_scope == 'tag' %} selected{% endif %}>{% t "discovery.scope_tag" %}</option>
+                </select>
+              </label>
               <label for="discovery-state">{% t "discovery.state" %}
                 <select class="input" id="discovery-state" name="state">
                   <option value="">{% t "discovery.all_states" %}</option>
@@ -56,17 +64,28 @@
                 <select class="input" id="discovery-sort" name="sort">
                   {% if search_query %}<option value="relevance" {% if current_sort == 'relevance' %}selected{% endif %}>{% t "discovery.relevance" %}</option>{% endif %}
                   <option value="{% if search_query %}updated{% endif %}" {% if current_sort == 'updated' %}selected{% endif %}>{% t "discovery.updated" %}</option>
+                  {% if personal_sort %}<option value="personal"{% if current_sort == 'personal' %} selected{% endif %}>{% t "discovery.personal" %}</option>{% endif %}
                   <option value="newest" {% if current_sort == 'newest' %}selected{% endif %}>{% t "discovery.newest" %}</option>
                   <option value="length" {% if current_sort == 'length' %}selected{% endif %}>{% t "discovery.length" %}</option>
                 </select>
               </label>
-              <label for="discovery-tag">{% t "catalog.include_tag" %}<input class="input" id="discovery-tag" name="tag" value="{{ current_tag }}" placeholder="{% t 'catalog.tag_placeholder' %}"></label>
-              <label for="discovery-exclude-tag">{% t "catalog.exclude_tag" %}<input class="input" id="discovery-exclude-tag" name="exclude_tag" value="{{ current_exclude_tag }}" placeholder="{% t 'catalog.tag_placeholder' %}"></label>
+              <label for="discovery-tag">{% t "catalog.include_tag" %}<input class="input" id="discovery-tag" name="tag" value="{{ current_tag }}" maxlength="209" placeholder="{% t 'discovery.tag_example' %}"></label>
+              <label for="discovery-exclude-tag">{% t "catalog.exclude_tag" %}<input class="input" id="discovery-exclude-tag" name="exclude_tag" value="{{ current_exclude_tag }}" maxlength="209" placeholder="{% t 'catalog.tag_placeholder' %}"></label>
               <button class="btn btn-secondary" type="submit">{% t "discovery.apply" %}</button>
             </div>
-            <p class="discovery-search-help" id="shelf-search-help">{% t "discovery.keywords" %}</p>
+            <p class="discovery-search-help" id="shelf-search-help">{% t "discovery.keywords" %} {% t "discovery.multi_tags" %}</p>
           </details>
         </form>
+        {% if popular_tags %}
+        <nav class="discovery-popular" aria-label="{% t 'discovery.more_tags' %}">
+          <h2>{% t "discovery.more_tags" %}</h2>
+          <div>
+            {% for tag in popular_tags %}
+              <a href="{% url 'books:shelf' %}?{{ tag.query }}"><span>#{{ tag.name }}</span><small class="tnum">{{ tag.count }}</small></a>
+            {% endfor %}
+          </div>
+        </nav>
+        {% endif %}
       </div>
       <div class="discovery-matches">
         {% ad_slot 'shelf_banner' %}
@@ -76,11 +95,11 @@
             <p>{% t "ui.work_count" n=page_obj.paginator.count %}</p>
           </div>
           <div class="shelf-view-tools">
-            <span class="discovery-current-sort"><svg width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" fill="none" aria-hidden="true"><path d="M3 5h11M3 10h8M3 15h5M18 4v16m-4-4 4 4 4-4"/></svg>{% if current_sort == 'newest' %}{% t "discovery.newest" %}{% elif current_sort == 'length' %}{% t "discovery.length" %}{% elif current_sort == 'relevance' %}{% t "discovery.relevance" %}{% else %}{% t "discovery.updated" %}{% endif %}</span>
+            <span class="discovery-current-sort"><svg width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" fill="none" aria-hidden="true"><path d="M3 5h11M3 10h8M3 15h5M18 4v16m-4-4 4 4 4-4"/></svg>{% if current_sort == 'personal' %}{% t "discovery.personal" %}{% elif current_sort == 'newest' %}{% t "discovery.newest" %}{% elif current_sort == 'length' %}{% t "discovery.length" %}{% elif current_sort == 'relevance' %}{% t "discovery.relevance" %}{% else %}{% t "discovery.updated" %}{% endif %}</span>
             {% if books %}{% include "partials/shelf_layout.html" %}{% endif %}
           </div>
         </div>
-        {% if search_query or current_genre or current_state or current_tag or current_exclude_tag %}
+        {% if active_filters %}
         <div class="discovery-applied">
           {% for filter in active_filters %}<a class="discovery-filter-token" href="{% url 'books:shelf' %}?{{ filter.query }}" aria-label="{% t 'discovery.remove_filter' label=filter.label %}"><span>{{ filter.label }}</span><span aria-hidden="true">×</span></a>{% endfor %}
           <a class="discovery-reset" href="{% url 'books:shelf' %}">{% t "ui.search_reset" %}</a>

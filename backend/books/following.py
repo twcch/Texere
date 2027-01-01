@@ -14,6 +14,7 @@ from django.db.models import (
     DateTimeField,
     Exists,
     F,
+    FilteredRelation,
     OuterRef,
     Q,
     Subquery,
@@ -31,20 +32,13 @@ from core.db_errors import is_lock_conflict
 from core.redirects import redirect_back
 from core.texts import site_text
 
+from .catalog import BOOK_CARD_FIELDS
 from .chapter_publication import published_number
 from .follow_models import AuthorFollow, BookUpdateSeen
 from .models import Book, Chapter
 from .navigation import journey_context
 from .reader_models import BookBookmark
 
-# 書卡模板會讀到的欄位。列表頁只取這些，少一欄就會變成每張卡片各補查一次。
-BOOK_CARD_FIELDS = (
-    "pk", "title", "blurb", "owner_id", "genre_id", "is_public", "is_finished",
-    "created_at", "updated_at",
-    "cover_key", "default_cover_key", "cover_image",
-    "owner__id", "owner__username", "owner__pen_name",
-    "genre__id", "genre__name", "genre__is_age_restricted",
-)
 # 寫入交易逾時時，重試前各等幾秒。
 _LOCK_RETRY_DELAYS = (0.03, 0.06, 0.1)
 
@@ -139,17 +133,19 @@ def following_authors(request):
 
 
 def _update_books(user):
-    bookmarks = BookBookmark.objects.filter(user=user, book_id=OuterRef("pk")).order_by()
-    follows = AuthorFollow.objects.filter(user=user, author_id=OuterRef("owner_id")).order_by()
-    seen = BookUpdateSeen.objects.filter(user=user, book_id=OuterRef("pk")).order_by()
     # 先圈出本人收藏與追蹤作者的作品；否則資料庫要替全站每部公開作品各算一次更新時間。
     tracked = BookBookmark.objects.filter(user=user).order_by().values("book_id").union(
         Book.objects.filter(owner__followers__user=user).order_by().values("pk"),
     )
-    return _visible_books(user).filter(pk__in=tracked).annotate(
-        bookmarked_at=Subquery(bookmarks.values("created_at")[:1], output_field=DateTimeField()),
-        followed_at=Subquery(follows.values("created_at")[:1], output_field=DateTimeField()),
-        checked_at=Subquery(seen.values("checked_at")[:1], output_field=DateTimeField()),
+    # 每一種關聯都以 (會員, 作品／作者) 唯一。把會員條件放在 LEFT JOIN 的 ON，
+    # 任一來源缺席仍能保留作品，算門檻和未讀狀態時也不必反覆展開相同的子查詢。
+    return _visible_books(user).filter(pk__in=tracked).alias(
+        bookmark=FilteredRelation("reader_bookmarks", condition=Q(reader_bookmarks__user=user)),
+        follow=FilteredRelation("owner__followers", condition=Q(owner__followers__user=user)),
+        seen=FilteredRelation("update_seen_records", condition=Q(update_seen_records__user=user)),
+    ).annotate(
+        bookmarked_at=F("bookmark__created_at"), followed_at=F("follow__created_at"),
+        checked_at=F("seen__checked_at"),
     ).annotate(
         # SQLite 的 MIN/MAX 遇到 NULL 也會回傳 NULL。只有一種追蹤來源時直接用它的時間。
         tracking_started_at=Coalesce(Least("bookmarked_at", "followed_at"), "bookmarked_at", "followed_at"),

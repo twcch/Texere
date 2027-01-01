@@ -23,7 +23,9 @@ def seed(password):
     config = SiteConfiguration.get()
     config.openrouter_api_key = "smoke-fixture"
     config.save()
-    user = User.objects.create_user(username="writer", password=password, birth_date="1990-01-01", credits=1000)
+    user = User.objects.create_user(username="writer", password=password, birth_date="1990-01-01")
+    user.grant_registration_credits(amount=1000)
+    User.objects.create_superuser(username="ops", password=password, birth_date="1990-01-01")
     genre = Genre.objects.get_or_create(name="奇幻")[0]
     # 分類列在手機上必須能獨立捲動，含螢幕閱讀器的作品數量標籤。
     for name in ("科幻", "冒險", "武俠", "都市", "懸疑", "愛情"):
@@ -38,6 +40,32 @@ def seed(password):
     for name in ("阿海", "小嵐"):
         Character.objects.create(book=book, name=name)
     return book.pk
+
+
+def seed_mobile(book):
+    from uuid import uuid4
+
+    from accounts.models import User
+    from accounts.reservations import refund, reserve_group, settle
+    from books.models import Book, BookBookmark, Chapter
+    from books.story_models import CharacterLink
+    from books.testing import publish_chapters
+
+    source, target = book.characters.all()
+    CharacterLink.objects.create(source=source, target=target, label="旅伴")
+    holds = reserve_group(
+        book.owner, {"chapter": 20, "notes": 2},
+        operation_id=uuid4(), target_id=book.chapters.get(order=1).pk,
+    )
+    settle(book.owner, holds["chapter"], 12, "測試正文", "Smoke")
+    refund(book.owner, holds["notes"])
+    author = User.objects.create_user(username="lighthouse", birth_date="1990-01-01")
+    serial = Book.objects.create(owner=author, title="燈塔日記", is_public=True)
+    BookBookmark.objects.create(user=book.owner, book=serial)
+    for n, title in enumerate(("夜航", "靠岸"), 1):
+        publish_chapters(Chapter.objects.create(
+            book=serial, order=n, title=title, content="燈亮了。", status=Chapter.Status.DONE,
+        ))
 
 
 def reply(model, messages, config, **kwargs):
@@ -66,6 +94,8 @@ def run(tmp):
     call_command("migrate", interactive=False, verbosity=0)
     password = secrets.token_urlsafe(20)
     book_id = seed(password)
+    call_command("run_jobs")
+    call_command("check_finops", scheduled=True)
     with (patch("books.services.complete_chat", side_effect=reply),
           patch("requests.sessions.Session.request", side_effect=AssertionError("External HTTP request")),
           ThreadedWSGIServer(("127.0.0.1", 0), WSGIRequestHandler) as server):
@@ -74,12 +104,18 @@ def run(tmp):
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
+            mobile = "--mobile" in sys.argv
+            if mobile:
+                seed_mobile(Book.objects.get(pk=book_id))
+            script = "mobile.cjs" if mobile else "smoke.cjs"
             subprocess.run(
-                ["node", str(Path(__file__).with_suffix(".cjs"))],
+                ["node", str(Path(__file__).with_name(script))],
                 env={**os.environ, "SMOKE_BASE": f"http://127.0.0.1:{server.server_port}",
                      "SMOKE_PASSWORD": password, "SMOKE_BOOK": str(book_id)},
                 check=True, timeout=150,
             )
+            if mobile:
+                return
             book = Book.objects.get(title="遠方的信")
             chapter = book.chapters.get(order=1)
             assert chapter.title == "風停的午後"

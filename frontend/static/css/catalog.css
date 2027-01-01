@@ -4,7 +4,7 @@
    縮圖（寬度小於約 90px）由各頁隱藏題簽。 */
 
 /* — 封面 — */
-:root { --cover-shadow: 0 8px 16px -6px #072b1a45, 0 2px 4px #071d1221; }
+:root { --cover-shadow: 1px 4px 0 -1px #20493f47, 0 8px 14px -6px #193c3038; }
 html[data-color-scheme="dark"] { --cover-shadow: 0 9px 20px -5px #0008, 0 1px 2px #0005; }
 .cover-clay { --cover-bg: #9d553f; }
 .cover-sand { --cover-bg: #dbbe8d; }
@@ -12,19 +12,19 @@ html[data-color-scheme="dark"] { --cover-shadow: 0 9px 20px -5px #0008, 0 1px 2p
 .book-cover {
   position: relative; isolation: isolate; overflow: hidden;
   display: block; width: 158px; height: auto; aspect-ratio: 2 / 3;
-  padding: 0; border-radius: 3px 7px 7px 3px;
+  padding: 0; border-radius: 4px 10px 10px 4px;
   background: var(--cover-bg, #284d3f); color: #183b31;
 }
 /* 書脊只在封面左緣收一道暗線，不干擾上傳圖片與題簽。 */
 .book-cover::before { content: ""; position: absolute; z-index: 1; inset: 0 auto 0 0; width: 9%; background: linear-gradient(90deg, #09190e48, #fff4d938 27%, #2a201819 52%, #0714094d 60%, #fff8e525 74%, transparent); pointer-events: none; }
 /* 細內框：淺色插畫放在白底上也有邊界。 */
-.book-cover::after { content: ""; position: absolute; inset: 0; z-index: 3; border: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px #132e221f, inset 0 2px #fff5df26, inset 0 -2px #04170b1f; opacity: 1; pointer-events: none; }
+.book-cover::after { content: ""; position: absolute; inset: 0; z-index: 3; border: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px #13392f50, inset 0 2px #fff5df33, inset 0 -3px #04170b26; opacity: 1; pointer-events: none; }
 .cover-art { position: absolute; inset: 0; z-index: 0; display: block; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
 .book-cover .cover-title {
   position: absolute; z-index: 2; top: 6%; left: 10%;
   display: block; max-width: 42%; max-height: 74%; margin: 0; padding: .7em .36em; overflow: hidden;
   writing-mode: vertical-rl; text-orientation: mixed;
-  border-radius: 1px; background: #fffaf0fa; color: #173a30;
+  border-radius: 3px; background: #fffaf0fa; color: #173a30;
   font: 700 var(--cover-title-size, 13px)/1.3 var(--font-reading); letter-spacing: .14em;
   -webkit-line-clamp: unset; overflow-wrap: anywhere;
   outline: 1px solid #b696556e; outline-offset: -3px; box-shadow: 0 2px 6px #04160c42;
@@ -44,7 +44,7 @@ html[data-color-scheme="dark"] { --cover-shadow: 0 9px 20px -5px #0008, 0 1px 2p
 .public-book-compact, .public-book-compact:is(:hover, :focus-within) { border: 0; border-radius: 0; box-shadow: none; background: none; }
 .book-cover-stage {
   position: relative; display: block; width: 100%; height: auto; min-height: 0; padding: 0; overflow: hidden;
-  aspect-ratio: 2 / 3; border-radius: 3px 7px 7px 3px; background: var(--color-surface-soft); box-shadow: var(--cover-shadow); transition: transform .18s, box-shadow .18s;
+  aspect-ratio: 2 / 3; border-radius: 4px 10px 10px 4px; background: var(--color-surface-soft); box-shadow: var(--cover-shadow); transition: transform .18s, box-shadow .18s;
   /* 封面本身是連結：連結底線不可穿過題簽。 */
   text-decoration: none;
 }
@@ -57,7 +57,7 @@ html[data-color-scheme="dark"] { --cover-shadow: 0 9px 20px -5px #0008, 0 1px 2p
 /* 文字區撐滿卡片高度，底列以 margin-top: auto 讓同列卡片的按鈕對齊。 */
 .book-card-copy { display: flex; flex: 1; flex-direction: column; gap: 8px; min-width: 0; align-self: stretch; padding: 0; }
 .public-book-compact .book-card-copy { gap: 4px; padding: 0 2px; }
-.public-book .card-title { margin: 0; color: var(--color-text); font: 700 21px/1.45 var(--font-reading); letter-spacing: .03em; overflow-wrap: anywhere; }
+.public-book .card-title { margin: 0; color: var(--color-ink); font: 700 21px/1.45 var(--font-playful); letter-spacing: .03em; overflow-wrap: anywhere; }
 .public-book-compact .card-title { font-size: 19px; }
 /* 兩行截斷放在連結本身：整個標題區塊都可點。 */
 .book-card-title-link { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; padding-block: 1px; color: inherit; text-decoration: none; }
@@ -68,7 +68,9 @@ html[data-color-scheme="dark"] { --cover-shadow: 0 9px 20px -5px #0008, 0 1px 2p
 
 /* 分類與連載狀態：同一列的 chip。 */
 .book-card-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; margin-top: 2px; }
-.public-book :is(.card-kicker, .tag) { font-size: var(--text-meta); min-height: 24px; padding: 0 8px; border-radius: var(--radius-sm); }
+.public-book :is(.card-kicker, .tag) { font-size: var(--text-meta); min-height: 24px; padding: 0 9px; border-radius: var(--radius-pill); }
+.public-book .card-kicker, .reader-library-copy .card-kicker { background: var(--color-butter); color: var(--color-ink); }
+.public-book .tag-accent { background: var(--color-sky); color: var(--color-ink); }
 .public-book .card-kicker { max-width: 100%; margin: 0; overflow: hidden; text-overflow: ellipsis; }
 
 .public-book .card-body { display: -webkit-box; flex: none; margin: 0; overflow: hidden; color: var(--color-text-2); font-size: 15px; line-height: 1.7; overflow-wrap: anywhere; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
@@ -88,6 +90,10 @@ html[data-color-scheme="dark"] { --cover-shadow: 0 9px 20px -5px #0008, 0 1px 2p
   transition: background-color .15s;
 }
 .book-card-read:hover { background: var(--color-chip-bg); color: var(--color-primary); text-decoration: none; }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .book-card-read .ui-icon { transition: transform .18s; }
+  .book-card-read:hover .ui-icon { transform: translateX(3px); }
+}
 .book-card-read:active { background: var(--color-chip-bg); }
 .book-card-read .ui-icon { width: 16px; height: 16px; }
 .public-book-compact .book-card-foot { gap: 4px; padding: 0; }

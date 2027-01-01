@@ -3,8 +3,12 @@
 頁面載入之後的互動全走 API、不再重新載入，所以前端要用的網址、長度上限與文案
 在這裡一次組成 studio_cfg 交出去。文案表很長，另外放在 studio_texts。
 """
-from django.db.models import Prefetch, prefetch_related_objects
+from functools import partial
+
+from django.db.models import prefetch_related_objects
+from django.http import Http404
 from django.middleware.csrf import get_token
+from django.shortcuts import get_object_or_404
 from django.urls import reverse
 from django.utils.functional import cached_property
 
@@ -12,13 +16,15 @@ from audit.models import ActivityLog
 from audit.services import log_event
 from core.models import SiteConfiguration
 from core.task_return import issue_return_task, resolve_return_task, task_url
-from core.texts import site_text
+from core.texts import format_site_text, request_site_texts, site_text
 
 from .application.character_notes import CHARACTER_AI_NOTES_ESTIMATE_CHARS
 from .application.prompt_ideas import IDEA_ESTIMATE_CHARS, recover_stale_idea_batches
-from .chapter_publication import draft_matches_publication, unpublished_changes_annotation
+from .assignments import cards_with_assignments
+from .chapter_publication import unpublished_changes_annotation
 from .field_versions import field_versions
-from .idea_context import idea_story_version
+from .generation_tasks import generation_speeds
+from .idea_context import idea_generation_marker, idea_story_version
 from .journeys import TABS
 from .models import Chapter, Genre, PromptPresetField
 from .recaps import RECAP_ESTIMATE_CHARS, recap_estimate_for
@@ -61,8 +67,8 @@ _DETAIL_LIMITS = {
 }
 
 
-def open_workspace(request, book):
-    """作者進工作台時的收拾工作，回傳整本書的章節（不載入正文）。
+def open_workspace(request, book, chapter_id):
+    """作者進工作台時的收拾工作，回傳章節清單和目前章節。
 
     退回中斷的 AI 構想預扣、還原伺服器中斷造成的殭屍「生成中」章節；整本沒有章節時
     補一章空白的第一章（作者把唯一的一章刪掉之後就會走到這裡）。
@@ -70,10 +76,23 @@ def open_workspace(request, book):
     recover_stale_idea_batches(request.user)
     _restore_stale_generations(request, book)
     # 目錄在資料庫比對草稿與發布版，只有實際開啟的章節另外讀取正文與提示。
-    chapters = list(book.chapters.only(
-        "book_id", "order", "title", "volume", "status", "word_count", "model_used_id", "published_at", "scheduled_publish_at",
-    ).annotate(has_unpublished_changes=unpublished_changes_annotation()))
-    return chapters or [ensure_first_chapter(request, book)]
+    fields = (
+        "book_id", "order", "title", "volume", "status", "word_count", "updated_at",
+        "published_at", "scheduled_publish_at",
+    )
+    rows = book.chapters.annotate(
+        has_unpublished_changes=unpublished_changes_annotation(), in_progress=idea_generation_marker(),
+    )
+    chapters = list(rows.only(*fields)) or [ensure_first_chapter(request, book)]
+    index = next((i for i, row in enumerate(chapters) if row.pk == chapter_id), None)
+    if index is None:
+        raise Http404
+    # 章名、狀態、生成模型及正文從同一次讀取取得，避免跨分頁更新後混用兩個版本。
+    current = get_object_or_404(
+        rows.select_related("model_used").only(*fields, "prompt", "content", "model_used__name"), pk=chapter_id,
+    )
+    chapters[index] = current
+    return chapters, current
 
 
 def _restore_stale_generations(request, book):
@@ -100,10 +119,7 @@ def ensure_first_chapter(request, book):
         book=book, order=1, defaults={"title": site_text("book.untitled")},
     )
     if not created:
-        first.has_unpublished_changes = not draft_matches_publication(first)
         return first
-    # 補建的章節沒經過清單查詢的註記；還沒發布過，就是「有未發布的變更」。
-    first.has_unpublished_changes = True
     log_event(
         request=request,
         actor=request.user,
@@ -133,6 +149,12 @@ class StudioPage:
         self.chapters = chapters
         self.chapter = chapter
         self.site = SiteConfiguration.get()
+        self.text = partial(format_site_text, request_site_texts(request))
+        # 目錄、跳章選單、設定卡和前端設定共用章次及網址。
+        for row in chapters:
+            row.studio_no = row.format_number(self.text)
+            row.studio_url = reverse("books:studio_chapter", args=[book.pk, row.pk])
+            row.pick_label = f"{row.studio_no}〈{row.title}〉"
 
     @cached_property
     def models(self):
@@ -141,9 +163,9 @@ class StudioPage:
     @cached_property
     def selected_model(self):
         """作品選的模型還啟用就用它，被停用了退回第一顆啟用中的；一顆都沒有就是 None。"""
-        default = self.book.default_model
-        if default and default.is_active:
-            return default
+        for model in self.models:
+            if model.pk == self.book.default_model_id:
+                return model
         return self.models[0] if self.models else None
 
     @cached_property
@@ -177,7 +199,7 @@ class StudioPage:
         prefetch_related_objects([chapter], "prompt_details")
         return {
             "book": book,
-            "chapters": self._chapters_with_pick_labels(),
+            "chapters": self.chapters,
             "chapter": chapter,
             "genres": self._selectable_genres(),
             "models": self.models,
@@ -211,7 +233,7 @@ class StudioPage:
             "userId": self.user.pk,
             "bookId": book.pk,
             "bookTitle": book.title,
-            "chapterDisplayNo": chapter.display_no,
+            "chapterDisplayNo": chapter.studio_no,
             "siteName": self.site.site_name,
             "chapterId": chapter.pk,
             "chapterStatus": chapter.status,
@@ -233,12 +255,13 @@ class StudioPage:
                 {
                     "id": c.pk,
                     "status": c.status,
-                    "url": reverse("books:studio_chapter", args=[book.pk, c.pk]),
+                    "url": c.studio_url,
                 }
                 for c in self.chapters
             ],
             "urls": _api_urls(book, chapter),
             "defaultChars": self.site.default_chapter_chars,
+            "generationSpeeds": generation_speeds(self.user, self.models),
             "hasChapterCharacters": self.has_chapter_characters,
             "characterAiNotesEstimateChars": CHARACTER_AI_NOTES_ESTIMATE_CHARS,
             "autoRecap": book.auto_recap,
@@ -246,13 +269,15 @@ class StudioPage:
             "expandGrowth": EXPAND_GROWTH,
             "aiInstructionLimit": MAX_AI_INSTRUCTION_CHARS,
             "ideaEstimateChars": IDEA_ESTIMATE_CHARS,
-            "ideaStoryVersion": idea_story_version(book),
-            "ideaTexts": idea_texts(),
-            "aiComposerTexts": composer_texts(),
+            "ideaStoryVersion": idea_story_version(
+                book, chapters=self.chapters, characters=self.characters, props=self.props,
+            ),
+            "ideaTexts": idea_texts(self.text),
+            "aiComposerTexts": composer_texts(self.text),
             "characterPresetLabels": [preset.label for preset in self.character_presets],
             "propPresetLabels": [preset.label for preset in self.prop_presets],
             "detailLimits": _DETAIL_LIMITS,
-            "texts": ui_texts(),
+            "texts": ui_texts(self.text),
         }
 
     def _top_up_return(self) -> dict:
@@ -268,15 +293,8 @@ class StudioPage:
                 returned and returned.kind == "studio"
                 and returned.book_id == book.pk and returned.chapter_id == chapter.pk
             ),
-            "taskReturnSaveFailed": site_text("task_return.save_failed"),
+            "taskReturnSaveFailed": self.text("task_return.save_failed"),
         }
-
-    def _chapters_with_pick_labels(self):
-        for row in self.chapters:
-            # 新增角色與新增物件的兩份範本各列一次全部章節（其他卡片由 studio.js 複製），
-            # 章名先組好。
-            row.pick_label = f"{row.display_no}〈{row.title}〉"
-        return self.chapters
 
     def _selectable_genres(self):
         genres = list(Genre.objects.for_age(self.user).filter(is_active=True))
@@ -303,6 +321,7 @@ class StudioPage:
 
     def _button_labels(self) -> dict:
         """各個 AI 補完入口按鈕上的字。補完沒有固定費用（依實際產出的字數計），按鈕上不掛數字。"""
+        site_text = self.text
         return {
             # 提示欄空的是「擬」、已經有字是「補完」，由載入頁面時的本章提示決定。
             "suggest_label": (
@@ -334,13 +353,10 @@ def _editor_cards(parts, scope, presets):
 
     預設欄位由呼叫端查一次傳進來，不讓每張空白卡片各查一次。
     """
-    cards = list(parts.prefetch_related(
-        "prompt_details", Prefetch("chapters", queryset=Chapter.objects.only("pk")),
-    ))
+    cards = cards_with_assignments(parts)
     for card in cards:
         # 模板只能走屬性，掛在物件上比另外傳一個以 pk 為鍵的字典好取用
         card.detail_rows = prompt_rows(card.prompt_details.all(), scope, presets=presets)
-        card.chapter_ids = {c.pk for c in card.chapters.all()}
     return cards
 
 
@@ -357,6 +373,7 @@ def _api_urls(book, chapter) -> dict:
         "chapter": reverse("api:chapter", args=of_chapter),
         "promptSuggestions": reverse("api:prompt_suggestions", args=of_chapter),
         "generations": reverse("api:generations", args=of_chapter),
+        "sync": reverse("api:chapter_sync", args=of_chapter),
         "revisions": reverse("api:chapter_revisions", args=of_chapter),
         "publication": reverse("api:chapter_publication", args=of_chapter),
         "settingHistory": reverse("books:setting_history", args=of_book),

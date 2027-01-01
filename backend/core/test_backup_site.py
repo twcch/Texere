@@ -1,9 +1,13 @@
 """不讀取網站的實際資料，測試本機整站備份與還原。"""
+import os
+import shutil
 import sqlite3
+import subprocess
 from contextlib import closing
 from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest import skipUnless
 from unittest.mock import patch
 
 from django.conf import settings
@@ -24,6 +28,24 @@ class BackupSiteTests(SimpleTestCase):
 
     def run_command(self, *options):
         call_command("backup_site", *map(str, options), stdout=StringIO(), stderr=StringIO())
+
+    @skipUnless(shutil.which("age") and shutil.which("age-keygen"), "需安裝 age")
+    def test_developer_backup_uses_separate_key_and_new_name(self):
+        key = self.data / "test-key"
+        subprocess.run(["age-keygen", "-o", key], capture_output=True, check=True)
+        with closing(sqlite3.connect(self.db)) as db:
+            db.execute("CREATE TABLE test(value TEXT)")
+        plain = self.data / "custom.zip"
+        encrypted = self.data / "custom.zip.age"
+        with patch.dict(os.environ, TEXERE_BACKUP_IDENTITY=str(key)):
+            self.run_command("--output", plain)
+            self.assertFalse(plain.exists())
+            self.assertTrue(encrypted.is_file())
+            self.run_command("--verify", encrypted)
+            self.run_command("--restore", encrypted, self.data / "new")
+            with self.assertRaises(CommandError):
+                self.run_command("--output", plain)
+        self.assertTrue((self.data / "new/db.sqlite3").is_file())
 
     def test_live_backup_and_staged_restore_with_media(self):
         cover = self.media / "covers" / "封面.webp"

@@ -3,6 +3,8 @@ import re
 import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
+from io import BytesIO
 
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
@@ -14,13 +16,10 @@ from django.views.decorators.http import require_GET
 from core.api import api_error
 from core.texts import site_text
 
+from .manuscript import heading_text, manuscript_chapters
 from .manuscript_docx import DOCX_TYPE, docx_manuscript
 from .models import Chapter
 from .utils import own_book
-
-
-def _heading(value):
-    return " ".join(value.splitlines())
 
 
 def _markdown_text(value):
@@ -35,27 +34,23 @@ def _filename(title, extension):
     return f"{title or 'manuscript'}-稿件.{extension}"
 
 
-def _chapter_parts(chapter) -> tuple[str, str]:
-    """一章的標題與正文；草稿在標題上註明，還沒有內容的章節以說明文字代替。"""
-    heading = f"{_heading(chapter.display_no)}　{_heading(chapter.title)}"
-    if chapter.status == Chapter.Status.DRAFT:
-        heading += f"（{_heading(site_text('book.export_draft'))}）"
-    return heading, chapter.content or site_text("book.export_empty")
-
-
-def _plain_text(book, chapters) -> str:
-    sections = [_heading(book.title)]
-    sections += [heading + "\n\n" + content for heading, content in map(_chapter_parts, chapters)]
-    return "\n\n".join(sections) + "\n"
-
-
-def _markdown(book, chapters) -> str:
-    sections = ["# " + _markdown_text(_heading(book.title))]
-    sections += [
-        "## " + _markdown_text(heading) + "\n\n" + _markdown_text(content)
-        for heading, content in map(_chapter_parts, chapters)
-    ]
-    return "\n\n".join(sections) + "\n"
+def _text_manuscript(book, chapters, *, markdown=False) -> bytes:
+    """逐章編碼，不另建整本書的 Unicode 字串與章節字串列表。"""
+    output = BytesIO()
+    title = heading_text(book.title)
+    if markdown:
+        title = "# " + _markdown_text(title)
+    output.write(title.encode())
+    for heading, content in manuscript_chapters(chapters):
+        if markdown:
+            heading = "## " + _markdown_text(heading)
+            content = _markdown_text(content)
+        output.write(b"\n\n")
+        output.write(heading.encode())
+        output.write(b"\n\n")
+        output.write(content.encode())
+    output.write(b"\n")
+    return output.getvalue()
 
 
 @dataclass(frozen=True)
@@ -68,8 +63,8 @@ class ExportFormat:
 
 # 鍵同時是網址上的 format 參數與下載檔的副檔名。
 FORMATS = {
-    "txt": ExportFormat("text/plain; charset=utf-8", _plain_text),
-    "md": ExportFormat("text/markdown; charset=utf-8", _markdown),
+    "txt": ExportFormat("text/plain; charset=utf-8", _text_manuscript),
+    "md": ExportFormat("text/markdown; charset=utf-8", partial(_text_manuscript, markdown=True)),
     "docx": ExportFormat(DOCX_TYPE, docx_manuscript),
 }
 

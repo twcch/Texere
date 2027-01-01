@@ -95,6 +95,16 @@
           <select class="input" id="reader-typeface" data-reader-preference="font" aria-controls="reader-prose">
             <option value="serif">{% t "reader.settings_font_serif" %}</option>
             <option value="sans">{% t "reader.settings_font_sans" %}</option>
+            <option value="rounded">{% t "reader.font_rounded" %}</option>
+            <option value="kai">{% t "reader.font_kai" %}</option>
+          </select>
+        </label>
+        <label for="reader-tone">{% t "reader.tone" %}
+          <select class="input" id="reader-tone" data-reader-preference="tone" aria-controls="reader-prose">
+            <option value="default">{% t "reader.tone_default" %}</option>
+            <option value="honey">{% t "reader.tone_honey" %}</option>
+            <option value="sage">{% t "reader.tone_sage" %}</option>
+            <option value="night">{% t "reader.tone_night" %}</option>
           </select>
         </label>
         <label for="reader-line-height">{% t "reader.settings_line_height" %}
@@ -156,7 +166,8 @@
              data-cleared-text="{% t 'reader.resume_cleared' %}" data-unavailable-text="{% t 'reader.resume_unavailable' %}">
       <p class="reading-resume-title">{% t "reader.resume_title" %}<span data-reading-resume-target></span></p>
       <p class="reading-resume-note">{% if reading_sync_enabled %}{% t "reader_library.sync_note" %}{% else %}{% t "reader.resume_note" %}{% endif %}</p>
-      {% if reading_sync_enabled %}<p class="reading-resume-note reading-sync-status" data-reading-sync-status role="status" aria-live="polite" tabindex="-1">{% t "reader_library.sync_loading" %}</p>{% endif %}
+      {% if reading_sync_enabled %}<p class="reading-resume-note reading-sync-status" data-reading-sync-status role="status" aria-live="polite" tabindex="-1">{% t "reader_library.sync_loading" %}</p>
+      <p class="reading-resume-note" data-reading-clear-note hidden>{% t "reading_calendar.removal" %}</p>{% endif %}
       <div class="reading-resume-actions">
         {% if reading_sync_enabled %}<button type="button" class="btn btn-secondary" hidden data-reading-retry>{% t "reader.sync_retry" %}</button>{% endif %}
         <a class="btn btn-secondary" data-reading-resume-link hidden>{% t "reader.resume_continue" %}</a>
@@ -187,11 +198,22 @@
         </header>
         {% for para in chapter.paragraphs %}<p class="reader-para">{{ para }}</p>{% endfor %}
         <div class="reading-end" aria-hidden="true">
-          <svg width="42" height="25" viewBox="0 0 42 25" fill="currentColor">
-            <path d="M21 22Q8 22 3 9Q18 10 21 22M21 22Q34 22 39 9Q24 10 21 22M21 19Q14 10 21 1Q28 10 21 19"/>
+          <svg width="30" height="28" viewBox="0 0 30 28" fill="currentColor">
+            <ellipse cx="4" cy="12" rx="2.8" ry="4" transform="rotate(-26 4 12)"/>
+            <ellipse cx="11" cy="6" rx="3.1" ry="4.4" transform="rotate(-10 11 6)"/>
+            <ellipse cx="19" cy="6" rx="3.1" ry="4.4" transform="rotate(10 19 6)"/>
+            <ellipse cx="26" cy="12" rx="2.8" ry="4" transform="rotate(26 26 12)"/>
+            <path d="M5 22c0-3 5-10 10-10s10 7 10 10c0 7-7 3-10 3S5 29 5 22Z"/>
           </svg>
         </div>
       </article>
+      {% if reading_sync_enabled %}
+      <div class="reading-finish-actions">
+        <button type="button" class="btn btn-secondary" data-reading-finish hidden
+                data-done="{% t 'reader.finished_chapter' %}" aria-live="polite">{% t "reader.finish_chapter" %}</button>
+        <a class="btn btn-secondary" href="{% url 'books:reading_library' %}?tab=calendar">{% t "reading_calendar.title" %}</a>
+      </div>
+      {% endif %}
       <nav class="reading-pagination" aria-label="{% t 'reader.jump_label' %}">
         {% if current > 1 %}
           <a class="btn btn-secondary" data-reader-nav="prev" aria-keyshortcuts="ArrowLeft" href="{{ links.previous }}">{% t "reader.prev" %}</a>

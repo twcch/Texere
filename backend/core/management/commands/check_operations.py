@@ -11,6 +11,7 @@ from django.core.management.base import BaseCommand, CommandError
 from audit.models import ActivityLog
 from audit.services import log_event
 from core.operations import operations_report
+from ops.metrics import health, last_sample
 
 NOTICE_ACTION = "operations.alert_sent"
 
@@ -29,6 +30,7 @@ class Command(BaseCommand):
         if not 1 <= hours <= 168:
             raise CommandError("--hours 必須介於 1 和 168。")
         report = operations_report(lambda label: apps.get_model(label).objects.all(), hours=hours)
+        report["sections"].append(health(last_sample(), report["generated_at"]))
         metrics = [item for section in report["sections"] for item in section["metrics"]]
         alerts = {item["key"]: item for item in metrics if item["alert"]}
         if options["json"]:

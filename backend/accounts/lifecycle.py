@@ -7,7 +7,7 @@ from django.contrib.auth.hashers import make_password
 from django.core.cache import cache
 from django.core.exceptions import PermissionDenied
 from django.db import DatabaseError, transaction
-from django.db.models import Prefetch
+from django.db.models import Case, Exists, F, OuterRef, Prefetch, Value, When
 from django.utils import timezone
 
 from audit.models import ActivityLog
@@ -20,9 +20,9 @@ MESSAGE_FIELDS = ("role", "content", "model_name", "charged_credits", "created_a
 
 
 def deactivate_account(request, user) -> bool:
-    """只把 is_active 關掉；條件式更新讓重送或並行只生效一次。回傳這次有沒有改到。"""
+    """只停用仍有效且密碼未變的帳號；條件式更新讓重送或並行只生效一次。"""
     with transaction.atomic():
-        changed = User.objects.filter(pk=user.pk, is_active=True).update(is_active=False)
+        changed = User.objects.filter(pk=user.pk, is_active=True, password=user.password).update(is_active=False)
         if changed:
             from books.catalog_cache import bump_catalog_version
 
@@ -41,7 +41,7 @@ def claim_export_slot(user) -> bool:
 
 
 def _rows(queryset, *fields):
-    return [dict(zip(fields, row)) for row in queryset.values_list(*fields)]
+    return list(queryset.values(*fields).iterator())
 
 
 def _prompt_details(owner) -> list[dict]:
@@ -152,35 +152,68 @@ def _exported_conversations(user) -> list[dict]:
     ]
 
 
+def _reading_book_title(user):
+    """保留會員的閱讀紀錄與順序。自己的作品以外，只附上目前可列入書櫃的書名。"""
+    from books.models import Book
+
+    listed = Book.objects.listed_for(user).filter(pk=OuterRef("book_id"))
+    return Case(
+        When(book__owner=user, then="book__title"),
+        When(Exists(listed), then="book__title"),
+        default=Value(""),
+    )
+
+
 def _exported_bookmarks(user) -> list[dict]:
     from books.reader_models import BookBookmark
 
-    bookmarks = BookBookmark.objects.filter(user=user).select_related("book")
-    return [{"book": row.book.title, "created_at": row.created_at} for row in bookmarks]
+    bookmarks = BookBookmark.objects.filter(user=user).values_list(_reading_book_title(user), "created_at")
+    return [{"book": title, "created_at": created_at} for title, created_at in bookmarks.iterator()]
 
 
 def _exported_reading_progress(user) -> list[dict]:
+    from books.models import Book
     from books.reader_models import ReadingProgress
 
+    # 進度的兩個外鍵可能指向不同作品，作者自己的草稿章名也要先確認歸屬。
+    visible = Book.objects.for_age(user).readable_by(user).filter(pk=OuterRef("book_id"))
+    chapter_title = Case(
+        When(chapter__book_id=F("book_id"), book__owner=user, then="chapter__title"),
+        When(
+            Exists(visible), chapter__book_id=F("book_id"), chapter__published_at__isnull=False,
+            then="chapter__published_title",
+        ),
+        default=Value(""),
+    )
     progress = ReadingProgress.objects.filter(user=user).values_list(
-        "book__title", "chapter__title", "ratio", "updated_at",
+        _reading_book_title(user), chapter_title, "ratio", "updated_at",
     )
     return [
-        {"book": book, "chapter": chapter or "", "ratio": ratio, "updated_at": updated_at}
-        for book, chapter, ratio, updated_at in progress
+        {"book": book, "chapter": chapter, "ratio": ratio, "updated_at": updated_at}
+        for book, chapter, ratio, updated_at in progress.iterator()
     ]
+
+
+def _exported_reading_calendar(user) -> list[dict]:
+    from books.reading_calendar import readable_activity
+
+    rows = readable_activity(user).order_by("day", "chapter_id").values_list(
+        "day", "chapter__book__title", "chapter__published_title",
+    )
+    return [{"day": day, "book": book, "chapter": title} for day, book, title in rows]
 
 
 def _exported_reading_lists(user) -> list[dict]:
     from books.list_models import ReadingList, ReadingListItem
 
+    items = ReadingListItem.objects.only("reading_list").annotate(export_title=_reading_book_title(user))
     reading_lists = ReadingList.objects.filter(user=user).prefetch_related(
-        Prefetch("items", queryset=ReadingListItem.objects.select_related("book")),
+        Prefetch("items", queryset=items, to_attr="export_items"),
     )
     return [
         {
             "title": row.title, "description": row.description, "is_public": row.is_public,
-            "books": [item.book.title for item in row.items.all()],
+            "books": [item.export_title for item in row.export_items],
         }
         for row in reading_lists
     ]
@@ -188,10 +221,12 @@ def _exported_reading_lists(user) -> list[dict]:
 
 def account_export(user) -> dict:
     """會員自己的資料副本：只含本人建立或屬於本人的紀錄，不含雜湊密碼、備援碼或他人內容。"""
+    from books.recommendations import saved_preferences
     from payments.models import PaymentOrder
 
     books = _exported_books(user)
     conversations = _exported_conversations(user)
+    personalized, genres = saved_preferences(user)
     return {
         "exported_at": timezone.now(),
         "profile": {
@@ -202,7 +237,9 @@ def account_export(user) -> dict:
         "books": books,
         "chat_conversations": conversations,
         "bookmarks": _exported_bookmarks(user),
+        "discovery_preferences": {"enabled": personalized, "genre_ids": sorted(genres)},
         "reading_progress": _exported_reading_progress(user),
+        "reading_calendar": _exported_reading_calendar(user),
         "reading_lists": _exported_reading_lists(user),
         "credit_transactions": _rows(
             CreditTransaction.objects.filter(user=user),

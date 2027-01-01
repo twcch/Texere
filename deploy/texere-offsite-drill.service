@@ -1,0 +1,23 @@
+[Unit]
+OnFailure=texere-alert@%n.service
+Description=Download and verify the newest encrypted Texere backup from GCS
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/texere-backup --scheduled-cloud
+TimeoutStartSec=2h
+UMask=0077
+Environment=TMPDIR=/var/tmp
+Nice=10
+IOSchedulingClass=idle
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectControlGroups=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+CapabilityBoundingSet=

@@ -33,6 +33,7 @@ function harness({ stored = {}, blocked = false, empty = false,
   const output = element(), decrease = element({ readerFontStep: '-1' }), increase = element({ readerFontStep: '1' });
   const font = element({ readerPreference: 'font' }), line = element({ readerPreference: 'line' });
   const width = element({ readerPreference: 'width' });
+  const tone = element({ readerPreference: 'tone' });
   const jump = element(), chapterSelect = element(), go = element();
   chapterSelect.options = [
     { value: '/books/1/read/1/?from=mine' }, { value: '/books/1/read/2/?from=mine' },
@@ -46,7 +47,7 @@ function harness({ stored = {}, blocked = false, empty = false,
     '[data-reader-nav="prev"]': prev, '[data-reader-nav="next"]': next, '[data-reader-keyboard-hint]': hint,
   };
   root.querySelector = selector => selectors[selector] || null;
-  root.querySelectorAll = () => [font, line, width];
+  root.querySelectorAll = () => [font, line, width, tone];
   controls.querySelectorAll = () => [decrease, increase];
   controls.querySelector = selector => selector === '[data-reader-font-value]' ? output : toggle;
   jump.querySelector = selector => selector === '[data-reader-jump-select]' ? chapterSelect : go;
@@ -63,7 +64,7 @@ function harness({ stored = {}, blocked = false, empty = false,
     document: { querySelector: () => root }, window,
   });
   return {
-    root, controls, panel, toggle, reset, output, decrease, increase, font, line, width,
+    root, controls, panel, toggle, reset, output, decrease, increase, font, line, width, tone,
     jump, chapterSelect, go, state, navigations, localStorage, prev, next, hint,
     fire(event, data = {}) { events.get(event)?.(data); },
     listens(event) { return events.has(event); },
@@ -105,13 +106,27 @@ test('preferences and reset persist only appearance, leaving reading progress un
   page.font.value = 'sans'; page.font.fire('change');
   page.line.value = 'compact'; page.line.fire('change');
   page.width.value = 'wide'; page.width.fire('change');
-  assert.deepEqual(JSON.parse(page.state.get('texere.readerSettings')), { font: 'sans', line: 'compact', width: 'wide' });
+  page.tone.value = 'night'; page.tone.fire('change');
+  assert.deepEqual(JSON.parse(page.state.get('texere.readerSettings')), { font: 'sans', line: 'compact', width: 'wide', tone: 'night' });
   page.increase.fire('click');
   page.reset.fire('click');
   assert.equal(page.output.textContent, '18 px');
-  assert.deepEqual(JSON.parse(page.state.get('texere.readerSettings')), { font: 'serif', line: 'comfortable', width: 'standard' });
+  assert.deepEqual(JSON.parse(page.state.get('texere.readerSettings')), { font: 'serif', line: 'comfortable', width: 'standard', tone: 'default' });
+  assert.equal(page.root.dataset.readerTone, 'default');
   assert.equal(page.state.get('texere.reading.anonymous.1'), 'existing-progress');
   assert.equal(page.state.size, 3);
+});
+
+test('paper tones and local typefaces restore, sync across tabs and reject invalid values', () => {
+  const page = harness({ stored: { 'texere.readerSettings': JSON.stringify({ tone: 'honey', font: 'rounded' }) } });
+  assert.equal(page.root.dataset.readerTone, 'honey');
+  assert.equal(page.root.style['--reader-typeface'], 'var(--font-playful)');
+  page.fire('storage', { key: 'texere.readerSettings', newValue: JSON.stringify({ tone: 'sage', font: 'kai' }) });
+  assert.equal(page.tone.value, 'sage');
+  assert.match(page.root.style['--reader-typeface'], /BiauKai/);
+  page.fire('storage', { key: 'texere.readerSettings', newValue: JSON.stringify({ tone: ['night'], font: 'url(secret)' }) });
+  assert.equal(page.root.dataset.readerTone, 'default');
+  assert.equal(page.font.value, 'serif');
 });
 
 test('inline settings opens accessibly and Escape returns focus to its trigger', () => {

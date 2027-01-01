@@ -12,6 +12,7 @@
   <header class="story-heading">
     <div><p>{{ book.title }}</p><h1>{% t "story.title" %}</h1></div>
     <a class="btn btn-secondary" href="{% url 'books:studio' book.pk %}">{% t "story.back" %}</a>
+    <img class="story-train" src="{% static_v 'images/editorial/woodland.svg' %}" width="330" height="110" alt="">
   </header>
   <nav aria-label="{% t 'story.title' %}" class="story-nav">
     <a href="?section=review{% if chapter_id %}&amp;chapter={{ chapter_id }}{% endif %}"{% if section == "review" %} aria-current="page"{% endif %}>{% t "story.review" %}</a>
@@ -28,6 +29,9 @@
 {% block scripts %}
 {% if section == "review" %}
 {% include "books/partials/story_messages.html" %}
+<script src="{% static_v 'js/generation-time.js' %}" nonce="{{ csp_nonce }}"></script>
 <script src="{% static_v 'js/story-tools.js' %}" nonce="{{ csp_nonce }}"></script>
+{% elif section == "cast" and network %}
+<script src="{% static_v 'js/cast-map.js' %}" nonce="{{ csp_nonce }}"></script>
 {% endif %}
 {% endblock %}

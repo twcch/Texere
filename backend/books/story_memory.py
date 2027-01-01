@@ -4,6 +4,7 @@ from heapq import nlargest
 
 from django.db.models import Q
 
+from .assignments import assigned_chapter_ids
 from .story_models import CharacterLink
 
 
@@ -12,13 +13,20 @@ def _focus(chapter):
 
 
 def relevant_cast(characters, chapter):
-    """主角、明確指定出場者和本章點名者優先。沒有線索時保留原有順序的前四人。"""
+    """從本章候選人中優先選主角、指定出場者及點名者。沒有線索時保留原有順序的前四人。"""
     focus = _focus(chapter)
     selected, others = [], []
     for person in characters:
-        if not person.appears_in(chapter):
+        if person.is_lead:
+            selected.append(person)
             continue
-        if person.is_lead or person.chapters.all() or person.name.casefold() in focus:
+        assigned = getattr(person, "assigned_here", None)
+        if assigned is None:  # 工作台傳入的角色已經預載出場章節。
+            chapter_ids = assigned_chapter_ids(person)
+            if chapter_ids and chapter.pk not in chapter_ids:
+                continue
+            assigned = bool(chapter_ids)
+        if assigned or person.name.casefold() in focus:
             selected.append(person)
         else:
             others.append(person)

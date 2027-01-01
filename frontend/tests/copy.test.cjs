@@ -31,6 +31,11 @@ function element() {
     querySelector(selector) { return this.querySelectorAll(selector)[0] || null; },
     querySelectorAll(selector) { return this.children.filter(child => selector === '.' + child.className); },
     appendChild(child) { this.children.push(child); child.parent = this; },
+    replaceChildren(...children) {
+      for (const child of this.children) child.parent = null;
+      this.children = [];
+      for (const child of children) this.appendChild(child);
+    },
     get lastElementChild() { return this.children.at(-1) || null; },
     insertAdjacentElement(position, other) { return other; },
     remove() { if (this.parent) this.parent.children = this.parent.children.filter(child => child !== this); },
@@ -807,6 +812,75 @@ test('streamed paragraphs that did not change keep their elements, and a shorter
   await settled(); await settled();
   assert.deepEqual(content.children.map(p => p.textContent), ['第一段']);
   assert.equal(page.node('content-editor').value, '第一段');
+});
+
+test('streaming 500 paragraphs never rescans previous paragraphs or copies each partial draft to the editor', async () => {
+  const deltas = Array.from({ length: 500 }, (_, i) => ({ delta: '第' + i + '段：海風吹過港口。今天我們去看燈塔。\n' }));
+  const page = pageHarness('studio', {
+    transport: () => Promise.resolve(eventResponse([...deltas, { done: true, words: 2500, model: 'demo' }])),
+  });
+  let reads = 0, writes = 0, value = '';
+  const create = page.document.createElement;
+  page.document.createElement = tag => {
+    const el = create(tag);
+    if (tag === 'p') {
+      let text = '';
+      Object.defineProperty(el, 'textContent', {
+        get() { reads += 1; return text; }, set(v) { text = v; },
+      });
+    }
+    return el;
+  };
+  Object.defineProperty(page.node('content-editor'), 'value', {
+    get() { return value; }, set(v) { writes += 1; value = v; },
+  });
+  page.node('generate-btn').dispatch('click');
+  await settled(); await settled();
+  assert.equal(page.node('chapter-content').children.length, deltas.length);
+  assert.equal(reads, 0);
+  assert.equal(writes, 1);
+  assert.equal(value, deltas.map(event => event.delta).join(''));
+});
+
+test('streaming preserves split indentation and inline spaces, skips blank lines and ignores late deltas', async () => {
+  const chunks = ['  ', '\n', ' \t', '甲', '  ', '乙\n\n', '　', '\n', '<p>末尾', '👀'];
+  const page = pageHarness('studio', {
+    transport: () => Promise.resolve(eventResponse([
+      ...chunks.map(delta => ({ delta })), { done: true, words: 9, model: 'demo' }, { delta: '多餘文字' },
+    ])),
+  });
+  const create = page.document.createElement;
+  page.document.createElement = tag => {
+    const el = create(tag);
+    if (tag === 'p') el.firstChild = { appendData(text) { el.textContent += text; } };
+    return el;
+  };
+  page.node('generate-btn').dispatch('click');
+  await settled(); await settled();
+  const paragraphs = page.node('chapter-content').children;
+  assert.deepEqual(paragraphs.map(p => p.textContent), [' \t甲  乙', '<p>末尾👀']);
+  assert.deepEqual(paragraphs.map(p => p.dataset.paraIndex), ['0', '1']);
+  assert.equal(page.node('content-editor').value, chunks.join(''));
+});
+
+test('a pending paint cannot overwrite a corrected server draft after the stream ends', async () => {
+  const page = pageHarness('studio', {
+    transport: () => Promise.resolve(eventResponse([
+      { delta: '前段' }, { delta: '\n捨棄' }, { error: '已停止', status: 'draft', content: '前段' },
+    ])),
+  });
+  const frames = [];
+  page.window.requestAnimationFrame = cb => frames.push(cb);
+  const writes = [];
+  Object.defineProperty(page.node('content-editor'), 'value', {
+    get() { return writes.at(-1) || ''; }, set(text) { writes.push(text); },
+  });
+  page.node('generate-btn').dispatch('click');
+  await settled(); await settled();
+  assert.equal(frames.length, 1);
+  frames.forEach(cb => cb());
+  assert.deepEqual(page.node('chapter-content').children.map(p => p.textContent), ['前段']);
+  assert.deepEqual(writes, ['前段']);
 });
 
 test('studio status updates distinguish blank copy from a missing message and format the fallback', async () => {
@@ -1957,6 +2031,27 @@ test('edit mode is remembered per chapter and a double-click puts the caret at t
   assert.deepEqual(selection, [7, 7], 'caret lands after the indentation of the second paragraph');
   assert.equal(storage.get('texere:studio-editing:123:7'), '1');
   assert.equal(page.node('content-editor-count').textContent, '目前 9 字', 'spaces and line breaks are not counted');
+});
+
+test('studio does not send half-composed IME input and also commits on blur without compositionend', async () => {
+  for (const event of ['compositionend', 'blur']) {
+    const page = pageHarness('studio', { realAutosave: true, texts: EDIT_TEXTS });
+    const editor = page.node('content-editor');
+    editor.value = '午後';
+    editor.dispatch('input');
+    editor.dispatch('compositionstart');
+    editor.value = '午後ㄌ';
+    editor.dispatch('input');
+    page.runTimers();
+    await settled();
+    assert.deepEqual(page.requests, []);
+    assert.equal(await page.window.Texere.workspace.flush(), false);
+    editor.value = '午後雷雨';
+    editor.dispatch(event);
+    page.runTimers();
+    await settled();
+    assert.deepEqual(page.requests.map(r => JSON.parse(r.init.body).content), ['午後雷雨']);
+  }
 });
 
 test('Ctrl or Cmd+S saves immediately instead of opening the browser save dialog, but not while composing', async () => {

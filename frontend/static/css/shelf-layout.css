@@ -2,16 +2,18 @@
 .reader-library-page .reader-library-results { align-items: center; flex-wrap: wrap; }
 .shelf-view-tools, .shelf-layout, .shelf-layout button { display: flex; align-items: center; }
 .shelf-view-tools { flex-wrap: wrap; gap: 10px 20px; }
-.shelf-layout { gap: 2px; padding: 3px; border-radius: var(--radius-md); background: var(--color-surface); border: 1px solid var(--color-divider); }
+.shelf-layout { gap: 2px; padding: 3px; border-radius: var(--radius-pill); background: var(--color-surface); border: 1px solid var(--color-divider); }
 .shelf-layout button {
   justify-content: center; gap: 7px; min-width: var(--tap-min); min-height: var(--tap-min); padding: 0 12px;
-  border: 0; border-radius: var(--radius-sm); background: none; color: var(--color-text-2); font: 500 14px/1.4 var(--font-body);
+  border: 0; border-radius: var(--radius-pill); background: none; color: var(--color-text-2); font: 500 14px/1.4 var(--font-body);
 }
 .shelf-layout button:is(:hover, :focus-visible) { color: var(--color-primary); background: var(--color-primary-soft); }
 .shelf-layout button[aria-pressed="true"] { background: var(--color-action-bg); color: var(--color-on-action); font-weight: 700; }
 .shelf-layout svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-linecap: round; stroke-width: 1.8; }
 .author-library .library-list-heading { align-items: center; justify-content: flex-start; }
 .author-library .shelf-layout { margin-left: auto; }
+.author-library .library-list-heading h2, .author-library .book-row .card-title { font-family: var(--font-playful); color: var(--color-ink); }
+.author-library .book-row .card-kicker { background: var(--color-butter); color: var(--color-ink); }
 
 #shelf-results:is([data-layout="list"], [data-layout="compact"]) { grid-template-columns: minmax(0, 1fr); }
 @media (min-width: 760px) {
@@ -107,7 +109,7 @@
   #shelf-results[data-layout="grid"] .public-book:only-child .book-card-copy { gap: 6px; }
   #shelf-results[data-layout="grid"] :is(.public-book, .reader-library-card):only-child :is(.card-body, .reader-library-blurb) { -webkit-line-clamp: 2; }
   #shelf-results[data-layout="grid"] .public-book:only-child .book-card-update { display: none; }
-  #shelf-results[data-layout="grid"] .book-card-read { width: 100%; background: var(--color-primary-soft); margin-top: 4px; }
+  #shelf-results[data-layout="grid"] .book-card-read { width: 100%; background: var(--color-mint); margin-top: 4px; }
   #shelf-results[data-layout="grid"] .reader-library-actions :is(form, .btn) { width: 100%; }
   #shelf-results[data-layout="list"] .public-book { grid-template-columns: clamp(90px, 28vw, 122px) minmax(0, 1fr); }
   #shelf-results[data-layout="list"] .book-card-copy { gap: 4px; }
@@ -157,6 +159,11 @@
   #shelf-results[data-layout="grid"] .book-row .card-meta { gap: 4px; font-size: 12px; }
 }
 @media (max-width: 640px) {
+  .author-library .library-platform-heading .discovery-heading-actions .btn { width: auto; }
+  .author-library .library-platform-heading .page-hero-mascot,
+  .reader-library-heading:has(.page-hero-actions) .page-hero-mascot {
+    width: min(50%, 228px); opacity: .9;
+  }
   /* 將移動按鈕放在自己的封面下方，保留整列給創作操作。 */
   #shelf-results[data-layout="list"] .author-book-card:has(.book-reorder) { grid-template-columns: 92px minmax(0, 1fr); grid-template-rows: auto 1fr auto; gap: 10px 14px; }
   #shelf-results[data-layout="list"] .author-book-card:has(.book-reorder) .library-book-cover { grid-column: 1; width: 100%; }
@@ -174,7 +181,9 @@
 }
 .author-library .library-balance .wallet-icon { fill: var(--honey); }
 .author-library .library-balance .balance-number { color: var(--honey); margin: 6px 0 14px; }
+.author-library .library-balance .balance-details { border-top: 2px dashed #ffffff42; padding-top: 8px; }
 .author-library .library-balance .balance-details > div { border-color: #ffffff26; }
 .author-library .library-balance .balance-details dt { color: #c6ded0; }
-.author-library .library-balance .btn { background: var(--honey); border-color: transparent; color: var(--forest); }
+.author-library .library-balance .btn { background: var(--honey); border-color: transparent; color: var(--forest); box-shadow: 0 3px 0 #b27926; }
 .author-library .library-balance .btn:hover { background: #ffdf9e; }
+.author-library .library-balance .btn:active { box-shadow: none; }

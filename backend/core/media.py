@@ -83,11 +83,40 @@ def process_avatar(uploaded) -> ContentFile:
     return process_image(uploaded, size=AVATAR_SIZE, min_size=AVATAR_MIN_SIZE)
 
 
+COVER_WIDTHS = (240, 480)
+
+
+def cover_variants(name):
+    if name.startswith("covers/") and name.endswith(".webp"):
+        for width in COVER_WIDTHS:
+            yield width, f"{name[:-5]}-{width}.webp"
+
+
+def prepare_cover_variants(storage, name):
+    """只處理本站已驗證的封面。原檔與縮圖共用檔名前綴，換圖時可一併清除。"""
+    missing = [(w, path) for w, path in cover_variants(name) if not storage.exists(path)]
+    if not missing:
+        return False
+    with storage.open(name, "rb") as source, Image.open(source) as image:
+        if image.format != "WEBP" or image.size != COVER_SIZE:
+            return False
+        for width, path in missing:
+            small = image.resize((width, width * 3 // 2), Image.Resampling.LANCZOS)
+            buffer = BytesIO()
+            small.save(buffer, "WEBP", quality=80, method=4)
+            saved = storage.save(path, ContentFile(buffer.getvalue()))
+            if saved != path:
+                storage.delete(saved)  # 其他工作已先產生同一張圖
+    return True
+
+
 def delete_file(field_file) -> None:
     """換圖或移除時刪掉舊檔；檔案不在也不算錯。"""
     try:
         if field_file and field_file.name:
             field_file.storage.delete(field_file.name)
+            for _, path in cover_variants(field_file.name):
+                field_file.storage.delete(path)
     except OSError:
         pass
 
@@ -104,6 +133,8 @@ def replace_image(instance, field_name, content, *, queryset):
     if content is not None:
         new_name = storage.save(field.generate_filename(instance, content.name), content)
     try:
+        if field_name == "cover_image" and new_name:
+            prepare_cover_variants(storage, new_name)
         with transaction.atomic(using=queryset.db, durable=True):
             current = queryset.only(field_name).get(pk=instance.pk)
             old_file = getattr(current, field_name)

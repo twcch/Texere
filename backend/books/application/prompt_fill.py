@@ -103,7 +103,7 @@ def run_prompt_fill(request, target: PromptFillTarget) -> JsonResponse:
         return api_error("no_model", site_text("errors.no_model"), 400)
     # 補完是一次性的模型呼叫，也佔執行緒；名額滿時不預扣、不留稽核。
     try:
-        release_slot = acquire_generation_slot(request.user.pk)
+        release_slot = acquire_generation_slot(request.user.pk, request)
     except SlotUnavailable as exc:
         return busy_response(exc)
     try:

@@ -10,7 +10,15 @@
 """
 from django.urls import path
 
-from . import avatar_views, email_views, lifecycle_views, recovery_views, support_views, views
+from . import (
+    avatar_views,
+    email_views,
+    lifecycle_views,
+    recovery_views,
+    security_views,
+    support_views,
+    views,
+)
 
 app_name = "accounts"
 
@@ -22,6 +30,10 @@ urlpatterns = [
     path("logout/", views.InkLogoutView.as_view(), name="logout"),
     path("register/", views.register, name="register"),
     path("my/account/", views.account, name="account"),
+    path("my/account/admin-verify/", security_views.admin_verify, name="admin_verify"),
+    path("my/account/devices/", security_views.devices, name="devices"),
+    path("my/account/devices/revoke/", security_views.revoke_device, name="revoke_others"),
+    path("my/account/devices/<uuid:device_id>/revoke/", security_views.revoke_device, name="revoke_device"),
     path("my/account/birth-date/", views.complete_birth_date, name="complete_birth_date"),
     path("my/account/deactivate/", lifecycle_views.deactivate, name="deactivate"),
     path("my/account/export/", lifecycle_views.export_data, name="export_data"),

@@ -5,7 +5,7 @@
 chat() 在沒登入或功能關掉時直接回空 dict。
 """
 from .models import SiteConfiguration
-from .texts import site_text
+from .texts import format_site_text, request_site_texts
 
 
 def security(request):
@@ -30,6 +30,7 @@ def site(request):
     config = SiteConfiguration.get()
     from accounts.auth_navigation import auth_navigation
 
+    request._texere_chat_enabled = config.chat_enabled
     return {
         **auth_navigation(request, config),
         "site_config": {
@@ -81,8 +82,12 @@ def chat(request):
     user = getattr(request, "user", None)
     if user is None or not user.is_authenticated:
         return {}
-    if not SiteConfiguration.get().chat_enabled:
+    enabled = getattr(request, "_texere_chat_enabled", None)
+    if enabled is None:
+        enabled = SiteConfiguration.get().chat_enabled
+    if not enabled:
         return {}
+    texts = request_site_texts(request)
     return {
-        "chat_texts": {key: site_text(text_key) for key, text_key in CHAT_TEXT_KEYS.items()},
+        "chat_texts": {key: format_site_text(texts, text_key) for key, text_key in CHAT_TEXT_KEYS.items()},
     }

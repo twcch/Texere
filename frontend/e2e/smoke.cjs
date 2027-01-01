@@ -17,6 +17,9 @@ async function smoke() {
   });
   page.on('console', msg => {
     if (!['warning', 'error'].includes(msg.type())) return;
+    // Chrome 拒絕 Django 5.2 RelatedObjectLookups.js 的舊式彈窗清理事件。
+    if (new URL(page.url()).pathname === '/admin/finops/dailyreport/' &&
+        msg.text() === 'Permissions policy violation: unload is not allowed in this document.') return;
     if (msg.text().startsWith('Failed to load resource:') &&
         /net::ERR_FAILED|409 \(Conflict\)/.test(msg.text())) return; // Intentional network failure and stale PATCH below.
     errors.push(msg.text().slice(0, 200));
@@ -50,6 +53,9 @@ async function smoke() {
     await page.waitForURL(url => !url.pathname.startsWith('/login/'));
     await page.goto('/my/account/');
     await check('account');
+    await click('a[href="/my/account/devices/"]');
+    await page.waitForURL('**/my/account/devices/');
+    await check('login-devices');
     await page.goto('/support-packs/');
     await check('plans');
     await page.goto('/my/reading/');
@@ -167,12 +173,14 @@ async function smoke() {
     await check('recovered');
     await click('[data-story-preview]');
     await el('#story-preview [data-preview-details]').waitFor();
-    assert.match(await el('#story-preview [data-cost]').innerText(), /credit/);
+    assert.match(await el('#story-preview [data-cost]').innerText(), /credit.*分鐘/s);
     await check('preview');
     await click('#story-preview [data-close-story]');
     await page.locator('#content-editor').evaluate(input => input.setSelectionRange(3, 6));
     await click('#story-edit');
     await click('#story-edit-form [type=submit]');
+    await el('#story-edit-form [data-confirm-story]').waitFor();
+    assert.match(await el('#story-edit-form [role=status]').innerText(), /分鐘/);
     await click('#story-edit-form [data-confirm-story]');
     await el('#story-apply').waitFor();
     await check('rewrite');
@@ -190,6 +198,9 @@ async function smoke() {
     await el('.story-calendar li[aria-current=date]').waitFor();
     assert.equal(await page.locator('.story-calendar li').count(), 28);
     await check('calendar');
+    await page.fill('input[name=goal]', '600');
+    await click('.story-stack [type=submit]');
+    assert.equal(await page.inputValue('input[name=goal]'), '600');
     await page.goto('/my/books/' + process.env.SMOKE_BOOK + '/story/?section=cast');
     await page.fill('[name=label]', '同學');
     await click('button[value=link]');
@@ -297,6 +308,23 @@ async function smoke() {
     assert.equal(await writer.inputValue(sampleText), '帆船離岸，夕陽正紅。');
     await writer.close();
     await check('sample-conflict');
+    await context.clearCookies();
+    await page.goto('/admin/login/');
+    await page.fill('[name=username]', 'ops');
+    await page.fill('[name=password]', process.env.SMOKE_PASSWORD);
+    await click('#login-form [type=submit]');
+    await el('#operations-live').waitFor();
+    await check('operations-mobile');
+    await page.setViewportSize({width: 1360, height: 960});
+    const updated = page.waitForResponse(r => r.url().endsWith('/admin/operations/live/'));
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    assert.equal((await updated).status(), 200);
+    await el('#operations-live [data-updated]').filter({hasText: '更新於'}).waitFor();
+    await check('operations');
+    await click('#operations-live a[href*="/finops/dailyreport/"]');
+    await el('#result_list').waitFor();
+    assert.equal(await el('#result_list .field-mismatches').innerText(), '0');
+    await check('daily-report');
   } catch (err) {
     console.error(new URL(page.url()).pathname, errors, await page.locator('[role=status]:visible').allTextContents());
     if (process.env.SMOKE_SHOTS) await page.screenshot({path: process.env.SMOKE_SHOTS + '/failed.png'});

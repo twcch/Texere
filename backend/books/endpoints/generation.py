@@ -50,7 +50,7 @@ def generations(request, book_id, chapter_id):
 
     # 名額滿時不能改動章節、版本或預扣；先取得名額，再搶佔生成權。
     try:
-        release_slot = acquire_generation_slot(request.user.pk)
+        release_slot = acquire_generation_slot(request.user.pk, request)
     except SlotUnavailable as exc:
         return busy_response(exc)
     try:

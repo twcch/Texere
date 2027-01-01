@@ -31,9 +31,10 @@ from payments import ecpay
 from payments.views import begin_checkout
 
 from .age_access import enforce_book_access, enforce_genre_access
+from .catalog import BOOK_CARD_FIELDS
 from .chapter_publication import PUBLISHED_CONTENT_FIELDS, as_published_chapter
 from .discovery import discovery_context
-from .homepage import home_collections, recommended_books
+from .homepage import member_collections
 from .journeys import TABS, home_journeys, workspace_position
 from .models import Book, Chapter, Genre
 from .navigation import journey_context
@@ -56,8 +57,7 @@ def home(request):
         request,
         "home.html",
         {
-            **home_collections(request.user), **home_journeys(request.user),
-            "recommended_books": recommended_books(request.user),
+            **member_collections(request.user), **home_journeys(request.user),
         },
     )
 
@@ -72,7 +72,8 @@ def shelf(request):
 def reader(request, book_id, order=None):
     """/books/<id>/ 與 /books/<id>/chapters/<章次>/：後者可直接分享到某一章。"""
     book = get_object_or_404(
-        Book.objects.select_related("owner", "genre").readable_by(request.user), pk=book_id,
+        Book.objects.readable_by(request.user).select_related("owner", "genre").only(*BOOK_CARD_FIELDS),
+        pk=book_id,
     )
     enforce_book_access(book, request.user)
     # 目錄只讀章名與章次；長篇作品的正文只取目前正在閱讀的一章。
@@ -158,7 +159,7 @@ def _own_shelf(user):
     同分再照最近更新。公開書櫃走 Book.Meta.ordering，不受這裡影響。
     """
     return (
-        user.books.for_age(user).select_related("genre")
+        user.books.for_age(user).select_related("genre").defer("global_prompt")
         .with_chapter_stats()
         # 閱讀頁只列已發布的章節；只看「已生成」會給出點進去沒有內容的連結。
         .annotate(has_published_chapter=Exists(
@@ -286,14 +287,7 @@ def studio(request, book_id, chapter_id=None):
     if chapter_id is None:
         return redirect(_studio_entry_url(request, book, draft_token))
     # 只在真正開啟章節時回收過期作業並比對全書的草稿與發布版。
-    chapters = open_workspace(request, book)
-    chapter = next((c for c in chapters if c.pk == chapter_id), None)
-    if chapter is None:
-        raise Http404
-    try:
-        chapter.refresh_from_db(fields=["prompt", "content"], from_queryset=Chapter.objects.filter(book=book))
-    except Chapter.DoesNotExist:
-        raise Http404 from None
+    chapters, chapter = open_workspace(request, book, chapter_id)
     return render(
         request,
         "studio.html",

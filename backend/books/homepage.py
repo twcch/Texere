@@ -4,54 +4,47 @@
 """
 from threading import Lock
 
-from django.db.models import Case, Count, Exists, F, OuterRef, Q, Subquery, Value, When
+from django.db.models import Count, Exists, OuterRef, Subquery
 from django.db.models.functions import Coalesce
 
 from .age_access import meets_age_requirement
 from .catalog import public_book_cards
 from .catalog_cache import catalog_version, get_snapshot, set_snapshot, snapshots_enabled
-from .follow_models import AuthorFollow
 from .models import Book, Chapter, Genre
 from .reader_models import BookBookmark, ReadingProgress
+from .recommendations import ReadingTaste
 
 # 與 LocMemCache 的作用範圍一致，同一行程的兩種分級可各自重建。
 _build_locks = (Lock(), Lock())
 
 
-def recommended_books(user):
-    """從最近的閱讀、收藏、追蹤找同作者或同分類的新作品。個人紀錄不進共用快取。"""
-    if not user.is_authenticated or not user.is_active:
+def recommended_books(user, taste=None):
+    """不推薦自己、已讀或已收藏的作品。"""
+    taste = taste or ReadingTaste.for_user(user)
+    if not taste.active:
         return []
-    bookmarks = BookBookmark.objects.filter(user=user)
-    progress = ReadingProgress.objects.filter(user=user)
-    recent = progress.filter(chapter__book_id=F("book_id"), chapter__published_at__isnull=False)
-    seeds = list(recent.values_list("book_id", flat=True)[:16])
-    seeds += list(bookmarks.values_list("book_id", flat=True)[:16])
-    followed = list(AuthorFollow.objects.filter(user=user).values_list("author_id", flat=True)[:16])
-    # 作品轉為私人、下架或年齡權限改變後，不再使用其分類與作者。
-    sources = Book.objects.listed_for(user).filter(pk__in=seeds).order_by()
-    authors, genres = set(), set()
-    for owner, genre in sources.values_list("owner_id", "genre_id"):
-        authors.add(owner)
-        if genre:
-            genres.add(genre)
-    if not (authors or genres or followed):
-        return []
-    by_author = Q(owner_id__in=authors)
-    by_genre = Q(genre_id__in=genres)
-    by_follow = Q(owner_id__in=followed)
     books = (
-        public_book_cards(user).filter(by_author | by_genre | by_follow)
-        .exclude(owner=user)
-        .exclude(pk__in=progress.order_by().values("book_id"))
-        .exclude(pk__in=bookmarks.order_by().values("book_id"))
-        .alias(affinity=(
-            Case(When(by_follow, then=Value(4)), default=Value(0))
-            + Case(When(by_author, then=Value(2)), default=Value(0))
-            + Case(When(by_genre, then=Value(1)), default=Value(0))
-        ))
+        public_book_cards(user).exclude(owner=user)
+        .exclude(pk__in=ReadingProgress.objects.filter(user=user).order_by().values("book_id"))
+        .exclude(pk__in=BookBookmark.objects.filter(user=user).order_by().values("book_id"))
     )
-    return list(books.order_by("-affinity", "-discovery_updated_at", "-pk")[:6])
+    return list(taste.rank(books, require_match=True)[:6])
+
+
+def member_collections(user):
+    """先重建公開書列，再套用個人排序。字數排行仍以字數為準。"""
+    collections = home_collections(user)
+    taste = ReadingTaste.for_user(user)
+    if taste.active:
+        for key in ("featured", "completed_books"):
+            collections[key].sort(key=taste.priority, reverse=True)
+        collections["home_genres"].sort(
+            key=lambda genre: (genre.pk in taste.preferred, genre.pk in taste.genres), reverse=True,
+        )
+        collections["featured_authors"] = _featured_authors(
+            collections["featured"], collections["completed_books"],
+        )
+    return {**collections, "reading_taste": taste, "recommended_books": recommended_books(user, taste)}
 
 
 def _featured_authors(featured, completed):

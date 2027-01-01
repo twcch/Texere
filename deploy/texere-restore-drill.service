@@ -1,4 +1,5 @@
 [Unit]
+OnFailure=texere-alert@%n.service
 Description=Restore and read back the latest Texere backup
 ConditionPathExists=/srv/texere/current/backend/core/management/commands/backup_site.py
 
@@ -7,6 +8,7 @@ Type=oneshot
 ExecStart=/usr/local/sbin/texere-backup --drill
 TimeoutStartSec=1h
 UMask=0077
+Environment=TMPDIR=/var/tmp
 Nice=10
 IOSchedulingClass=idle
 NoNewPrivileges=true

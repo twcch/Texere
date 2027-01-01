@@ -205,3 +205,50 @@ class JourneyInboxTests(TestCase):
         csrf.force_login(self.reader)
         self.assertEqual(csrf.post(reverse("books:inbox_open", args=["updates", self.book.pk])).status_code, 403)
         self.assertEqual(csrf.post(reverse("books:inbox_preferences"), {}).status_code, 403)
+        self.assertEqual(csrf.post(reverse("books:inbox_seen"), {}).status_code, 403)
+
+    def test_update_count_and_first_link_use_only_unseen_published_chapters(self):
+        self.bookmark_before_updates(self.reader, self.book)
+        Chapter.objects.create(book=self.book, order=2, title="章間私稿")
+        Chapter.objects.filter(pk=self.second.pk).update(title="修改暫存")
+        response = self.client.get(reverse("books:inbox"))
+        self.assertEqual(response.context["entries"][0]["chapter_count"], 2)
+        self.assertContains(response, self.second.published_title)
+        self.assertNotContains(response, "修改暫存")
+        self.assertNotContains(response, "章間私稿")
+        opened = self.client.post(reverse("books:inbox_open", args=["updates", self.book.pk]), {"from": "first"})
+        self.assertIn(reverse("books:reader_chapter", args=[self.book.pk, 1]), opened["Location"])
+        self.assertEqual(unread_count(self.reader), 0)
+        self.assertFalse(ReadingProgress.objects.exists())
+
+    def test_bulk_seen_rechecks_access_and_does_not_swallow_new_arrivals(self):
+        self.bookmark_before_updates(self.reader, self.book)
+        url = reverse("books:inbox_seen")
+        self.assertEqual(self.client.get(url).status_code, 405)
+        snapshot = self.client.get(reverse("books:inbox")).context["entries"][0]["snapshot"]
+        publish_chapters(Chapter.objects.create(book=self.book, order=4, title="追加", status="done", content="新正文"))
+        self.client.post(url, {"item": [snapshot, "bad"]})
+        self.assertFalse(BookUpdateSeen.objects.exists())
+        newest = self.client.get(reverse("books:inbox")).context["entries"][0]["snapshot"]
+        Book.objects.filter(pk=self.book.pk).update(is_public=False)
+        self.client.post(url, {"item": [newest]})
+        self.assertFalse(BookUpdateSeen.objects.exists())
+        Book.objects.filter(pk=self.book.pk).update(is_public=True)
+        self.client.post(url, {"item": [newest]})
+        self.assertEqual(unread_count(self.reader), 0)
+        self.assertFalse(ReadingProgress.objects.exists())
+
+    def test_bulk_seen_is_scoped_to_displayed_page(self):
+        for n in range(21):
+            book = Book.objects.create(owner=self.author, title=f"分頁更新{n}", is_public=True)
+            publish_chapters(Chapter.objects.create(book=book, order=1, title="新章", status="done", content="新正文"))
+            self.bookmark_before_updates(self.reader, book)
+        inbox = reverse("books:inbox")
+        first_page = self.client.get(inbox)
+        second_page = self.client.get(inbox, {"page": 2})
+        self.assertEqual(len(first_page.context["entries"]), 20)
+        self.assertEqual(len(second_page.context["entries"]), 1)
+        self.assertContains(first_page, "?page=2")
+        self.client.post(reverse("books:inbox_seen"), {"item": [row["snapshot"] for row in first_page.context["entries"]]})
+        self.assertEqual(unread_count(self.reader), 1)
+        self.assertEqual(self.client.get(inbox).context["entries"], second_page.context["entries"])

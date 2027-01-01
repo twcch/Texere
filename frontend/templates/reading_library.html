@@ -20,6 +20,9 @@
     <img class="page-hero-mascot" src="{% static_v 'images/editorial/woodland.svg' %}" width="600" height="200" alt="">
   </header>
   {% include "books/follow_nav.html" %}
+  {% if reading_tab == 'calendar' %}
+    {% include "books/reading_calendar.html" %}
+  {% else %}
   <div class="reader-library-results">
     <h2 class="sr-only">{% if reading_tab == 'recent' %}{% t "reader_library.recent_tab" %}{% else %}{% t "reader_library.bookmarks_tab" %}{% endif %}</h2>
     <span>{% t "ui.work_count" n=page_obj.paginator.count %}</span>
@@ -73,6 +76,7 @@
     {% endfor %}
   </section>
   {% include "partials/pagination.html" %}
+  {% endif %}
 </main>
 {% endblock %}
 {% block scripts %}<script src="{% static_v 'js/shelf-layout.js' %}" nonce="{{ csp_nonce }}"></script>{% endblock %}

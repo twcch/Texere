@@ -1004,6 +1004,15 @@ class OrderPageTests(PaymentTestCase):
         self.assertContains(response, 'data-status="paid"')
         self.assertEqual(self.credits(), 500)
 
+    def test_query_redirect_never_resends_order_or_grants_credit(self):
+        order = self.order()
+        with patch("payments.ecpay.requests.post", return_value=http_response(query_body(order), status=307)) as post:
+            response = self.page(order)
+        post.assert_called_once()
+        self.assertIs(post.call_args.kwargs["allow_redirects"], False)
+        self.assertEqual(self.credits(), 0)
+        self.assertContains(response, 'data-status="pending"')
+
     def test_unpaid_orders_stay_pending_and_queries_are_throttled(self):
         """還沒付：維持等待付款、頁面會自動重新整理；30 秒內再打開不會再查一次。"""
         order = self.order()
@@ -1177,7 +1186,8 @@ class ReconcileCommandTests(PaymentTestCase):
             unpaid.merchant_trade_no: query_body(unpaid, "0"),
         }
 
-        def respond(url, data, timeout):
+        def respond(url, data, timeout, *, allow_redirects):
+            self.assertIs(allow_redirects, False)
             """依查詢的訂單回對應的結果。"""
             return http_response(bodies[data["MerchantTradeNo"]])
 
@@ -1246,7 +1256,8 @@ class ReconcileSelectionTests(PaymentTestCase):
         fresh = self.order(self.pack())
         queried = []
 
-        def respond(url, data, timeout):
+        def respond(url, data, timeout, *, allow_redirects):
+            self.assertIs(allow_redirects, False)
             """記下查了哪一張，一律回未付款。"""
             queried.append(data["MerchantTradeNo"])
             order = PaymentOrder.objects.get(merchant_trade_no=data["MerchantTradeNo"])
@@ -1317,7 +1328,7 @@ class PaymentAdminTests(PaymentTestCase):
         self.client.force_login(self.admin)
         with patch(
             "payments.ecpay.requests.post",
-            side_effect=lambda url, data, timeout: http_response(bodies[data["MerchantTradeNo"]]),
+            side_effect=lambda url, data, timeout, *, allow_redirects: http_response(bodies[data["MerchantTradeNo"]]),
         ) as post, patch(
             "payments.admin.time.sleep", side_effect=lambda _: caches["payments"].delete(QUERY_GLOBAL_KEY)
         ) as sleep:

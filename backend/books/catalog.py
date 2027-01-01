@@ -19,6 +19,15 @@ from .catalog_models import MAX_BOOK_TAGS, BookTag, BookTagLink, normalize_tag_n
 from .models import Book
 from .utils import own_book
 
+# 書卡、作品介紹與閱讀頁只需作品外觀與公開署名，不載入全局提示或作者私人資料。
+BOOK_CARD_FIELDS = (
+    "pk", "title", "blurb", "owner_id", "genre_id", "is_public", "is_finished",
+    "created_at", "updated_at",
+    "cover_key", "default_cover_key", "cover_image",
+    "owner__id", "owner__username", "owner__pen_name", "owner__is_active",
+    "genre__id", "genre__name", "genre__is_age_restricted",
+)
+
 
 def normalize_tag_filter(raw):
     """搜尋名稱採與作者標籤相同的 Unicode／大小寫整理。"""
@@ -29,12 +38,7 @@ def public_book_cards(user):
     """首頁與公開書櫃共用的書卡，作者只取公開署名、頭像及啟用狀態。"""
     return (
         Book.objects.listed_for(user).with_published_stats().with_discovery_date()
-        .select_related("owner", "genre").only(
-            "title", "blurb", "is_public", "is_finished", "created_at", "updated_at",
-            "default_cover_key", "cover_key", "cover_image",
-            "owner__username", "owner__pen_name", "owner__avatar", "owner__is_active",
-            "genre__name", "genre__is_age_restricted",
-        )
+        .select_related("owner", "genre").only(*BOOK_CARD_FIELDS, "owner__avatar")
     )
 
 
@@ -86,23 +90,45 @@ class BookTagsForm(forms.Form):
         return names
 
 
+def _replace_tags(book, names):
+    """在已取寫鎖的交易內批次更新差集。names 已由表單正規化、驗證並去重。"""
+    linked = dict(book.tag_links.order_by().values_list("tag__name", "tag_id"))
+    removed = linked.keys() - set(names)
+    if removed:
+        book.tag_links.filter(tag_id__in=[linked[name] for name in removed]).delete()
+    added = [name for name in names if name not in linked]
+    if not added:
+        return
+    tags = BookTag.objects.in_bulk(added, field_name="name")
+    # SQLite 的 IMMEDIATE 交易避免查詢和建立之間插入同名標籤。
+    missing = [BookTag(name=name) for name in added if name not in tags]
+    if missing:
+        BookTag.objects.bulk_create(missing)
+        if missing[0].pk is None:  # 舊版 SQLite 不回傳批次新增的主鍵。
+            tags = BookTag.objects.in_bulk(added, field_name="name")
+        else:
+            tags.update((tag.name, tag) for tag in missing)
+    BookTagLink.objects.bulk_create([BookTagLink(book=book, tag=tags[name]) for name in added])
+
+
 @login_required
 @never_cache
 @require_http_methods(["GET", "POST"])
 def edit_tags(request, book_id):
     book = own_book(request, book_id)
-    form = BookTagsForm(request.POST if request.method == "POST" else None, initial={
-        "tags": "，".join(book.tag_links.values_list("tag__name", flat=True)),
-    })
+    if request.method == "POST":
+        form = BookTagsForm(request.POST)
+    else:
+        names = book.tag_links.values_list("tag__name", flat=True)
+        form = BookTagsForm(initial={"tags": "，".join(names)})
     status = 200
     if request.method == "POST" and form.is_valid():
         try:
             with transaction.atomic():
                 # 取得寫入權後再確認作品歸屬與年齡分級。
                 book = own_book(request, book_id)
-                tags = [BookTag.objects.get_or_create(name=name)[0] for name in form.cleaned_data["tags"]]
-                book.tag_links.all().delete()
-                BookTagLink.objects.bulk_create([BookTagLink(book=book, tag=tag) for tag in tags])
+                tags = form.cleaned_data["tags"]
+                _replace_tags(book, tags)
         except OperationalError as exc:
             if not is_lock_conflict(exc):
                 raise

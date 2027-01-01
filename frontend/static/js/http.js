@@ -21,6 +21,8 @@
         init.headers['Content-Type'] = 'application/json';
         init.body = JSON.stringify(data);
       }
+      var queue = typeof window !== 'undefined' && window.Texere && window.Texere.queue;
+      if (method === 'POST' && queue) return queue.send(transport, url, init);
       return transport(url, init);
     };
   }

@@ -146,25 +146,25 @@ def own_book(request, book_id) -> Book:
     return book
 
 
-def _own_part(model, request, book_id, pk):
+def _own_part(queryset, request, book_id, pk):
     """非本人作品的章節、角色與物件一律 404。book_id 也要對得上，不能只憑編號。"""
     part = get_object_or_404(
-        model.objects.select_related("book__genre"), pk=pk, book_id=book_id, book__owner=request.user,
+        queryset.select_related("book__genre"), pk=pk, book_id=book_id, book__owner=request.user,
     )
     enforce_book_access(part.book, request.user)
     return part
 
 
-def own_chapter(request, book_id, chapter_id) -> Chapter:
-    return _own_part(Chapter, request, book_id, chapter_id)
+def own_chapter(request, book_id, chapter_id, *, queryset=None) -> Chapter:
+    return _own_part(Chapter.objects if queryset is None else queryset, request, book_id, chapter_id)
 
 
 def own_character(request, book_id, character_id) -> Character:
-    return _own_part(Character, request, book_id, character_id)
+    return _own_part(Character.objects, request, book_id, character_id)
 
 
 def own_prop(request, book_id, prop_id) -> Prop:
-    return _own_part(Prop, request, book_id, prop_id)
+    return _own_part(Prop.objects, request, book_id, prop_id)
 
 
 def reset_stale_generating(book):

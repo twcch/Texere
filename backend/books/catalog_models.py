@@ -1,11 +1,18 @@
 """作品標籤與作品關聯；標籤名稱使用相同正規化作唯一識別。"""
 import unicodedata
 
+from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
 
 MAX_BOOK_TAGS = 10
 MAX_TAG_CHARS = 20
+
+
+class DiscoveryPreference(models.Model):
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    enabled = models.BooleanField(default=True)
+    genres = models.ManyToManyField("books.Genre", blank=True)
 
 
 def normalize_tag_name(value):

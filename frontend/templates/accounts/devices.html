@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% load sitetext %}
+{% block title %}{% t "security.devices" %} — {{ site_config.site_name }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static_v 'css/account.css' %}">{% endblock %}
+{% block content %}
+<main class="account-ui account-page">
+  <header class="account-intro">
+    <a class="kicker" href="{% url 'accounts:account' %}">{% t "recovery.back_account" %}</a>
+    <h1>{% t "security.devices" %}</h1>
+    <p class="account-lede">{% t "security.device_help" %}</p>
+  </header>
+  <div class="account-surface account-section">
+    {% for item in devices %}
+      <section>
+        <h2>{{ item.device }}{% if item.current %} · {% t "security.current" %}{% endif %}</h2>
+        <dl class="account-details">
+          {% if item.signed_in_at %}<div><dt>{% t "security.sign_in_time" %}</dt><dd>{{ item.signed_in_at|date:"Y/m/d H:i" }}</dd></div>{% endif %}
+          {% if item.network %}<div><dt>{% t "security.network" %}</dt><dd>{{ item.network }}{% if ":" in item.network %}/64{% else %}/24{% endif %}</dd></div>{% endif %}
+        </dl>
+        {% if not item.current %}
+        <form class="account-form-actions" action="{% url 'accounts:revoke_device' item.id %}" method="post">
+          {% csrf_token %}
+          <button type="submit" class="btn btn-secondary">{% t "security.sign_out" %}</button>
+        </form>
+        {% endif %}
+      </section>
+      {% if not forloop.last %}<hr>{% endif %}
+    {% endfor %}
+    {% if devices|length > 1 %}
+    <form class="account-form-actions" method="post" action="{% url 'accounts:revoke_others' %}">
+      {% csrf_token %}
+      <button type="submit" class="btn btn-primary">{% t "security.revoke_all" %}</button>
+    </form>
+    {% endif %}
+  </div>
+  <section class="account-surface account-section">
+    <h2>{% t "security.alerts" %}</h2>
+    <p class="account-section-note">{% t "security.alert_help" %}</p>
+    <dl class="account-details">
+      {% for notice in notices %}
+      <div><dt>{{ notice.created_at|date:"Y/m/d H:i" }}</dt><dd>{{ notice.get_kind_display }}</dd></div>
+      {% endfor %}
+    </dl>
+    {% if not notices %}<p class="account-muted">{% t "security.no_alerts" %}</p>{% endif %}
+  </section>
+</main>
+{% endblock %}

@@ -15,12 +15,29 @@
         <button class="btn btn-secondary" type="submit">{% t "inbox.save" %}</button>
       </form>
     </details>
+    {% if entries %}
+    <form method="post" class="inbox-batch" action="{% url 'books:inbox_seen' %}">{% csrf_token %}
+      <strong>{% t "inbox.unread_total" n=page_obj.paginator.count %}</strong>
+      {% for entry in entries %}<input type="hidden" name="item" value="{{ entry.snapshot }}">{% endfor %}
+      <button class="btn btn-ghost" type="submit">{% t "inbox.seen_page" %}</button>
+    </form>
+    {% endif %}
     <section class="account-stack inbox-entries" aria-label="{% t 'inbox.unread' %}">
       {% for entry in entries %}<article class="account-surface account-section inbox-entry">
-        <div class="inbox-entry-copy"><p class="kicker">{{ entry.label }}</p><h2>{{ entry.title }}</h2><time datetime="{{ entry.at|date:'c' }}">{{ entry.at|date:"Y/m/d H:i" }}</time></div>
-        <form method="post" action="{% url 'books:inbox_open' entry.kind entry.id %}">{% csrf_token %}<button class="btn btn-primary" type="submit">{% t "inbox.open" %}</button></form>
+        <div class="inbox-entry-copy">
+          <p class="kicker">{% t "inbox.chapter_count" n=entry.chapter_count %}</p>
+          <h2>{{ entry.title }}</h2>
+          {% if entry.latest %}<p class="inbox-chapter">{% t "inbox.latest" title=entry.latest %}</p>{% endif %}
+          <time datetime="{{ entry.at|date:'c' }}">{{ entry.at|date:"Y/m/d H:i" }}</time>
+        </div>
+        <form method="post" action="{% url 'books:inbox_open' entry.kind entry.id %}">
+          {% csrf_token %}
+          <button class="btn btn-primary" type="submit">{% t "inbox.open" %}</button>
+          {% if entry.chapter_count > 1 %}<button class="btn btn-ghost" type="submit" name="from" value="first">{% t "inbox.open_first" %}</button>{% endif %}
+        </form>
       </article>{% empty %}<div class="empty-state"><p>{% t "inbox.empty" %}</p></div>{% endfor %}
     </section>
+    {% include "partials/pagination.html" %}
     <footer class="inbox-footnote">
       <p>{% t "inbox.limit" %}</p>
       <nav class="account-jump-nav" aria-label="{% t 'inbox.history' %}"><a href="{% url 'books:book_updates' %}?tab=all">{% t "following.updates_title" %}</a></nav>

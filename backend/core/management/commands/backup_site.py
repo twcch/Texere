@@ -1,4 +1,5 @@
 """以部署環境共用的離線工具建立、驗證或解開綴章整站備份。"""
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -19,7 +20,7 @@ def private_target(path):
 
 
 class Command(BaseCommand):
-    help = "建立含 SQLite、封面與頭像的 ZIP；亦可驗證備份或還原至新目錄。"
+    help = "建立含 SQLite、封面與頭像的 ZIP。設定 TEXERE_BACKUP_IDENTITY 時以 age 加密。"
     # 在資料庫損壞或不存在時，也必須能驗證、解開備份。
     requires_system_checks = []
 
@@ -44,8 +45,13 @@ class Command(BaseCommand):
         else:
             filename = timezone.now().strftime("site-%Y%m%dT%H%M%S%fZ.zip")
             target = private_target(options["output"] or settings.DATA_DIR / "backups" / "site" / filename)
-            if target.suffix.lower() != ".zip":
-                raise CommandError("完整備份請使用 .zip 副檔名。")
+            if os.environ.get("TEXERE_BACKUP_IDENTITY"):
+                if target.suffix != ".age":
+                    target = private_target(str(target) + ".age")
+                if not target.name.endswith(".zip.age"):
+                    raise CommandError("加密完整備份請使用 .zip.age 副檔名。")
+            elif target.suffix.lower() != ".zip":
+                raise CommandError("完整備份請使用 .zip 副檔名，加密請設定 TEXERE_BACKUP_IDENTITY。")
             if not options["output"]:
                 target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
             database = settings.DATABASES["default"]["NAME"]

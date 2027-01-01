@@ -1,12 +1,11 @@
 """純文字稿件的 DOCX 封裝；使用標準函式庫，不解析作者文字為 HTML。"""
 import re
-from io import BytesIO
+from html import escape
+from io import BufferedWriter, BytesIO
 from xml.etree.ElementTree import Element, SubElement, tostring
 from zipfile import ZIP_DEFLATED, ZipFile
 
-from core.texts import site_text
-
-from .models import Chapter
+from .manuscript import heading_text, manuscript_chapters
 
 WORD_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 REL_NS = "http://schemas.openxmlformats.org/package/2006/relationships"
@@ -25,23 +24,15 @@ def _word(parent, tag, **attrs):
 _NOT_XML = re.compile("[^\t\n\r\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")
 
 
-def _xml_text(text):
-    return _NOT_XML.sub("\ufffd", text)
-
-
-def _paragraph(body, text, style="Normal", page_break=False):
-    paragraph = _word(body, "p")
-    properties = _word(paragraph, "pPr")
-    _word(properties, "pStyle", val=style)
-    if page_break:
-        _word(properties, "pageBreakBefore")
-    for index, segment in enumerate(_xml_text(text).split("\t")):
-        run = _word(paragraph, "r")
-        if index:
-            _word(run, "tab")
-        node = _word(run, "t")
-        node.set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
-        node.text = segment
+def _paragraph(text, style="Normal", page_break=False):
+    # 樣式是固定值。作者及後台的文字一律先清理、跳脫，再插入 Word 的定位字元。
+    safe = escape(_NOT_XML.sub("\ufffd", text), quote=False)
+    runs = safe.replace("\t", '</w:t></w:r><w:r><w:tab/><w:t xml:space="preserve">')
+    page = "<w:pageBreakBefore/>" if page_break else ""
+    return (
+        f'<w:p><w:pPr><w:pStyle w:val="{style}"/>{page}</w:pPr>'
+        f'<w:r><w:t xml:space="preserve">{runs}</w:t></w:r></w:p>'
+    ).encode()
 
 
 def _styles():
@@ -74,24 +65,17 @@ def _styles():
 
 def _document(book, chapters):
     """word/document.xml：書名、各章標題與逐行正文，第二章起每章另起一頁。"""
-    document = Element(f"{{{WORD_NS}}}document")
-    body = _word(document, "body")
-    _paragraph(body, " ".join(book.title.splitlines()), "Title")
-    for index, chapter in enumerate(chapters):
-        heading = f"{chapter.display_no}　{' '.join(chapter.title.splitlines())}"
-        if chapter.status == Chapter.Status.DRAFT:
-            heading += f"（{site_text('book.export_draft')}）"
-        _paragraph(body, heading, "Heading1", page_break=index > 0)
-        content = chapter.content or site_text("book.export_empty")
+    yield f'<?xml version="1.0" encoding="utf-8"?><w:document xmlns:w="{WORD_NS}"><w:body>'.encode()
+    yield _paragraph(heading_text(book.title), "Title")
+    for index, (heading, content) in enumerate(manuscript_chapters(chapters)):
+        yield _paragraph(heading, "Heading1", page_break=index > 0)
         for line in content.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
-            _paragraph(body, line)
-    section = _word(body, "sectPr")
-    _word(section, "pgSz", w=12240, h=15840)
-    _word(
-        section, "pgMar",
-        top=1440, right=1440, bottom=1440, left=1440, header=720, footer=720, gutter=0,
+            yield _paragraph(line)
+    yield (
+        b'<w:sectPr><w:pgSz w:w="12240" w:h="15840"/>'
+        b'<w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" '
+        b'w:header="720" w:footer="720" w:gutter="0"/></w:sectPr></w:body></w:document>'
     )
-    return document
 
 
 def _content_types():
@@ -128,11 +112,13 @@ def docx_manuscript(book, chapters):
         "[Content_Types].xml": _content_types(),
         "_rels/.rels": _relationship("officeDocument", "word/document.xml"),
         "word/_rels/document.xml.rels": _relationship("styles", "styles.xml"),
-        "word/document.xml": _document(book, chapters),
         "word/styles.xml": _styles(),
     }
     output = BytesIO()
     with ZipFile(output, "w", ZIP_DEFLATED) as package:
         for path, tree in parts.items():
             package.writestr(path, tostring(tree, encoding="utf-8", xml_declaration=True))
+        # 直接把段落送進壓縮器，只保留固定大小的寫入緩衝區。
+        with package.open("word/document.xml", "w") as part, BufferedWriter(part, 65536) as stream:
+            stream.writelines(_document(book, chapters))
     return output.getvalue()

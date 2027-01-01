@@ -1,7 +1,7 @@
 /* 頁首、導覽、頁尾與頁面框架。元件（按鈕、卡片、標籤、表單）在 texere.css；
    這裡只管全站共用的外框，各頁的版面在自己的 CSS。
 
-   頁首：品牌（山嶺書頁＋站名）｜主要導覽｜工具（搜尋、外觀、通知、錢包、帳號）。
+   頁首：品牌（橘貓列車長＋站名）｜主要導覽｜工具（搜尋、外觀、通知、錢包、帳號）。
    1000px 以下主要導覽收進可展開的面板（site.js 加上 data-enhanced 才變成浮動面板；
    沒有 JavaScript 時改成頁首下方的一列，所有連結仍可用）。760px 以下錢包收進帳號選單。
    --nav-height 含頁首 1px 底線；修改高度或斷點時要一起檢查工作台與閱讀目錄的 sticky 位置。 */
@@ -22,7 +22,8 @@
 .page-heading > * { grid-column: 1; min-width: 0; }
 .page-heading:has(> .page-hero-mascot) {
   position: relative; overflow: hidden; isolation: isolate; padding-right: 41%;
-  background: linear-gradient(115deg, var(--color-primary-soft) 20%, color-mix(in srgb,var(--color-credit-bg) 63%,var(--color-bg)));
+  background: linear-gradient(108deg, var(--color-butter) 10%, var(--color-sky) 84%);
+  border: 1.5px solid var(--color-outline); box-shadow: var(--edge);
 }
 .page-heading > .page-hero-mascot {
   position: absolute; bottom: 0; right: 0; z-index: -1; width: 51%; height: auto;
@@ -30,7 +31,7 @@
 }
 [data-color-scheme="dark"] .page-hero-mascot { opacity: .66; }
 .page-heading > .btn, .page-heading > .discovery-heading-actions, .page-heading > .action-row { justify-self: start; margin-top: 16px; }
-.page-heading h1 { margin: 0 0 6px; font: 700 34px/1.4 var(--font-reading); letter-spacing: .04em; color: var(--color-text); }
+.page-heading h1 { margin: 0 0 6px; font: 800 34px/1.4 var(--font-playful); letter-spacing: .04em; color: var(--color-text); }
 .page-heading .kicker { margin-bottom: 6px; padding: 0; color: var(--color-primary); background: none; }
 .page-heading .page-lede:last-child { margin-bottom: 0; }
 .page-lede { color: var(--color-text-2); max-width: 44em; font-size: 16px; line-height: 1.8; }
@@ -42,20 +43,24 @@
 .nav { position: relative; display: flex; align-items: center; gap: 44px; max-width: var(--page-max); min-height: calc(var(--nav-height) - 1px); margin: 0 auto; padding: 10px 32px; }
 .nav-brand { display: inline-flex; align-items: center; gap: 10px; flex: none; min-width: 0; min-height: 44px; color: var(--color-text); text-decoration: none; }
 .nav-brand:hover { color: var(--color-text); }
-.brand-mark { display: block; flex: none; width: 42px; height: 42px; }
+.brand-mark { display: block; flex: none; width: 50px; height: 50px; }
 .brand-wordmark { display: inline-flex; flex-direction: column; align-items: center; gap: 3px; min-width: 0; }
-.brand-wordmark > span { max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 700 24px/1.12 var(--font-reading); letter-spacing: .11em; }
-.brand-wordmark small { max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 700 10px/1.1 Georgia, serif; letter-spacing: .18em; color: var(--color-primary); }
+.brand-wordmark > span { max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 900 24px/1.12 var(--font-playful); letter-spacing: .08em; }
+.brand-wordmark small { max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 800 10px/1.1 var(--font-display); letter-spacing: .135em; color: var(--color-primary); }
 
 .nav-links { display: flex; flex: 1 1 auto; align-items: center; min-width: 0; }
 .nav-group { display: flex; align-items: center; }
 .nav-primary { gap: 4px; }
 .nav-primary > a { position: relative; display: inline-flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: var(--radius-md); color: var(--color-text-2); font-size: 15px; font-weight: 500; text-decoration: none; white-space: nowrap; transition: background .16s, color .16s; }
 .nav-primary > a:hover { color: var(--color-primary); background: var(--color-primary-soft); }
-.nav-primary > a[aria-current] { color: var(--color-primary); font-weight: 700; }
+.nav-primary > a[aria-current] { background: var(--color-butter); color: var(--color-ink); font-weight: 800; }
 .nav-primary .nav-mobile-register { display: none; }
 @media (min-width: 1001px) {
-  .nav-primary > a[aria-current]::after { content: ""; position: absolute; bottom: -14px; inset-inline: 16px; height: 3px; border-radius: 3px 3px 0 0; background: var(--color-primary); }
+  .nav-primary > a { border-radius: var(--radius-pill); font-weight: 600; }
+  .nav-primary > a[aria-current]::after {
+    content: ""; position: absolute; inset: auto 22% 4px; height: 5px;
+    border-bottom: 3px solid #f2a323; border-radius: 50%; transform: rotate(-4deg);
+  }
 }
 
 .nav-tools { display: flex; flex: none; align-items: center; gap: 8px; margin-left: auto; }
@@ -70,12 +75,12 @@
 .nav-menu[data-open="true"] > .nav-menu-trigger { color: var(--color-primary); border-color: var(--color-accent-200); background: var(--color-primary-soft); }
 /* 帳號選單鈕是會員頭像（首字或上傳的圖）。 */
 .nav-avatar-trigger, .nav-avatar-trigger:hover,
-.nav-menu[open] > .nav-avatar-trigger, .nav-menu[data-open="true"] > .nav-avatar-trigger { border-radius: var(--radius-pill); border-color: var(--color-action-bg); background: var(--color-action-bg); color: var(--color-on-action); }
+.nav-menu[open] > .nav-avatar-trigger, .nav-menu[data-open="true"] > .nav-avatar-trigger { border-radius: var(--radius-pill); border-color: var(--color-outline); background: var(--color-mint); color: var(--color-primary); }
 .nav-menu[open] > .nav-avatar-trigger, .nav-menu[data-open="true"] > .nav-avatar-trigger { border-color: var(--color-action-bg); }
 .nav-avatar { display: grid; place-items: center; width: 100%; height: 100%; overflow: hidden; border-radius: inherit; font-size: 17px; font-weight: 700; }
 
 /* 錢包：credit 餘額，點下去到贊助禮包。 */
-.credit-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 15px; border: 1px solid transparent; border-radius: var(--radius-pill); background: var(--color-credit-bg); color: var(--color-credit-text); font: 700 15px/1 var(--font-display); text-decoration: none; white-space: nowrap; }
+.credit-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 15px; border: 1px solid color-mix(in srgb, var(--color-credit) 38%, transparent); border-radius: var(--radius-pill); background: var(--color-credit-bg); color: var(--color-credit-text); font: 700 15px/1 var(--font-display); text-decoration: none; white-space: nowrap; box-shadow: 0 2px 0 color-mix(in srgb,var(--color-credit) 20%,transparent); }
 .credit-chip:hover, .credit-chip[aria-current] { color: var(--color-credit-text); border-color: var(--color-credit); }
 .credit-chip-unit { font-size: 12px; font-weight: 600; color: inherit; }
 
@@ -141,9 +146,9 @@
 .footer-inner { display: flex; flex-direction: column; gap: 28px; max-width: var(--page-max); margin: 0 auto; padding: 44px 32px 28px; }
 .footer-main { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 32px 56px; }
 .footer-brand { flex: 1 1 240px; min-width: 0; }
-.footer-wordmark { display: inline-flex; align-items: center; gap: 10px; color: var(--color-text); font: 700 20px/1.2 var(--font-reading); letter-spacing: .04em; }
+.footer-wordmark { display: inline-flex; align-items: center; gap: 10px; color: var(--color-text); font: 800 20px/1.2 var(--font-playful); letter-spacing: .04em; }
 .footer-wordmark img { display: block; flex: none; width: 30px; height: 30px; }
-.footer-wordmark small { color: var(--color-text-2); font: 700 12px/1 Georgia, serif; letter-spacing: .12em; }
+.footer-wordmark small { color: var(--color-text-2); font: 700 12px/1 var(--font-display); letter-spacing: .12em; }
 .footer-links { display: flex; flex-wrap: wrap; gap: 20px 56px; }
 .footer-col { display: flex; flex-direction: column; min-width: 112px; }
 .footer-col-title { color: var(--color-text); font-size: 14px; font-weight: 700; line-height: 32px; }
@@ -163,7 +168,7 @@
 }
 @media (max-width: 1000px) {
   .nav { flex-wrap: wrap; row-gap: 0; }
-  .nav-primary > a[aria-current] { background: var(--color-primary-soft); }
+
   .nav .nav-toggle { display: inline-flex; }
   /* 沒有 JavaScript：主要導覽排到頁首下方的一列，可換行。 */
   .nav-links { order: 3; flex: 1 0 100%; padding: 6px 0 10px; }
@@ -199,7 +204,7 @@
   .page-width, .messages { padding-inline: 16px; }
   .page-pad { padding-block: 16px 48px; }
   .nav { gap: 0 8px; padding: 8px 16px; }
-  .brand-mark { width: 32px; height: 32px; }
+  .brand-mark { width: 34px; height: 34px; }
   .brand-wordmark > span { font-size: 19px; }
   .brand-wordmark small { font-size: 8px; }
   .nav-register { display: none; }
@@ -215,7 +220,7 @@
   .page-heading h1 { font-size: 26px; }
   .page-lede { font-size: 15px; }
   .page-heading:has(> .page-hero-mascot) { padding-right: 20px; }
-  .page-heading > .page-hero-mascot { width: 52%; opacity: .28; }
+  .page-heading > .page-hero-mascot { width: 52%; opacity: .22; }
   .footer-inner { padding: 28px 16px 96px; }
   .footer-links { flex: 1 0 100%; display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 16px; }
   .footer-col { min-width: 0; overflow-wrap: anywhere; }
@@ -229,10 +234,14 @@
 }
 @media (max-width: 374px) {
   .nav:has(.chat-launcher) .brand-wordmark { display: none; }
-  .nav:has(.chat-launcher) { padding-inline: 9px; }
+  .nav:has(.chat-launcher) { padding-inline: 8px; }
 }
 @media (max-width: 340px) {
   .nav:has(.nav-avatar) .brand-wordmark { display: none; }
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .nav-brand .brand-mark { transition: transform .2s; }
+  .nav-brand:hover .brand-mark { transform: rotate(-9deg) translateY(-2px); }
 }
 @media (prefers-reduced-motion: reduce) {
   .nav-primary > a { transition: none; }

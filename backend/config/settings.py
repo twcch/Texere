@@ -24,7 +24,7 @@
     TEXERE_AUDIT_LOG_READS        是否記錄讀取類請求，預設 1
     TEXERE_AUDIT_LOG_ANONYMOUS    是否記錄匿名訪客，預設 1
     TEXERE_AUDIT_BROWSE_SECONDS   同一訪客重複瀏覽相同頁面的記錄間隔，預設 60 秒，0 為逐筆記錄
-    TEXERE_AI_LOG_CONTENT         AI 呼叫紀錄是否保留提示與回應原文，預設 1，設 0 只留統計與狀態
+    TEXERE_AI_LOG_CONTENT         AI 呼叫紀錄是否保留提示與回應原文，正式環境預設 0，開發預設 1
     TEXERE_ECPAY_ENABLED          是否以綠界收款，DEBUG 預設 1、正式環境預設 0
     TEXERE_ECPAY_ENV              stage／production；正式環境啟用時必須明確指定
     TEXERE_ECPAY_MERCHANT_ID      特店編號（stage 預設官方公開測試特店 3002607）
@@ -112,6 +112,9 @@ DEBUG = env_flag("DJANGO_DEBUG", default=not any(
 
 # manage.py test：測試時改用快速的密碼雜湊，並讓日誌安靜下來。
 RUNNING_TESTS = sys.argv[1:2] == ["test"]
+ADMIN_MFA_REQUIRED = not DEBUG and not RUNNING_TESTS
+BACKGROUND_MAIL = env_flag("TEXERE_BACKGROUND_MAIL", default=not DEBUG and not RUNNING_TESTS)
+OPENROUTER_BALANCE_KEY = os.environ.get("TEXERE_OPENROUTER_BALANCE_KEY", "").strip()
 
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "")
 if not SECRET_KEY and not DEBUG:
@@ -152,6 +155,8 @@ INSTALLED_APPS = [
     "books",
     "chat",
     "payments",
+    "ops",
+    "finops.apps.FinOpsConfig",
     # 已移除功能只保留 migration 空殼，讓既有與新建資料庫皆能完成刪表升級。
     "shop.apps.ShopConfig",
     "community.apps.CommunityConfig",
@@ -160,13 +165,16 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
+    "ops.runtime.RequestTiming",
     "django.middleware.security.SecurityMiddleware",
     "core.seo_middleware.SearchIndexingMiddleware",
     "core.middleware.SecurityHeadersMiddleware",  # CSP（前台）與 Permissions-Policy
+    "accounts.middleware.PrivateResponseMiddleware",  # 含 SessionMiddleware 設定的 Cookie
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "accounts.security.AccountSecurityMiddleware",
     "core.middleware.MaintenanceModeMiddleware",  # 關站維護：非 staff 一律導向維護頁
     "accounts.middleware.BirthDateRequiredMiddleware",  # 舊會員先補生日，API 與頁面均由後端把關
     "accounts.middleware.CreditRecoveryMiddleware",
@@ -284,7 +292,7 @@ FILE_UPLOAD_DIRECTORY_PERMISSIONS = 0o755
 # 則必須讓網站與排程指令（另一個行程）看到同一份，所以單獨放一個跨行程的檔案快取。
 CACHES = {
     "default": {
-        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+        "BACKEND": "ops.runtime.MeasuredCache",
         # 登入節流的計數也放在這裡；預設上限 300 筆，用一批亂數帳號試登入就能把被鎖住的帳號擠出去。
         "OPTIONS": {"MAX_ENTRIES": 10_000},
     },
@@ -307,7 +315,7 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 ACTIVITY_LOG_READS = env_flag("TEXERE_AUDIT_LOG_READS", default=True)
 ACTIVITY_LOG_ANONYMOUS = env_flag("TEXERE_AUDIT_LOG_ANONYMOUS", default=True)
 AUDIT_BROWSE_SECONDS = env_int("TEXERE_AUDIT_BROWSE_SECONDS", default=60)
-AI_LOG_CONTENT = env_flag("TEXERE_AI_LOG_CONTENT", default=True)
+AI_LOG_CONTENT = env_flag("TEXERE_AI_LOG_CONTENT", default=DEBUG)
 
 # 綠界 ECPay 全方位金流。金鑰只放環境變數：不進資料庫、不進後台，也就不會跟著資料庫備份
 # 流出去，staff 也沒辦法在後台把正式站切到測試環境（那等於讓人用測試卡免費買點數）。
@@ -381,7 +389,10 @@ LOGGING = {
         "require_debug_false": {"()": "django.utils.log.RequireDebugFalse"},
     },
     "formatters": {
-        "texere": {"format": "%(asctime)s %(levelname)s %(name)s %(message)s"},
+        "texere": {
+            "()": "core.error_reporting.ProductionFormatter",
+            "fmt": "%(asctime)s %(levelname)s %(name)s %(message)s",
+        },
     },
     "handlers": {
         # 測試會刻意製造 500 與帳本失敗，印出整份 traceback 只會淹沒測試結果；正式與開發環境照常輸出。
@@ -390,7 +401,7 @@ LOGGING = {
             "level": "CRITICAL" if RUNNING_TESTS else "DEBUG",
         },
         "mail_admins": {
-            "class": "django.utils.log.AdminEmailHandler",
+            "class": "core.error_reporting.BriefAdminEmailHandler",
             "level": "ERROR",
             "filters": ["require_debug_false"],
         },

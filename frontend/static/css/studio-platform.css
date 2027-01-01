@@ -1,13 +1,13 @@
 /* 工作台的章節與稿件、作者書櫃。共用頂列、欄位與版面在 workspace.css。 */
 .workspace-platform .workspace-book-card {
   display: grid; grid-template-columns: 60px minmax(0, 1fr); align-content: start; gap: 4px 12px;
-  margin-bottom: 14px; padding: 4px 6px 20px; border-bottom: 1px solid var(--workspace-line);
+  margin-bottom: 14px; padding: 4px 6px 20px; border-bottom: 2px dashed var(--workspace-line);
 }
 .workspace-cover-stage { grid-column: 1; grid-row: 1 / span 3; }
 .workspace-cover-stage .book-cover { width: 60px; border-radius: 3px 6px 6px 3px; box-shadow: var(--shadow-sm); }
 .workspace-cover-stage .cover-title { display: none; }
 .workspace-platform .workspace-list-title { grid-column: 2; margin: 0; color: var(--color-muted); font: 500 var(--text-sm)/1.4 var(--font-body); }
-.workspace-platform .workspace-book-title { grid-column: 2; font: 700 18px/1.45 var(--font-reading); }
+.workspace-platform .workspace-book-title { grid-column: 2; font: 800 18px/1.45 var(--font-playful); }
 .workspace-platform .workspace-book-tags { grid-column: 2; }
 .workspace-chapter-no, .workspace-chapter-meta { color: var(--color-muted); font-size: var(--text-sm); line-height: 1.5; }
 
@@ -16,13 +16,13 @@
 .workspace-chapter-header .kicker { min-height: 0; margin: 0; padding: 0; background: none; color: var(--color-primary); }
 .workspace-chapter-title-row, .workspace-chapter-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .workspace-chapter-title-row { margin-top: 4px; flex-wrap: wrap; }
-.workspace-platform #chapter-title { margin: 0; font: 700 clamp(25px, 2.4vw, 32px)/1.45 var(--font-reading); letter-spacing: .02em; overflow-wrap: anywhere; }
+.workspace-platform #chapter-title { margin: 0; font: 800 clamp(25px, 2.4vw, 32px)/1.45 var(--font-playful); letter-spacing: .02em; overflow-wrap: anywhere; }
 .workspace-chapter-status { color: var(--color-muted); font-size: var(--text-sm); line-height: 1.6; overflow-wrap: anywhere; }
 .workspace-chapter-header .btn { flex: none; min-height: 36px; padding: 4px 8px; font-size: var(--text-sm); }
 .workspace-chapter-header .ui-icon { width: 16px; height: 16px; }
 .workspace-chapter-header [aria-expanded="true"] { background: var(--color-primary-soft); }
 #title-edit-row { margin-block: 10px; }
-.workspace-platform .workspace-view-switch { display: flex; margin-bottom: 20px; background: var(--color-surface-soft); border-radius: var(--radius-md); }
+.workspace-platform .workspace-view-switch { display: flex; margin-bottom: 20px; background: transparent; border-radius: var(--radius-md); }
 .workspace-view-switch .seg-opt { flex: 1 1 0; justify-content: center; padding-inline: 8px; font-size: var(--text-ui); }
 .workspace-view-switch .seg-opt:has(input:checked) { background: var(--color-action-bg); color: var(--color-on-action); box-shadow: none; }
 
@@ -41,38 +41,33 @@
 .workspace-platform #content-editor:focus-visible { outline: 1px solid var(--color-line-strong); outline-offset: 6px; }
 .workspace-platform #content-editor[aria-invalid="true"] { outline: 2px solid var(--color-danger); outline-offset: 4px; }
 .workspace-platform #chapter-prompt { min-height: min(30vh, 280px); }
-.workspace-empty { padding: 26px 20px; border-radius: var(--radius-lg); background: var(--color-primary-soft); text-align: center; }
+.workspace-empty { padding: 26px 20px; border-radius: var(--radius-lg); background: var(--color-sky); text-align: center; }
 .workspace-empty .ui-icon { width: 30px; height: 30px; color: var(--color-primary); }
-.workspace-empty h2 { margin: 8px 0 0; font: 700 21px/1.6 var(--font-reading); }
+.workspace-empty h2 { margin: 8px 0 0; font: 800 21px/1.6 var(--font-playful); }
 .workspace-empty .workspace-help { margin-bottom: 0; }
-/* 集中生成操作，費用與預扣明細配合同一深色底。 */
+/* 費用與預扣明細共用票券底色，虛線下方為明細與操作。 */
 .workspace-platform .workspace-generation {
-  --workspace-muted: var(--workspace-light-text);
-  --workspace-line: rgb(255 255 255 / .24);
-  min-width: 0; border-radius: var(--radius-lg); background: var(--forest); color: var(--ink-on-forest);
-  padding: clamp(18px, 1.5vw, 22px); box-shadow: var(--shadow-sm);
+  --workspace-muted: var(--color-text-2);
+  min-width: 0; border: 2px solid var(--color-outline); border-radius: var(--radius-lg);
+  padding: clamp(16px, 1.5vw, 22px); box-shadow: var(--shadow-card);
+  color: var(--color-ink); background: var(--color-butter);
 }
-.workspace-generation-heading { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
-.workspace-generation-icon { display: grid; place-items: center; flex: none; color: var(--honey); }
-.workspace-generation-icon .ui-icon { width: 22px; height: 22px; }
-.workspace-action-title { color: inherit; margin: 0; font: 700 22px/1.4 var(--font-reading); }
-.workspace-cost-info a { color: var(--honey); }
-.workspace-generation .workspace-cost-details summary::marker { color: var(--honey); }
-.workspace-generation .workspace-cost-details summary:hover { color: var(--ink-on-forest); }
-.workspace-generation [data-story-preview] {
-  margin-top: 18px; border-color: var(--workspace-line); color: var(--ink-on-forest); box-shadow: none; background: transparent;
-}
-.workspace-generation [data-story-preview]:hover { background: rgb(255 255 255 / .1); }
+.workspace-generation-heading { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.workspace-generation-heading img { flex: none; margin-left: auto; transform: rotate(7deg); }
+.workspace-generation-icon { display: grid; place-items: center; flex: none; color: var(--color-credit); }
+.workspace-generation-icon .ui-icon { width: 22px; height: 22px; stroke-width: 2; }
+.workspace-action-title { color: inherit; margin: 0; font: 800 22px/1.4 var(--font-playful); overflow-wrap: anywhere; }
+.workspace-generation .workspace-cost-details summary::marker { color: var(--color-primary); }
+.workspace-generation .workspace-cost-details summary:hover { color: var(--color-primary); }
+.workspace-generation [data-story-preview] { margin-top: 18px; }
 .workspace-platform #generate-btn {
   min-height: 48px; margin-top: 10px; padding-inline: 8px; font-size: var(--text-ui);
   white-space: normal; line-height: 1.5; text-wrap: balance; overflow-wrap: anywhere;
 }
-.workspace-platform #generate-btn:enabled:not([aria-disabled="true"]) { background: var(--honey); border-color: transparent; color: var(--forest); box-shadow: none; }
-.workspace-platform #generate-btn:enabled:not([aria-disabled="true"]):hover { background: color-mix(in srgb, var(--honey) 80%, white); }
 .workspace-platform [data-model-card]:has(input:focus-visible) { outline: 2px solid var(--color-primary); outline-offset: 2px; }
-.workspace-platform .studio-book-heading > .kicker { min-height: 0; padding: 0; background: none; color: var(--color-text); font: 700 22px/1.4 var(--font-reading); }
+.workspace-platform .studio-book-heading > .kicker { min-height: 0; padding: 0; background: none; color: var(--color-text); font: 800 22px/1.4 var(--font-playful); }
 .workspace-platform .toc-title { font-family: var(--font-body); font-weight: 500; }
-.workspace-platform .toc-item.is-current { color: var(--color-primary); background: var(--color-primary-soft); }
+.workspace-platform .toc-item.is-current { color: var(--color-primary); background: var(--color-mint); }
 .workspace-platform .studio-book .reader-para { font-family: var(--font-reading); }
 
 /* 作者書櫃。封面與移動控制項分別跨兩列，手機上的按鈕改用整列寬度。 */
@@ -139,7 +134,7 @@
 }
 @media (max-width: 760px) {
   .workspace-tabs .subnav-inner { gap: 0; padding: 4px; }
-  .workspace-tabs a { flex: 1 0 auto; flex-direction: column; gap: 4px; justify-content: center; min-height: 48px; padding: 4px 2px; font-size: var(--text-meta); }
+  .workspace-tabs a { flex: 1 0 auto; flex-direction: column; border-radius: var(--radius-sm); gap: 4px; justify-content: center; min-height: 48px; padding: 4px 2px; font-size: var(--text-meta); }
   .workspace-topbar { flex-direction: column; align-items: stretch; padding: 4px var(--workspace-gutter) 8px; gap: 0; }
   .workspace-identity { gap: 12px; }
   .workspace-title-block { padding-left: 12px; }
@@ -160,8 +155,10 @@
   body:has(.workspace-savebar):has(.chat-launcher) .back-to-top { right: 64px; }
   .workspace-platform .workspace-savebar .btn { min-height: 40px; }
   .workspace-platform .workspace-savebar:has(.btn:not([hidden])) { flex-wrap: wrap; }
+  .workspace-chapter-header { margin-bottom: 8px; }
   .workspace-platform #chapter-title { font-size: 24px; }
   .workspace-platform #content-editor { padding-inline: 2px; }
+  .workspace-manuscript > .workspace-help:first-of-type { margin-bottom: 10px; }
   .workspace-manuscript-toolbar { gap: 6px; }
   .workspace-manuscript-toolbar .btn { flex: 1 0 auto; padding-inline: 8px; font-size: var(--text-sm); }
   .workspace-manuscript-toolbar #regen-btn { flex-basis: 100%; }
@@ -230,7 +227,7 @@
 
 /* 窄螢幕保留每個工作台入口，讓長篇工具也能直接點選。 */
 @media (max-width: 375px) {
-  .workspace-actions > .btn { font-size: var(--text-meta); gap: 4px; }
+  .workspace-actions > .btn { font-size: var(--text-meta); gap: 4px; padding-inline: 2px; text-wrap: balance; }
   .workspace-tabs a .workspace-tab-icon { width: 16px; height: 16px; }
   .workspace-tabs .subnav-inner:has(#story-open) { flex-wrap: wrap; }
   .workspace-tabs .subnav-inner:has(#story-open) a { flex: 1 0 24%; flex-direction: row; min-height: 44px; }

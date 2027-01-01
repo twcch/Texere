@@ -3,10 +3,9 @@
 studio.js 不自己查文案：頁面載入時把會用到的字一次交過去，之後的互動不再回頭要。
 每個請求都現讀，站方在後台改了字，作者重新整理就看得到。左邊是 studio.js 裡用的名字。
 """
-from core.texts import site_text
 
 
-def idea_texts() -> dict:
+def idea_texts(site_text) -> dict:
     """AI 構想面板各種狀態與按鈕的文字。"""
     return {
         key: site_text("ideas." + key)
@@ -19,7 +18,7 @@ def idea_texts() -> dict:
     }
 
 
-def composer_texts() -> dict:
+def composer_texts(site_text) -> dict:
     """「AI 補完」對話框的文字。"""
     return {
         "count": site_text("dialog.ai_fill_count"),
@@ -37,7 +36,7 @@ def composer_texts() -> dict:
     }
 
 
-def ui_texts() -> dict:
+def ui_texts(site_text) -> dict:
     """編輯區、側欄、對話框與提示訊息的文字。"""
     return {
         "saveReady": site_text("ui.studio_save_ready"),

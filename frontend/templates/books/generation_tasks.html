@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% load sitetext %}
+{% block title %}{% t "creator.tasks" %}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static_v 'css/story-tools.css' %}">{% endblock %}
+{% block content %}
+<main class="story-page">
+  <header class="story-heading">
+    <div><h1>{% t "creator.tasks" %}</h1></div>
+    <a class="btn btn-secondary" href="?filter={{ filter }}">{% t "creator.refresh" %}</a>
+    <img class="story-train" src="{% static_v 'images/editorial/woodland.svg' %}" width="330" height="110" alt="">
+  </header>
+  <p>{% t "creator.task_help" %}</p>
+  <nav class="story-nav" aria-label="{% t 'creator.tasks' %}">
+    <a href="{% url 'books:generation_tasks' %}"{% if not filter %} aria-current="page"{% endif %}>{% t "creator.all" %}</a>
+    <a href="?filter=pending"{% if filter == "pending" %} aria-current="page"{% endif %}>{% t "creator.pending" %}</a>
+    <a href="?filter=returned"{% if filter == "returned" %} aria-current="page"{% endif %}>{% t "creator.returned" %}</a>
+  </nav>
+  <section class="story-panel">
+    {% for task in tasks %}
+    <article class="generation-task">
+      <div>
+        <h2>{% t task.label %} <span class="tag {% if task.pending %}tag-warning{% else %}tag-neutral{% endif %}">{% t task.state %}</span></h2>
+        {% if task.chapter %}
+          <a href="{% url 'books:studio_chapter' task.book.pk task.chapter.pk %}">{{ task.book.title }} · {{ task.chapter.title }}</a>
+        {% elif task.book %}<a href="{% url 'books:studio' task.book.pk %}">{{ task.book.title }}</a>{% endif %}
+        <small><time datetime="{{ task.start|date:'c' }}">{{ task.start|date:"Y/m/d H:i" }}</time>{% if task.seconds %} · {% t "creator.elapsed" seconds=task.seconds %}{% endif %}</small>
+      </div>
+      <div>
+        <strong>{% t "creator.amount" held=task.held|kcomma paid=task.paid|kcomma %}</strong>
+        {% if task.steps|length > 1 %}
+        <details>
+          <summary>{% t "creator.steps" %}</summary>
+          {% for step in task.steps %}
+            <small>{% t step.label %} · {% t step.state %} · {% t "creator.amount" held=step.amount|kcomma paid=step.charged_credits|kcomma %}</small>
+          {% endfor %}
+        </details>
+        {% endif %}
+      </div>
+    </article>
+    {% empty %}<p>{% t "creator.task_empty" %}</p>{% endfor %}
+  </section>
+</main>
+{% endblock %}

@@ -259,7 +259,7 @@ def query_trade_info(config: EcpayConfig, merchant_trade_no: str, *, now=None) -
     }
     params["CheckMacValue"] = check_mac_value(params, config.hash_key, config.hash_iv)
     try:
-        response = requests.post(config.query_url, data=params, timeout=QUERY_TIMEOUT)
+        response = requests.post(config.query_url, data=params, timeout=QUERY_TIMEOUT, allow_redirects=False)
     except requests.RequestException as exc:
         raise EcpayError("network_error", f"無法連線到綠界：{exc.__class__.__name__}") from exc
     if response.status_code == 403:

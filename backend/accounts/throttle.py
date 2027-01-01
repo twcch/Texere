@@ -34,6 +34,8 @@ LIMITS = {
     "register": {"net": 30},
     "recovery": {"pair": 5, "id": 20, "net": 30},
     "recovery_setup": {"id": 5},
+    "confirm_password": {"id": 5},
+    "admin_mfa": {"id": 5, "net": 30},
     "recovery_request": {"id": 5, "net": 20},
     "recovery_request_session": {"id": 3},
 }

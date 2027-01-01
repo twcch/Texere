@@ -10,7 +10,7 @@ from .models import User
 
 
 class RecoverySetupForm(EditableFormCopyMixin, forms.Form):
-    password = forms.CharField(widget=forms.PasswordInput(attrs={"autocomplete": "current-password"}))
+    password = forms.CharField(strip=False, widget=forms.PasswordInput(attrs={"autocomplete": "current-password"}))
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -20,7 +20,9 @@ class RecoverySetupForm(EditableFormCopyMixin, forms.Form):
 
 class RecoveryForm(EditableFormCopyMixin, forms.Form):
     username = forms.CharField(max_length=150)
-    recovery_code = forms.CharField(max_length=100, widget=forms.TextInput(attrs={"autocomplete": "off", "spellcheck": "false"}))
+    recovery_code = forms.CharField(
+        max_length=100, widget=forms.PasswordInput(attrs={"autocomplete": "off", "spellcheck": "false"}),
+    )
     new_password1 = forms.CharField(strip=False, widget=forms.PasswordInput(attrs={"autocomplete": "new-password"}))
     new_password2 = forms.CharField(strip=False, widget=forms.PasswordInput(attrs={"autocomplete": "new-password"}))
 

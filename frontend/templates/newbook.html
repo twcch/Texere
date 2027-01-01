@@ -68,8 +68,11 @@
           </div>
           <p data-newbook-preview-blurb hidden></p>
         </section>
-        <h2>{% t "ui.newbook_guide_title" %}</h2>
-        <p>{% t "ui.newbook_guide_body" %}</p>
+        <div class="creation-guide-note">
+          <img src="{% static_v 'images/mark.svg' %}" width="44" height="44" alt="">
+          <h2>{% t "ui.newbook_guide_title" %}</h2>
+          <p>{% t "ui.newbook_guide_body" %}</p>
+        </div>
       </aside>
       <div class="action-row">
         <button type="submit" class="btn btn-primary">{% t "newbook.submit" %}</button>

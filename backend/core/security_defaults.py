@@ -1,0 +1,22 @@
+"""登入裝置、帳號安全與後台驗證文案。"""
+SECURITY_SITE_TEXTS = {
+    "security.devices": ("會員・安全", "登入裝置"),
+    "security.device_help": ("會員・裝置提示", "每次登入都會建立一個工作階段。發現陌生裝置時，請登出該裝置並立即更改密碼。"),
+    "security.current": ("會員・裝置標記", "目前裝置"),
+    "security.sign_in_time": ("會員・裝置登入時間", "登入時間"),
+    "security.network": ("會員・裝置網段", "登入網段"),
+    "security.sign_out": ("會員・登出裝置", "登出這台裝置"),
+    "security.revoke_all": ("會員・登出其他裝置", "登出其他所有裝置"),
+    "security.signed_out": ("會員・登出結果", "已登出所選的其他裝置。"),
+    "security.alerts": ("會員・裝置警示", "最近的安全提醒"),
+    "security.alert_help": ("會員・裝置警示說明", "保留最近 10 則提醒。有驗證信箱且站方已啟用郵件時，也會寄出通知。"),
+    "security.no_alerts": ("會員・尚無警示", "目前沒有安全提醒。"),
+    "security.mfa": ("管理員・雙重驗證", "後台雙重驗證"),
+    "security.mfa_help": ("管理員・驗證說明", "請再次輸入密碼及驗證器目前顯示的六位數字。每組驗證碼只能使用一次。"),
+    "security.mfa_missing": ("管理員・尚未設定", "這個帳號尚未設定驗證器。請聯絡伺服器管理者完成綁定。"),
+    "security.password": ("管理員・密碼", "目前密碼"),
+    "security.code": ("管理員・驗證碼", "驗證器代碼"),
+    "security.submit": ("管理員・送出", "驗證並進入後台"),
+    "security.invalid": ("管理員・驗證失敗", "驗證失敗，請檢查密碼並輸入最新的驗證碼。"),
+    "security.retry": ("管理員・驗證過期", "這次操作尚未執行，請驗證後重新送出。"),
+}

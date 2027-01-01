@@ -59,6 +59,55 @@ class ChapterRevisionTests(TestCase):
     def restore(self, token):
         return self.client.post(self.restore_url, data=json.dumps({"expected_version": token}), content_type="application/json")
 
+    def test_sync_only_transfers_changed_manuscript_and_never_writes(self):
+        url = reverse("api:chapter_sync", args=[self.book.pk, self.chapter.pk])
+        page = self.client.get(reverse("books:studio_chapter", args=[self.book.pk, self.chapter.pk]))
+        cfg = page.context["studio_cfg"]
+        self.assertEqual(cfg["urls"]["sync"], url)
+        known = {"X-Content-Version": cfg["contentVersion"], "X-Title-Version": cfg["fieldVersions"]["chapter"]["title"]}
+        response = self.client.get(url, headers=known)
+        self.assertEqual(response.json(), {"unchanged": True})
+        self.assertIn("no-store", response["Cache-Control"])
+        self.assertEqual(self.edit(self.chapter.content, title="另一個裝置的章名").status_code, 200)
+        updated = self.client.get(url, headers=known).json()
+        self.assertEqual(updated["title"], "另一個裝置的章名")
+        self.assertNotEqual(updated["title_version"], known["X-Title-Version"])
+        self.assertEqual(updated["content_version"], known["X-Content-Version"])
+        self.assertNotIn("prompt", updated)
+        known["X-Title-Version"] = updated["title_version"]
+        self.assertEqual(self.client.get(url, headers=known).json(), {"unchanged": True})
+        self.edit("另一個裝置的內文", expected_content_version=updated["content_version"])
+        count = self.chapter.revisions.count()
+        manuscript = self.client.get(url, headers=known).json()
+        self.assertEqual(manuscript["content"], "另一個裝置的內文")
+        self.assertNotEqual(manuscript["content_version"], known["X-Content-Version"])
+        self.assertEqual(self.chapter.revisions.count(), count)
+        self.assertEqual(self.client.post(url).status_code, 405)
+
+    def test_version_queries_do_not_load_prompts_or_published_manuscripts(self):
+        publish_chapters(self.chapter)
+        sync = reverse("api:chapter_sync", args=[self.book.pk, self.chapter.pk])
+        for url in (sync, self.list_url, self.detail_url):
+            with CaptureQueriesContext(connection) as queries:
+                response = self.client.get(url)
+            self.assertEqual(response.status_code, 200, url)
+            if url == sync:
+                self.assertFalse(response.json()["has_unpublished_changes"])
+                self.assertEqual(response.json()["model"], self.model.name)
+            reads = [q["sql"] for q in queries if 'FROM "books_chapter"' in q["sql"]]
+            self.assertEqual(len(reads), 1)
+            self.assertNotIn('"global_prompt"', reads[0])
+            self.assertNotIn('"prompt"', reads[0])
+            self.assertNotIn('"published_content"', reads[0].split("CASE")[0])
+            self.assertFalse(any('FROM "books_llmmodel"' in q["sql"] for q in queries))
+
+    def test_sync_skips_generation_and_does_not_disclose_drafts_to_readers(self):
+        url = reverse("api:chapter_sync", args=[self.book.pk, self.chapter.pk])
+        Chapter.objects.filter(pk=self.chapter.pk).update(status=Chapter.Status.GENERATING)
+        self.assertEqual(self.client.get(url).json(), {"busy": True})
+        self.client.force_login(self.other)
+        self.assertEqual(self.client.get(url).status_code, 404)
+
     def test_stale_manuscript_needs_explicit_resolution_and_does_not_create_history(self):
         page = self.client.get(reverse("books:studio_chapter", args=[self.book.pk, self.chapter.pk]))
         version = page.context["studio_cfg"]["contentVersion"]

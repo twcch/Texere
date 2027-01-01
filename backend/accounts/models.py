@@ -725,4 +725,39 @@ class UserRecoveryCode(models.Model):
     used_at = models.DateTimeField(null=True, editable=False)
 
 
+class AdminAuthenticator(models.Model):
+    """只允許維運指令佈建，輪替 revision 使所有舊驗證狀態失效。"""
+
+    user = models.OneToOneField(User, primary_key=True, on_delete=models.CASCADE)
+    secret_ciphertext = models.BinaryField(editable=False)
+    revision = models.UUIDField(default=uuid.uuid4, editable=False)
+    last_counter = models.PositiveBigIntegerField(editable=False)
+    enrolled_at = models.DateTimeField(auto_now=True)
+
+
+class LoginDevice(models.Model):
+    """登入中的工作階段。前端只收到獨立 UUID，工作階段到期清理時一起移除。"""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(User, on_delete=models.CASCADE)
+    session = models.OneToOneField("sessions.Session", on_delete=models.CASCADE, editable=False)
+    device = models.CharField(max_length=48)
+    network = models.CharField(max_length=48, blank=True)
+    signed_in_at = models.DateTimeField(default=timezone.now, null=True)
+
+
+class SecurityNotice(models.Model):
+    """即使信箱未驗證或郵件服務停用，會員也能查閱最近幾次安全提醒。"""
+
+    class Kind(models.TextChoices):
+        FIRST_SEEN = "first_seen", "新裝置登入"
+        DIFFERENT_NETWORK = "network", "不同網段登入"
+        FAILED_LOGINS = "failed_logins", "多次登入失敗"
+        FAILED_MFA = "failed_mfa", "多次後台驗證失敗"
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE)
+    kind = models.CharField(choices=Kind.choices, max_length=24)
+    created_at = models.DateTimeField(default=timezone.now)
+
+
 from .support_models import RecoveryRequest  # noqa: E402, F401

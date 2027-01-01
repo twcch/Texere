@@ -17,6 +17,33 @@ def script_step(number: int) -> str:
 
 
 class DeployGateTests(SimpleTestCase):
+    def test_failed_nginx_validation_restores_previous_site_and_enabled_links(self):
+        script = (settings.PROJECT_ROOT / "deploy/setup-server.sh").read_text()
+        section = script[script.index("SITE=/etc/nginx/"):script.index("systemctl enable nginx")]
+        section = section.replace("/etc/nginx/", "$ROOT/")
+        with tempfile.TemporaryDirectory(prefix="texere-nginx-test-") as directory:
+            root = Path(directory).resolve()
+            available, enabled, new = root / "sites-available", root / "sites-enabled", root / "scratch"
+            for folder in (available, enabled, new):
+                folder.mkdir()
+            for site in ("default", "texere"):
+                (available / site).write_text("old")
+                (enabled / site).symlink_to(available / site)
+            (new / "texere").write_text("candidate")
+            result = subprocess.run(["bash", "-c", r'''
+set -eu
+die() { echo "$*" >&2; exit 1; }
+readlink() { command readlink "$2"; }
+install() { cp "$NGINX_TMP/texere" "$SITE"; }
+nginx() { [[ "$1" == "-t" && $(cat "$SITE") == candidate ]] || exit 2; return 1; }
+''' + section], env={"PATH": os.environ["PATH"], "ROOT": str(root), "NGINX_TMP": str(new)},
+                capture_output=True, text=True, timeout=5)
+            self.assertEqual(result.returncode, 1, result.stderr)
+            self.assertIn("已還原", result.stderr)
+            for site in ("default", "texere"):
+                self.assertEqual((enabled / site).readlink(), available / site)
+                self.assertEqual((available / site).read_text(), "old")
+
     def test_optional_hook_checks_each_pushed_commit_once_and_propagates_errors(self):
         with tempfile.TemporaryDirectory(prefix="texere-hook-test-") as directory:
             project = Path(directory)
@@ -90,7 +117,7 @@ class ReleaseCheckoutTests(SimpleTestCase):
         with tempfile.TemporaryDirectory(prefix="texere-deploy-test-") as directory:
             root = Path(directory)
             source, release, data = root / "source", root / "releases" / "new", root / "shared-data"
-            for name in ("frontend/static/js/app.js", "backend/requirements-deploy.txt", "data/secret.txt"):
+            for name in ("frontend/static/js/app.js", "backend/requirements-deploy.txt", "data/secret.txt", ".env"):
                 (source / name).parent.mkdir(parents=True, exist_ok=True)
                 (source / name).write_text("內容")
             data.mkdir()
@@ -116,6 +143,7 @@ SHA=$("${GIT[@]}" rev-parse HEAD)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertGreaterEqual((release / "frontend/static/js/app.js").stat().st_mtime, int(started))
             self.assertEqual((release / "data").resolve(), data.resolve())   # 伺服器自己的資料不從 git 取出
+            self.assertFalse((release / ".env").exists())
 
 
 class DeploymentRollbackTests(SimpleTestCase):
@@ -176,7 +204,10 @@ systemctl() {
     [[ $FAIL_RESTART == 0 ]]
   fi
 }
-curl() { printf '%s' "$HEALTH_CODE"; }
+curl() {
+  printf '%s\n' "${!#}" >> "$ROOT/requests"
+  printf '%s' "$HEALTH_CODE"
+}
 sleep() { :; }
 journalctl() { :; }
 runuser() { shift 3; "$@"; }
@@ -187,6 +218,10 @@ runuser() { shift 3; "$@"; }
             )
             target = (root / "current").resolve().name
             restarts = (root / "restarts").read_text().splitlines()
+            if result.returncode == 0:
+                self.assertEqual((root / "requests").read_text().splitlines(), [
+                    "http://127.0.0.1:8000/healthz", "http://127.0.0.1:8000/",
+                ])
             return result, target, restarts, {(path.read_text(), int(path.stat().st_mtime)) for path in shared}
 
     def test_failed_restart_restores_previous_release_and_restarts_it(self):

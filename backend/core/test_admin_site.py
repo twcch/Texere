@@ -154,7 +154,7 @@ class AdminDashboardTests(TestCase):
         # shop 只剩 migration 骨架，沒有註冊任何後台模型，也就不出現在導覽。
         self.assertEqual([app["app_label"] for app in app_list], [
             "advertising",
-            "payments", "accounts", "books", "chat", "core", "audit", "auth", "admin",
+            "payments", "finops", "accounts", "books", "chat", "core", "audit", "auth", "admin",
         ])
         accounts = next(app for app in app_list if app["app_label"] == "accounts")
         self.assertEqual([item["object_name"] for item in accounts["models"]], [

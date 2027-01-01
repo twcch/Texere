@@ -14,7 +14,7 @@ from core.form_fields import PlainTextField
 from core.texts import site_text
 
 from .age_access import enforce_book_access
-from .following import BOOK_CARD_FIELDS
+from .catalog import BOOK_CARD_FIELDS
 from .list_models import ReadingList, ReadingListItem
 from .models import Book
 

@@ -5,12 +5,12 @@
 .reader-library-tabs { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-bottom: 24px; border-bottom: 1px solid var(--color-divider); }
 .reader-library-tabs a {
   display: inline-flex; align-items: center; justify-content: center; max-width: 100%; min-height: 48px; margin-bottom: -1px;
-  gap: 8px; padding: 10px 14px; border-bottom: 3px solid transparent; color: var(--color-text-2);
+  gap: 8px; padding: 10px 14px; border-bottom: 3px solid transparent; border-radius: var(--radius-md) var(--radius-md) 0 0; color: var(--color-text-2);
   font-size: 15px; font-weight: 500; text-decoration: none; overflow-wrap: anywhere;
 }
 .reader-library-tabs svg { flex: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.75; fill: none; }
 .reader-library-tabs a:hover { color: var(--color-primary); background: var(--color-primary-soft); }
-.reader-library-tabs a[aria-current] { color: var(--color-primary); border-color: currentColor; font-weight: 700; }
+.reader-library-tabs a[aria-current] { color: var(--color-ink); background: var(--color-mint); border-color: var(--color-primary); font-weight: 700; }
 /* 分頁標籤已說明目前分類；這裡只顯示筆數，標題留給輔助科技。 */
 .reader-library-results { display: flex; align-items: baseline; justify-content: space-between; gap: 15px; margin-bottom: 16px; }
 .reader-library-results > span { color: var(--color-muted); font-size: 14px; }
@@ -20,7 +20,7 @@
 .reader-library-cover { grid-row: span 2; position: relative; display: block; width: 100%; overflow: hidden; aspect-ratio: 2 / 3; border-radius: 3px 8px 8px 3px; text-decoration: none; box-shadow: var(--cover-shadow); }
 .reader-library-cover .book-cover { width: 100%; height: 100%; border-radius: inherit; }
 .reader-library-copy { display: flex; flex: 1; flex-direction: column; gap: 6px; min-width: 0; align-self: stretch; }
-.reader-library-copy h3 { margin: 0; font: 700 21px/1.45 var(--font-reading); overflow-wrap: anywhere; }
+.reader-library-copy h3 { margin: 0; color: var(--color-ink); font: 700 21px/1.45 var(--font-playful); overflow-wrap: anywhere; }
 .reader-library-copy h3 a { display: -webkit-box; overflow: hidden; color: inherit; text-decoration: none; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .reader-library-copy h3 a:hover { color: var(--color-primary); }
 .reader-library-byline { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
@@ -29,18 +29,19 @@
 .reader-library-blurb { display: -webkit-box; margin: 0; overflow: hidden; color: var(--color-text-2); font-size: 15px; line-height: 1.7; overflow-wrap: anywhere; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .reader-library-copy .card-meta { margin: 0; font: 400 13px/1.6 var(--font-display); }
 .reader-library-footer { display: grid; grid-template-columns: minmax(0, 1fr); align-self: end; gap: 12px; min-width: 0; }
-.reader-library-progress { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border-radius: var(--radius-md); background: var(--color-primary-soft); }
+.reader-library-progress { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border-radius: var(--radius-md); background: var(--color-mint); }
 .reader-library-progress > p { margin: 0; overflow: hidden; font-size: 14px; font-weight: 700; line-height: 1.5; text-overflow: ellipsis; white-space: nowrap; }
 .reader-library-progress time { display: block; color: var(--color-muted); font-size: 13px; overflow-wrap: anywhere; }
 .reader-progress-line { display: flex; align-items: center; gap: 10px; margin: 0; color: var(--color-primary); font: 800 13px/1 var(--font-display); }
 .reader-progress-line progress { flex: 1; width: 100%; min-width: 0; height: 6px; appearance: none; border: 0; border-radius: var(--radius-pill); background: var(--color-neutral-200); }
 .reader-progress-line > span { flex: none; }
 .reader-progress-line progress::-webkit-progress-bar { border-radius: var(--radius-pill); background: var(--color-neutral-200); }
-.reader-progress-line progress::-webkit-progress-value { border-radius: var(--radius-pill); background: var(--color-action-bg); }
-.reader-progress-line progress::-moz-progress-bar { border-radius: var(--radius-pill); background: var(--color-action-bg); }
+.reader-progress-line progress::-webkit-progress-value { border-radius: var(--radius-pill); background: var(--color-primary); }
+.reader-progress-line progress::-moz-progress-bar { border-radius: var(--radius-pill); background: var(--color-primary); }
 .reader-library-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
 .reader-library-actions form { margin: 0; }
 .reader-library-empty { grid-column: 1 / -1; }
+.reader-library-empty::before { content: ""; display: block; width: 70px; height: 70px; margin: 0 auto 12px; background: url("../images/mark.svg") center / contain no-repeat; transform: rotate(-8deg); }
 
 @media (max-width: 760px) {
   .reader-library-tabs a { flex: 1; flex-direction: column; gap: 6px; padding-inline: 3px; text-align: center; }
@@ -62,4 +63,43 @@
 }
 @media (max-width: 328px) {
   .reader-library-tabs a { font-size: 12px; }
+}
+
+/* 章節、書名都保留可換行的完整文字，日曆欄寬不隨書名變化。 */
+.reading-calendar { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+.reading-calendar, .reading-day { scroll-margin-top: calc(var(--nav-height) + 18px); }
+.reading-month, .reading-day { padding: clamp(16px, 2.2vw, 28px); min-width: 0; }
+.reading-calendar h2 { font: 800 clamp(19px, 2.2vw, 24px)/1.45 var(--font-playful); margin: 0; }
+.reading-month-nav { display: flex; gap: 12px; align-items: center; }
+.reading-month-nav .btn { min-width: 44px; padding: 0; font-size: 28px; }
+.reading-current { margin-left: auto; font-weight: 700; }
+.reading-month-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px 6px; margin: 20px 0; padding: 16px 8px; border-radius: var(--radius-md); color: var(--color-text-2); background: var(--color-surface-soft); text-align: center; }
+.reading-month-stats div { display: flex; flex-direction: column-reverse; gap: 4px; font-size: 13px; }
+.reading-month-stats dd { margin: 0; color: var(--color-primary); font: 800 26px/1.2 var(--font-display); }
+.reading-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); align-items: center; gap: 6px; text-align: center; }
+.reading-days b { padding-block: 6px; font-size: 13px; color: var(--color-muted); }
+.reading-days time { color: var(--color-text-2); }
+.reading-days > time { padding-block: 9px; }
+.reading-days > time[aria-current] { color: var(--color-primary); font-weight: 800; text-decoration: underline; text-underline-offset: 4px; }
+.reading-days a { display: grid; align-content: center; justify-items: center; min-height: 48px; border-radius: var(--radius-md); background: var(--color-mint); color: var(--color-ink); font-weight: 800; line-height: 1.2; text-decoration: none; }
+.reading-days a time { color: inherit; }
+.reading-days a span { display: flex; align-items: center; gap: 3px; margin-top: 2px; max-width: 100%; font-size: 11px; }
+.reading-days a .ui-icon { width: 12px; height: 12px; stroke-width: 2; }
+.reading-days a[aria-current] { background: var(--color-action-bg); color: var(--color-on-action); }
+.reading-days a:hover { box-shadow: inset 0 0 0 2px var(--color-primary); }
+.reading-calendar p { color: var(--color-muted); margin: 18px 0 0; font-size: 14px; line-height: 1.6; }
+.reading-day ul { list-style: none; padding: 0; margin: 14px 0 0; }
+.reading-day li { border-bottom: 1px solid var(--color-divider); }
+.reading-day li a { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 14px; padding-block: 14px; text-decoration: none; }
+.reading-day li span { display: grid; gap: 4px; color: var(--color-text-2); overflow-wrap: anywhere; font-size: 14px; }
+.reading-day strong { font: 700 17px/1.5 var(--font-playful); color: var(--color-text); }
+.reading-day li a:hover strong { color: var(--color-primary); }
+@media (max-width: 880px) {
+  .reading-calendar { grid-template-columns: 100%; }
+}
+@media (max-width: 460px) {
+  .reading-days { gap: 4px; }
+  .reading-month-nav { gap: 6px; }
+  .reading-month-stats { grid-template-columns: repeat(2, 1fr); }
+  .reader-library-tabs a { flex-basis: 30%; }
 }

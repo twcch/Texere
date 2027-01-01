@@ -1,4 +1,5 @@
 [Unit]
+OnFailure=texere-alert@%n.service
 Description=Reconcile live ECPay orders
 After=network-online.target
 Wants=network-online.target

@@ -1,10 +1,10 @@
 """把作者的小說本複製成獨立私人作品；不重跑 AI，也不搬動帳務或對話。"""
 from django.core.files.base import ContentFile
 from django.db import transaction
-from django.db.models import Prefetch
 
 from core.texts import site_text
 
+from .assignments import cards_with_assignments
 from .catalog_models import BookTagLink
 from .models import Book, Chapter
 from .sample_models import StyleSample
@@ -59,9 +59,7 @@ def _copy_details(pairs):
 def _copy_cast(relation, copied, fields, chapter_ids):
     """複製全部角色或物件，連同細項；出場章節改指向副本裡對應的那一章。"""
     model = relation.model
-    sources = list(relation.prefetch_related(
-        "prompt_details", Prefetch("chapters", queryset=Chapter.objects.only("pk")),
-    ))
+    sources = cards_with_assignments(relation)
     targets = model.objects.bulk_create([
         model(book=copied, **{field: getattr(source, field) for field in fields}) for source in sources
     ])
@@ -69,9 +67,9 @@ def _copy_cast(relation, copied, fields, chapter_ids):
     _copy_details(pairs)
     through, owner = model.chapters.through, model._meta.model_name
     through.objects.bulk_create([
-        through(**{f"{owner}_id": target.pk, "chapter_id": chapter_ids[chapter.pk]})
-        for source, target in pairs for chapter in source.chapters.all()
-        if chapter.pk in chapter_ids
+        through(**{f"{owner}_id": target.pk, "chapter_id": chapter_ids[chapter_id]})
+        for source, target in pairs for chapter_id in source.chapter_ids
+        if chapter_id in chapter_ids
     ])
     return {source.pk: target.pk for source, target in pairs}
 
@@ -114,6 +112,10 @@ def _copy_cover_image(book, copied) -> None:
     with book.cover_image.open("rb") as source:
         copied.cover_image.save(f"{copied.pk}.webp", ContentFile(source.read()), save=False)
     Book.objects.filter(pk=copied.pk).update(cover_image=copied.cover_image.name)
+    from core.media import prepare_cover_variants
+
+    image = copied.cover_image
+    transaction.on_commit(lambda: prepare_cover_variants(image.storage, image.name), robust=True)
 
 
 def _copy_tags(book, copied) -> None:

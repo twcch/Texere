@@ -1,0 +1,47 @@
+{% load humanize sitetext %}
+<script src="{% static_v 'admin/js/operations-live.js' %}" defer></script>
+<section class="module" id="operations-live" data-url="{% url 'admin:operations_live' %}" aria-labelledby="live-title">
+  <h2 id="live-title">站台狀態 <a href="{% url 'admin:index' %}">重新整理</a></h2>
+  <dl class="pulse-grid">
+    <div><dt>活躍會員</dt><dd><span data-live="members">{{ live.members|intcomma }}</span></dd></div>
+    <div><dt>請求數</dt><dd><span data-live="requests">{{ live.requests|intcomma }}</span></dd></div>
+    <div><dt>回應時間 P95</dt><dd><span data-live="p95">{{ live.p95|default_if_none:"—" }}</span> <small>ms</small></dd></div>
+    <div><dt>5xx 錯誤率</dt><dd><span data-live="errors">{{ live.errors|default_if_none:"—" }}</span> <small>%</small></dd></div>
+    <div><dt>生成中</dt><dd><span data-live="active">{{ live.active }}</span> <small>/ {{ live.limit|default:"不限" }}</small></dd></div>
+    <div{% if live.waiting %} class="watch"{% endif %}><dt>排隊人數</dt><dd><span data-live="waiting">{{ live.waiting }}</span></dd></div>
+  </dl>
+  <p>最近 5 分鐘，最多 10,000 筆前台請求。串流計至回應開始。<span data-updated>生成與排隊每 15 秒更新。</span></p>
+  <p>本程序啟動後的快取命中率 <span data-live="hit_rate">{{ live.hit_rate|default_if_none:"—" }}</span>%，未命中 <span data-live="misses">{{ live.misses|intcomma }}</span> 次，主動移除 <span data-live="deletes">{{ live.deletes|intcomma }}</span> 筆。</p>
+  {% with data=sampled.report %}
+  {% if sampled %}
+  <h3>主機資源 <small>更新於 {{ sampled.pk|date:"m/d H:i" }}</small></h3>
+  <div class="host-meters">
+    <label>CPU <b>{{ data.cpu }}%</b><meter min="0" max="100" high="90" value="{{ data.cpu|stringformat:'.1f' }}"></meter></label>
+    <label>記憶體 <b>{{ data.ram }}%</b><meter min="0" max="100" high="95" value="{{ data.ram|stringformat:'.1f' }}"></meter></label>
+    <label>磁碟 <b>{{ data.disk }}%</b><meter min="0" max="100" high="90" value="{{ data.disk|stringformat:'.1f' }}"></meter></label>
+  </div>
+  <p>SQLite {{ data.db }} MiB，WAL {{ data.wal }} MiB，{% if data.growth is None %}尚未滿一天。{% else %}較一天前增減 {{ data.growth }} MiB。{% endif %}磁碟可用 {{ data.free_mib|intcomma }} MiB。</p>
+  {% else %}
+    <p>尚未取得主機統計，請確認 texere-jobs 計時器是否已啟動。</p>
+  {% endif %}
+  <p{% if job_health.alerts %} class="watch"{% endif %}>
+    {% for item in job_health.metrics %}{% if item.alert %}<strong>{{ item.label }} {{ item.value }}{{ item.unit }}　</strong>{% endif %}{% endfor %}
+    {% if not job_health.alerts %}背景工作未發現異常{% endif %}
+  </p>
+  <h3>今日營運 <small>模型統計更新於 {{ finance.updated_at|date:"m/d H:i"|default:"尚未執行" }}</small></h3>
+  <dl class="pulse-grid">
+    <div><dt>正式入帳</dt><dd><small>NT$</small> {{ data.revenue|default_if_none:"—"|intcomma }}</dd></div>
+    <div><dt>付款未完成</dt><dd>{{ data.failures|default_if_none:"—" }}</dd></div>
+    <div><dt>第 7 天留存</dt><dd>{{ data.retention|default_if_none:"—" }} <small>%</small></dd></div>
+    <div><dt>已回報模型費用</dt><dd><small>US$</small> {{ finance.actual_usd|default_if_none:"—" }}</dd></div>
+    <div><dt>費用待確認</dt><dd>{{ finance.unknown|default_if_none:"—" }} <small>筆</small></dd></div>
+    <div{% if finance.alert_count %} class="watch"{% endif %}><dt>風控告警</dt><dd>{{ finance.alert_count|default_if_none:"—" }}</dd></div>
+  </dl>
+  {% if sampled %}<p>7 天前註冊的 {{ data.cohort }} 位會員中，今天有 {{ data.returned }} 位回訪。付款未完成統計今天建立且失敗的正式訂單。</p>{% endif %}
+  {% endwith %}
+  <nav aria-label="成本與點數風控">
+    <a href="{% url 'admin:finops_dailyreport_changelist' %}">每日帳務</a>
+    <a href="{% url 'admin:finops_modelguard_changelist' %}">模型狀態</a>
+    <a href="{% url 'admin:finops_policy_changelist' %}">預算與額度</a>
+  </nav>
+</section>

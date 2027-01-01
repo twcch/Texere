@@ -10,6 +10,7 @@ from django.db.models import F, OuterRef, Subquery
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, render
 from django.urls import reverse
+from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
 
@@ -18,9 +19,11 @@ from core.redirects import redirect_back
 from core.texts import site_text
 
 from .age_access import enforce_book_access
+from .catalog import BOOK_CARD_FIELDS
 from .chapter_publication import PUBLISHED_METADATA_FIELDS, as_published_chapter, published_number
 from .models import Book
-from .reader_models import BookBookmark, ReadingProgress
+from .reader_models import BookBookmark, ReadingActivity, ReadingProgress
+from .reading_calendar import calendar_context
 
 
 def _book(request, book_id):
@@ -88,6 +91,8 @@ def set_bookmark(request, book_id):
 @never_cache
 @require_GET
 def reading_library(request):
+    if request.GET.get("tab") == "calendar":
+        return render(request, "reading_library.html", calendar_context(request))
     tab = "recent" if request.GET.get("tab") == "recent" else "bookmarks"
     progress = _readable_progress(request.user)
     paginator = Paginator(_library_books(request.user, tab, progress), 12)
@@ -105,14 +110,13 @@ def reading_library(request):
 def _library_books(user, tab, progress):
     """書櫃兩個分頁各自要列的作品：最近閱讀照閱讀時間排，收藏照收藏時間排。"""
     books = (
-        Book.objects.for_age(user).readable_by(user).with_published_chapter()
-        .with_published_stats().select_related("owner", "genre").defer("global_prompt")
+        Book.objects.for_age(user).readable_by(user)
+        .with_published_stats().select_related("owner", "genre").only(*BOOK_CARD_FIELDS)
     )
     if tab == "recent":
-        return books.filter(pk__in=progress.values("book_id")).annotate(
-            _read_at=Subquery(progress.filter(book_id=OuterRef("pk")).values("updated_at")[:1]),
-        ).order_by("-_read_at", "-pk")
-    return books.filter(reader_bookmarks__user=user).order_by(
+        # _readable_progress 已確認章節發布且屬於該書，每人每書唯一，沿用同一筆進度排序。
+        return books.filter(reading_progresses__in=progress).order_by("-reading_progresses__updated_at", "-pk")
+    return books.with_published_chapter().filter(reader_bookmarks__user=user).order_by(
         "-reader_bookmarks__created_at", "-pk",
     )
 
@@ -213,6 +217,10 @@ def _save_progress(request, book_id):
             [progress], update_conflicts=True, unique_fields=["user", "book"],
             update_fields=["chapter", "ratio", "updated_at"],
         )
+        if position.ratio > 0:
+            ReadingActivity.objects.bulk_create([
+                ReadingActivity(user=request.user, chapter=chapter, day=timezone.localdate(progress.updated_at)),
+            ], ignore_conflicts=True)
     return JsonResponse({"progress": _progress_data(progress, chapter.number)})
 
 
@@ -222,6 +230,7 @@ def _clear_progress(request, book_id):
     if _version_conflict(request, book):
         return api_error("reading_progress_conflict", site_text("reader.sync_conflict"), 409)
     ReadingProgress.objects.filter(user=request.user, book=book).delete()
+    ReadingActivity.objects.filter(user=request.user, chapter__book=book).delete()
     return JsonResponse({"progress": None})
 
 

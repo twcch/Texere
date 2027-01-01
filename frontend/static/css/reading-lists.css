@@ -9,12 +9,14 @@
   min-width: 0; border-left: 5px solid var(--forest); border-radius: 4px var(--radius-lg) var(--radius-lg) 4px;
   overflow-wrap: anywhere; box-shadow: var(--shadow-sm);
 }
+.list-card:nth-child(3n+2)::before { background: var(--color-action-bg); }
+.list-card:nth-child(3n)::before { background: #ff9270; }
 .list-card::before {
   content: ""; position: absolute; right: 24px; top: -1px; width: 22px; height: 38px;
   background: var(--honey); clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 80%, 0 100%);
 }
 .list-card:hover { border-left-color: var(--honey); box-shadow: var(--shadow-md); }
-.list-card h2 { margin: 0; font: 700 22px/1.5 var(--font-reading); }
+.list-card h2 { margin: 0; font: 700 22px/1.5 var(--font-playful); }
 .list-card h2 a { color: inherit; text-decoration: none; }
 .list-card p, .list-description { color: var(--color-text-2); overflow-wrap: anywhere; line-height: 1.8; }
 .list-card p { margin: 0; font-size: 15px; }
@@ -29,7 +31,7 @@
 /* 建立及編輯表單 */
 .list-edit-page { max-width: 744px; }
 .list-editor { max-width: 680px; margin: 24px 0; padding: 26px; border: 1px solid var(--color-divider); border-radius: var(--radius-xl); background: var(--color-surface); box-shadow: var(--shadow-card); }
-#list-create-title { scroll-margin-top: calc(var(--nav-height) + 36px); margin-bottom: 22px; font: 700 24px/1.5 var(--font-reading); }
+#list-create-title { scroll-margin-top: calc(var(--nav-height) + 36px); margin-bottom: 22px; font: 700 24px/1.5 var(--font-playful); }
 .list-form-field { margin-bottom: 18px; }
 .list-form-field > label { display: block; margin-bottom: 8px; font-weight: 700; }
 .list-form-field label:has(input[type="checkbox"]), .list-delete label { display: flex; align-items: center; gap: 10px; min-height: var(--tap-min); margin: 0; cursor: pointer; }

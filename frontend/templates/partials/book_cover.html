@@ -2,7 +2,8 @@
 {% with cover=cover_art|default:book.cover_art %}
 <div class="book-cover cover-{{ cover.tone }}" aria-hidden="true" data-cover-key="{% if not cover_art and book.cover_image %}upload{% else %}{{ cover.key }}{% endif %}">
   {% if not cover_art and book.cover_image %}
-  <img class="cover-art cover-art-upload" src="{{ book.cover_image.url }}" width="600" height="900" alt="" loading="{% if cover_eager %}eager{% else %}lazy{% endif %}" decoding="async" draggable="false">
+  {% uploaded_srcset book.cover_image as uploaded_sizes %}
+  <img class="cover-art cover-art-upload" src="{{ book.cover_image.url }}"{% if uploaded_sizes %} srcset="{{ uploaded_sizes }}" sizes="{{ cover_sizes|default:'(max-width: 560px) 96px, 132px' }}"{% endif %} width="600" height="900" alt="" loading="{% if cover_eager %}eager{% else %}lazy{% endif %}" decoding="async" draggable="false">
   {% else %}
   <img class="cover-art" src="{% static_v cover.static_path %}" srcset="{% static_v cover.thumbnail_path %} 240w, {% static_v cover.medium_path %} 480w, {% static_v cover.static_path %} 600w" sizes="{{ cover_sizes|default:'(max-width: 560px) 96px, 132px' }}" width="600" height="900" alt="" loading="{% if cover_eager %}eager{% else %}lazy{% endif %}" decoding="async" draggable="false">
   {% endif %}

@@ -9,6 +9,10 @@
   if (!panel || !prose) return;
   var resume = panel.querySelector('[data-reading-resume-link]');
   var clear = panel.querySelector('[data-reading-resume-clear]');
+  var clearNote = panel.querySelector('[data-reading-clear-note]');
+  var finish = root.querySelector('[data-reading-finish]');
+  var finishLabel = finish && finish.textContent;
+  var finishing = false;
   var target = panel.querySelector('[data-reading-resume-target]');
   var status = panel.querySelector('[data-reading-resume-status]');
   var syncStatus = panel.querySelector('[data-reading-sync-status]');
@@ -45,6 +49,13 @@
     if (!syncStatus) return;
     syncStatus.dataset.state = state;
     syncStatus.textContent = panel.dataset['sync' + state.charAt(0).toUpperCase() + state.slice(1) + 'Text'] || '';
+    if (finish && syncEnabled) {
+      finish.hidden = syncRevoked;
+      finish.disabled = finishing && state === 'saving';
+      var complete = finishing && saved && saved.chapterId === current && saved.ratio === 1;
+      finish.textContent = complete ? (state === 'saved' ? finish.dataset.done : syncStatus.textContent) : finishLabel;
+      if (state !== 'saving' && state !== 'loading') finishing = false;
+    }
   }
   function syncMetadata() {
     if (!available) return null;
@@ -264,6 +275,7 @@
     resume.hidden = !link;
     var metadata = syncEnabled && syncMetadata();
     clear.hidden = !saved && !(metadata && metadata.cleared);
+    if (clearNote) clearNote.hidden = clear.hidden;
     if (link) {
       var href = remoteHref || link.getAttribute('href');
       var returnURL = root.dataset.readingReturnUrl;
@@ -320,6 +332,16 @@
     prose.setAttribute('tabindex', '-1');
     prose.focus({ preventScroll: true });
   }
+
+  // 短章可能無法捲動。讀者主動標記時，走與捲動相同的版本檢查與離線重試流程。
+  if (finish && syncEnabled) finish.addEventListener('click', function () {
+    if (leaving || syncRevoked || finishing) return;
+    if (conflict || checkingConflict) { syncStatus.focus(); return; }
+    armed = false;
+    finishing = true;
+    pending = { chapterId: current, ratio: 1 };
+    flush();
+  });
 
   panel.hidden = false;
   load();
@@ -407,14 +429,34 @@
     loadServer();
   });
   document.addEventListener('visibilitychange', function () { if (document.hidden) flush(); });
+  function showSharedStatus() {
+    var metadata = syncMetadata();
+    if (metadata && metadata.dirty) syncMessage('local');
+    else if (!saved) syncMessage('cleared');
+    else syncMessage(metadata ? 'saved' : 'local');
+  }
   window.addEventListener('storage', function (event) {
+    // 另一個分頁提交成功只會更新同步標記，不要取消這邊剛開始的新捲動。
+    if (event.key === metadataKey) {
+      if (syncEnabled && !syncRevoked && !conflict && syncStatus && syncStatus.dataset.state === 'local') {
+        showSharedStatus();
+        render();
+      }
+      return;
+    }
     if (event.key !== key && event.key !== null) return;
+    // 另一個分頁已更新位置。捨棄尚未送出的舊工作，讓舊回應無法覆寫新位置或清掉待同步標記。
+    revision += 1;
+    syncPending = null;
     cancelPending();
     armed = false;
-    var refresh = !!conflict;
+    var refresh = !!conflict || checkingConflict;
     hideChoice();
     failedJob = null;
+    finishing = false;
     load();
+    if (available) message('');
     if (refresh) loadServer();
+    else if (syncEnabled && !syncRevoked) showSharedStatus();
   });
 })();

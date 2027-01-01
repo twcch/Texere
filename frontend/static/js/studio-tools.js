@@ -393,22 +393,96 @@
     return ({ KeyF: 'focus', KeyK: 'search', ArrowLeft: 'prev', ArrowRight: 'next' })[event.code] || '';
   }
 
+  function keyboardHeight(viewport, layoutHeight) {
+    // 縮放或網址列收合不算鍵盤。沒有 VisualViewport 時沿用 dvh 及瀏覽器的原生捲動。
+    if (!viewport || viewport.scale > 1.05 || layoutHeight - viewport.height < 100) return 0;
+    return Math.round(viewport.height);
+  }
+
+  function mountKeyboard(shell, editor, options) {
+    var viewport = window.visualViewport;
+    if (!viewport) return;
+    var frame, active = false;
+    function update() {
+      frame = null;
+      var height = document.activeElement === editor ? keyboardHeight(viewport, window.innerHeight) : 0;
+      if (height) {
+        shell.style.setProperty('--writing-height', height + 'px');
+        shell.style.setProperty('--writing-keyboard', (window.innerHeight - height) + 'px');
+        shell.style.setProperty('--writing-top', Math.max(0, viewport.offsetTop) + 'px');
+        shell.classList.add('has-writing-keyboard');
+        // 僅在鍵盤剛展開時把編輯框帶進可見範圍，之後保留手勢捲動與輸入法的選字位置。
+        if (!active) editor.scrollIntoView({ block: 'start' });
+      } else if (active) {
+        shell.classList.remove('has-writing-keyboard');
+        shell.style.removeProperty('--writing-height');
+        shell.style.removeProperty('--writing-keyboard');
+        shell.style.removeProperty('--writing-top');
+        options.resize();
+      }
+      active = !!height;
+    }
+    function schedule() { if (!frame) frame = window.requestAnimationFrame(update); }
+    viewport.addEventListener('resize', schedule);
+    viewport.addEventListener('scroll', schedule);
+    editor.addEventListener('focus', schedule);
+    editor.addEventListener('blur', schedule);
+    if (window.ResizeObserver) {
+      // 首次輸入會展開儲存狀態，跨裝置提示也會自行收合。只有這些列改變高度才校正可見範圍。
+      var bar = document.querySelector('.studio-focus-bar');
+      var notes = new ResizeObserver(function () {
+        if (!active || document.activeElement !== editor || !$('studio-draft-note').hidden) return;
+        var rect = editor.getBoundingClientRect();
+        if (rect.bottom > viewport.offsetTop + viewport.height || rect.top < viewport.offsetTop + bar.offsetHeight) {
+          editor.scrollIntoView({ block: 'start' });
+        }
+      });
+      notes.observe($('content-save-note'));
+      notes.observe($('studio-sync-note'));
+    }
+    schedule();
+  }
+
   function mount(options) {
     var grid = $('workspace-grid'), shell = grid.closest('.workspace-shell'), editor = $('content-editor');
     var focusButton = $('studio-focus'), focusBar = document.querySelector('.studio-focus-bar');
     var manager = mountManager(options), guard = mountDraft(options), focused = false;
+    var save = $('studio-focus-save');
+    var focusKey = 'texere:studio-focus:' + options.cfg.userId + ':' + options.cfg.chapterId;
+    mountKeyboard(shell, editor, options);
     function setFocus(value) {
       if (value && options.busy()) return;
       focused = value;
       shell.classList.toggle('is-writing', focused);
       focusBar.hidden = !focused;
       focusButton.setAttribute('aria-pressed', String(focused));
+      try {
+        if (focused) window.sessionStorage.setItem(focusKey, '1');
+        else window.sessionStorage.removeItem(focusKey);
+      } catch (_) { /* 隱私模式仍可使用當頁的專注功能。 */ }
       if (focused) { options.edit(); syncFocusBar(); }
       else focusButton.focus({ preventScroll: true });
       options.resize();
+      if (focused && !shell.classList.contains('has-writing-keyboard')
+          && (!editor.selectionStart || editor.scrollHeight <= window.innerHeight)) {
+        shell.scrollIntoView({ block: 'start' });
+      }
     }
     focusButton.addEventListener('click', function () { setFocus(true); });
     $('studio-focus-exit').addEventListener('click', function () { setFocus(false); });
+    save.addEventListener('click', async function () {
+      if (save.disabled) return;
+      save.disabled = true;
+      try {
+        if (!await options.flush()) {
+          if (guard.blocked()) $('studio-draft-view').click();
+          else if (!$('studio-field-view').parentElement.hidden) {
+            setFocus(false);
+            $('studio-field-view').click();
+          }
+        }
+      } finally { save.disabled = false; }
+    });
     $('studio-shortcuts').addEventListener('click', function () { $('studio-keys-dialog').showModal(); });
     document.querySelectorAll('[data-tool-close]').forEach(function (button) {
       button.addEventListener('click', function () { button.closest('dialog').close(); });
@@ -428,8 +502,13 @@
       }
     });
     function syncFocusBar() {
-      $('studio-focus-count').textContent = $('content-editor-count').textContent;
-      $('studio-focus-save').textContent = $('workspace-save-status').textContent;
+      var count = $('content-editor-count');
+      $('studio-focus-count').textContent = count.dataset.words + ' ' + options.cfg.texts.wordsSuffix;
+      $('studio-focus-count').title = count.textContent;
+      var status = $('workspace-save-status');
+      save.dataset.saveState = status.parentElement.dataset.saveState;
+      save.querySelector('span').textContent = save.dataset.saveState === 'ready' ? save.title : status.textContent;
+      save.setAttribute('aria-label', save.title + ' · ' + status.textContent);
     }
     var observer = new MutationObserver(syncFocusBar);
     ['content-editor-count', 'workspace-save-status'].forEach(function (id) {
@@ -437,7 +516,11 @@
     });
     editor.addEventListener('focus', function () { if (focused) options.resize(); });
     document.querySelector('[data-studio-tools]').hidden = false;
+    var resume = false;
+    try { resume = window.sessionStorage.getItem(focusKey) === '1'; } catch (_) {}
+    if (resume && grid.dataset.tab === 'write') setFocus(true);
     return { guard: guard, headings: manager.headings };
   }
-  return { createDraftStore: createDraftStore, createGuard: createGuard, movedOrder: movedOrder, shortcut: shortcut, mount: mount };
+  return { createDraftStore: createDraftStore, createGuard: createGuard, movedOrder: movedOrder,
+    shortcut: shortcut, keyboardHeight: keyboardHeight, mount: mount };
 });

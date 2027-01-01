@@ -46,7 +46,7 @@ fi
 
 step "安裝系統套件"
 apt-get update -q
-apt-get install -y -q sqlite3 nginx python3-venv git curl openssl snapd >/dev/null
+apt-get install -y -q age sqlite3 nginx python3-venv git curl openssl snapd >/dev/null
 
 step "確認 swap（e2-micro 只有約 1GB 記憶體，安裝套件時需要緩衝）"
 if ! swapon --show --noheadings | grep -q .; then
@@ -94,12 +94,35 @@ EOF
   echo "已建立，DJANGO_SECRET_KEY 為新產生的隨機值。"
 fi
 
+# 先驗證主機清單再更新服務。只在手動佈建時產生，日常推送部署不碰 nginx。
+NGINX_TMP=$(mktemp -d)
+trap 'rm -rf "$NGINX_TMP"' EXIT
+python3 -I "$HERE/render-nginx.py" "$ENV_FILE" "$(nginx -v 2>&1)" >"$NGINX_TMP/texere"
+
 # 重跑佈建時保留管理者設定的備份位置、保留份數與異地備份。
 touch /etc/texere/deploy.conf
 sed -i '/^TEXERE_REPO=/d' /etc/texere/deploy.conf
 [[ -z $(tail -c 1 /etc/texere/deploy.conf) ]] || echo >>/etc/texere/deploy.conf
 printf 'TEXERE_REPO=%q\n' "$REPO" >>/etc/texere/deploy.conf
 chmod 600 /etc/texere/deploy.conf
+
+step "確認備份加密金鑰"
+if ! grep -Eq '^[[:space:]]*(export[[:space:]]+)?TEXERE_BACKUP_IDENTITY=' /etc/texere/deploy.conf; then
+  KEY=/etc/texere/backup.agekey
+  if [[ ! -e $KEY && ! -L $KEY ]]; then
+    if find "$ROOT/shared/backups" -name '*.age' -print -quit | grep -q .; then
+      die "已有加密備份。請先還原原本的備份金鑰並設定 TEXERE_BACKUP_IDENTITY。"
+    fi
+    (umask 077; age-keygen -o "$KEY" 2>/dev/null) || die "無法建立備份金鑰。"
+    chmod 600 "$KEY"
+  fi
+  printf 'TEXERE_BACKUP_IDENTITY=%s\n' "$KEY" >> /etc/texere/deploy.conf
+fi
+KEY=$(sed -nE 's/^[[:space:]]*(export[[:space:]]+)?TEXERE_BACKUP_IDENTITY=(.*)$/\2/p' /etc/texere/deploy.conf)
+[[ $KEY == /* && -f $KEY && ! -L $KEY && $(stat -c %u "$KEY") == 0 && $(stat -c %a "$KEY") =~ ^[46]00$ ]] ||
+  die "請於 /etc/texere/deploy.conf 明列一組 root 專用的 TEXERE_BACKUP_IDENTITY 絕對路徑，不含引號。"
+age-keygen -y "$KEY" >/dev/null 2>&1 || die "請確認備份 age 私鑰有效。"
+echo "請將 $KEY 私下離線備存，請勿與備份檔放在同一處。遺失金鑰無法還原加密備份。"
 
 step "安裝部署指令"
 install -o root -g root -m 644 "$HERE/texere-sqlite.py" /usr/local/sbin/texere-sqlite.py
@@ -121,6 +144,7 @@ fi
 
 step "安裝 systemd 單元"
 install -o root -g root -m 644 "$HERE/texere.service" /etc/systemd/system/texere.service
+install -o root -g root -m 644 "$HERE/texere-alert@.service" /etc/systemd/system/texere-alert@.service
 install -o root -g root -m 644 "$HERE/texere-purge-ai-logs.service" /etc/systemd/system/texere-purge-ai-logs.service
 install -o root -g root -m 644 "$HERE/texere-purge-ai-logs.timer" /etc/systemd/system/texere-purge-ai-logs.timer
 install -o root -g root -m 644 "$HERE/texere-backup.service" /etc/systemd/system/texere-backup.service
@@ -129,10 +153,10 @@ install -o root -g root -m 644 "$HERE/texere-digest.service" /etc/systemd/system
 install -o root -g root -m 644 "$HERE/texere-digest.timer" /etc/systemd/system/texere-digest.timer
 install -o root -g root -m 644 "$HERE/texere-publish-scheduled.service" /etc/systemd/system/texere-publish-scheduled.service
 install -o root -g root -m 644 "$HERE/texere-publish-scheduled.timer" /etc/systemd/system/texere-publish-scheduled.timer
-for unit in texere-{operations,reconcile,restore-drill}.{service,timer}; do
+for unit in texere-{operations,reconcile,restore-drill,offsite-drill,jobs,finops}.{service,timer}; do
   install -o root -g root -m 644 "$HERE/$unit" "/etc/systemd/system/$unit"
 done
-TIMERS=(texere-{purge-ai-logs,backup,digest,publish-scheduled,operations,reconcile,restore-drill}.timer)
+TIMERS=(texere-{purge-ai-logs,backup,digest,publish-scheduled,operations,reconcile,restore-drill,offsite-drill,jobs,finops}.timer)
 systemctl daemon-reload
 systemctl enable texere.service "${TIMERS[@]}"
 # 移轉資料時舊版可能還在 current。若維護中已停機，保留排程的停用狀態。
@@ -154,10 +178,34 @@ if [[ ! -e $TLS/fullchain.pem ]]; then
   ln -sfn "$TLS/placeholder-fullchain.pem" "$TLS/fullchain.pem"
   ln -sfn "$TLS/placeholder-privkey.pem" "$TLS/privkey.pem"
 fi
-install -o root -g root -m 644 "$HERE/nginx-texere.conf" /etc/nginx/sites-available/texere
-ln -sfn /etc/nginx/sites-available/texere /etc/nginx/sites-enabled/texere
-rm -f /etc/nginx/sites-enabled/default
-nginx -t
+SITE=/etc/nginx/sites-available/texere
+ENABLED=/etc/nginx/sites-enabled/texere
+DEFAULT_SITE=/etc/nginx/sites-enabled/default
+# 標準安裝使用單一 default_server。遇到非預設的站台或連結先停止，避免改到其他網站。
+if [[ -e $DEFAULT_SITE || -L $DEFAULT_SITE ]]; then
+  [[ -L $DEFAULT_SITE && $(readlink -f "$DEFAULT_SITE") == /etc/nginx/sites-available/default ]] ||
+    die "請先確認自訂 nginx 預設站台 $DEFAULT_SITE，再手動整合 Texere。"
+  cp -a "$DEFAULT_SITE" "$NGINX_TMP/default"
+fi
+if [[ -e $ENABLED || -L $ENABLED ]]; then
+  [[ -L $ENABLED && $(readlink -f "$ENABLED") == "$SITE" ]] ||
+    die "請先確認自訂 nginx 站台 $ENABLED，再手動整合 Texere。"
+  cp -a "$ENABLED" "$NGINX_TMP/enabled"
+fi
+[[ ! -L $SITE ]] || die "請先確認自訂 nginx 設定連結 $SITE，再手動整合 Texere。"
+if [[ -f $SITE ]]; then
+  cp -a "$SITE" "$NGINX_TMP/previous"
+fi
+install -o root -g root -m 644 "$NGINX_TMP/texere" "$SITE"
+ln -sfn "$SITE" "$ENABLED"
+rm -f "$DEFAULT_SITE"
+if ! nginx -t; then
+  rm -f "$SITE" "$ENABLED"
+  if [[ -f $NGINX_TMP/previous ]]; then cp -a "$NGINX_TMP/previous" "$SITE"; fi
+  if [[ -L $NGINX_TMP/enabled ]]; then cp -a "$NGINX_TMP/enabled" "$ENABLED"; fi
+  if [[ -L $NGINX_TMP/default ]]; then cp -a "$NGINX_TMP/default" "$DEFAULT_SITE"; fi
+  die "nginx 設定檢查失敗，已還原原有的站台設定。"
+fi
 systemctl enable nginx
 systemctl reload-or-restart nginx
 

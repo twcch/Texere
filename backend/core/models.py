@@ -258,17 +258,15 @@ class SiteText(models.Model):
         """補上缺少的文案位置，保留既有內容、位置說明與自訂鍵。"""
         from .defaults import DEFAULT_SITE_TEXTS
 
-        existing = set(cls.objects.values_list("key", flat=True))
-        created = 0
-        for key, (description, text) in DEFAULT_SITE_TEXTS.items():
-            if key in existing:
-                continue
-            _, was_created = cls.objects.get_or_create(
-                key=key, defaults={"description": description, "text": text}
-            )
-            created += was_created
+        existing = set(cls.objects.order_by().values_list("key", flat=True))
+        missing = [
+            cls(key=key, description=description, text=text)
+            for key, (description, text) in DEFAULT_SITE_TEXTS.items() if key not in existing
+        ]
+        # SQLite 的 IMMEDIATE 交易涵蓋查缺與補齊。批次新增不觸發 save，整批只需失效一次。
+        cls.objects.bulk_create(missing, batch_size=300)
         invalidate_cache(SITE_TEXT_CACHE_KEY, using=router.db_for_write(cls))
-        return created
+        return len(missing)
 
 
 class SystemPrompt(models.Model):
@@ -332,6 +330,7 @@ class SystemPrompt(models.Model):
         return _text_snapshot(SYSTEM_PROMPT_CACHE_KEY, lambda: dict(cls.objects.values_list("key", "text")))
 
     @classmethod
+    @transaction.atomic
     def sync_defaults(cls) -> int:
         """把程式碼裡新增的 key 補進資料庫，回傳新增筆數。
 
@@ -340,19 +339,20 @@ class SystemPrompt(models.Model):
         """
         from .prompt_defaults import DEFAULT_SYSTEM_PROMPTS
 
-        created = 0
+        metadata = ("name", "description", "sort_order")
+        existing = cls.objects.only("key", *metadata).order_by().in_bulk(field_name="key")
+        missing, changed = [], []
         for order, (key, (name, description, text)) in enumerate(
             DEFAULT_SYSTEM_PROMPTS.items(), start=1
         ):
-            code_owned = {"name": name, "description": description, "sort_order": order}
-            prompt, was_created = cls.objects.get_or_create(
-                key=key, defaults={**code_owned, "text": text},
-            )
-            created += was_created
-            if not was_created and any(
-                getattr(prompt, field) != value for field, value in code_owned.items()
-            ):
-                cls.objects.filter(pk=prompt.pk).update(**code_owned)
-        if created:
+            prompt = existing.get(key)
+            if prompt is None:
+                missing.append(cls(key=key, name=name, description=description, text=text, sort_order=order))
+            elif (prompt.name, prompt.description, prompt.sort_order) != (name, description, order):
+                prompt.name, prompt.description, prompt.sort_order = name, description, order
+                changed.append(prompt)
+        cls.objects.bulk_update(changed, metadata)
+        if missing:
+            cls.objects.bulk_create(missing)
             invalidate_cache(SYSTEM_PROMPT_CACHE_KEY, using=router.db_for_write(cls))
-        return created
+        return len(missing)

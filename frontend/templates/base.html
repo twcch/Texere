@@ -6,7 +6,7 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#f6f8f5" data-light="#f6f8f5" data-dark="#101b19">
+    <meta name="theme-color" content="#fffaf0" data-light="#fffaf0" data-dark="#142322">
     <link rel="icon" type="image/svg+xml" href="{% static_v 'images/favicon.svg' %}">
     <script src="{% static_v 'js/theme.js' %}" nonce="{{ csp_nonce }}"></script>
     {% if adsense.verify %}<meta name="google-adsense-account" content="{{ adsense.publisher_id }}">{% endif %}
@@ -60,6 +60,7 @@
                   <input id="nav-search" name="q" type="search" placeholder="{% t 'platform.search' %}" maxlength="200" value="{% if url_name == 'shelf' %}{{ search_query }}{% endif %}">
                   {% if url_name == 'shelf' %}
                     {% if current_genre %}<input type="hidden" name="genre" value="{{ current_genre }}">{% endif %}
+                    {% if current_scope %}<input type="hidden" name="scope" value="{{ current_scope }}">{% endif %}
                     {% if current_state %}<input type="hidden" name="state" value="{{ current_state }}">{% endif %}
                     {% if current_tag %}<input type="hidden" name="tag" value="{{ current_tag }}">{% endif %}
                     {% if current_exclude_tag %}<input type="hidden" name="exclude_tag" value="{{ current_exclude_tag }}">{% endif %}
@@ -86,6 +87,7 @@
                         <a class="nav-menu-item" href="{% url 'books:support_packs' %}"><span class="tnum" data-credit-balance>{{ user.credits|kcomma }}</span><span>{% t "common.credit_unit" %}</span></a>
                       </span>
                       <a class="nav-menu-item" href="{% url 'accounts:account' %}" {% if url_name == 'account' %}aria-current="page"{% endif %}>{% t "nav.account" %}</a>
+                      <a class="nav-menu-item" href="{% url 'books:generation_tasks' %}">{% t "creator.tasks" %}</a>
                       <a class="nav-menu-item" href="{% url 'books:inbox' %}">{% t "inbox.title" %}</a>
                       <a class="nav-menu-item" href="{% url 'books:book_updates' %}">{% t "following.updates_title" %}</a>
                       <a class="nav-menu-item" href="{% url 'books:following_authors' %}">{% t "following.title" %}</a>
@@ -158,6 +160,13 @@
       </footer>
       {% endwith %}
       <button type="button" class="back-to-top" data-back-to-top hidden title="{% t 'common.back_to_top' %}" aria-label="{% t 'common.back_to_top' %}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18 15-6-6-6 6"/></svg></button>
+      {% if user.is_authenticated %}
+        <aside hidden id="generation-queue" class="generation-queue" data-endpoint="{% url 'api:generation_queue' %}" data-position="{% t 'queue.position' %}" data-cancelled="{% t 'queue.cancelled' %}" data-expired="{% t 'queue.expired' %}">
+          <div><strong role="status" aria-live="polite"></strong><p>{% t "queue.explain" %}</p></div>
+          <button type="button" class="btn btn-secondary">{% t "queue.cancel" %}</button>
+        </aside>
+        <script src="{% static_v 'js/queue.js' %}" nonce="{{ csp_nonce }}"></script>
+      {% endif %}
       <script src="{% static_v 'js/http.js' %}" nonce="{{ csp_nonce }}"></script>
       <script src="{% static_v 'js/stream.js' %}" nonce="{{ csp_nonce }}"></script>
       {# 編輯輔助共用的計數文案與 polite 播報區；form-assist.js 只處理明確標記的表單。 #}

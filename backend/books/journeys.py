@@ -1,6 +1,6 @@
 """以穩定章節 ID 接續作者工作及已授權的會員閱讀位置。"""
 from django.contrib.auth.decorators import login_required
-from django.db.models import Count, F
+from django.db.models import Exists, F, OuterRef, Subquery
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404
 from django.urls import reverse
@@ -8,8 +8,9 @@ from django.views.decorators.http import require_POST
 
 from core.api import api_error, clean_id, json_body
 
+from .chapter_publication import published_number
 from .experience_models import WorkspaceVisit
-from .models import Book, Chapter
+from .models import Book
 from .reader_models import ReadingProgress
 from .utils import own_book
 
@@ -44,29 +45,23 @@ def resume_reading(user):
     """最近一筆仍然讀得到的閱讀進度：書名，以及接著讀的網址。沒有就回 None。"""
     if not user.is_authenticated or not user.is_active:
         return None
-    visible = Book.objects.for_age(user).readable_by(user)
+    # 只對本人的閱讀紀錄檢查權限。先選出最近一筆，避免排序時逐本統計章次。
+    visible = Book.objects.for_age(user).readable_by(user).filter(pk=OuterRef("book_id"))
+    latest = ReadingProgress.objects.filter(
+        Exists(visible), user=user, chapter__book_id=F("book_id"), chapter__published_at__isnull=False,
+    ).order_by("-updated_at", "-pk")
     progress = (
-        ReadingProgress.objects.filter(
-            user=user, book__in=visible, chapter__book_id=F("book_id"),
-            chapter__published_at__isnull=False,
-        )
-        .select_related("book").only("book__title", "book_id", "chapter_id", "ratio")
-        .order_by("-updated_at", "-pk").first()
+        ReadingProgress.objects.filter(pk=Subquery(latest.values("pk")[:1]))
+        .annotate(number=published_number("book_id", "chapter__order"))
+        .values("book_id", "book__title", "ratio", "number").first()
     )
-    if not progress:
+    if not progress or not progress["number"]:
         return None
-    chapter = Chapter.objects.filter(
-        pk=progress.chapter_id, book_id=progress.book_id, published_at__isnull=False,
-    ).only("order").first()
-    if chapter is None:
-        return None
-    position = Chapter.objects.published().filter(
-        book_id=progress.book_id, order__lte=chapter.order,
-    ).aggregate(n=Count("pk"))["n"]
-    if not position:
-        return None
-    url = reverse("books:reader_chapter", args=[progress.book_id, position]) + "?resume=1"
-    return {"title": progress.book.title, "url": url, "number": position, "ratio": round(progress.ratio * 100)}
+    url = reverse("books:reader_chapter", args=[progress["book_id"], progress["number"]]) + "?resume=1"
+    return {
+        "title": progress["book__title"], "url": url, "number": progress["number"],
+        "ratio": round(progress["ratio"] * 100),
+    }
 
 
 def home_journeys(user):

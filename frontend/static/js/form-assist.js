@@ -15,17 +15,26 @@
   // 與 Python str.isspace() 完全相同的 29 個字元；JS 的 \s 多了 ﻿、少了 \x1c-\x1f 與 \x85。
   var SPACE_CLASS = '[\\t\\n\\v\\f\\r\\x1c-\\x1f \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]';
   var SPACES = new RegExp(SPACE_CLASS + '+', 'g');
-  var EDGE_SPACES = new RegExp('^' + SPACE_CLASS + '+|' + SPACE_CLASS + '+$', 'g');
+  var SPACE = new RegExp(SPACE_CLASS);
   var counterSeq = 0;
+  var counterWindows = new WeakSet();
 
   function normalizeNewlines(text) {
     return String(text === undefined || text === null ? '' : text).replace(/\r\n?/g, '\n');
   }
 
+  // 只從兩端掃描，避免文中一大段空白讓尾端比對反覆回溯。
+  function trimSpaces(value) {
+    var start = 0, end = value.length;
+    while (start < end && SPACE.test(value[start])) start += 1;
+    while (end > start && SPACE.test(value[end - 1])) end -= 1;
+    return value.slice(start, end);
+  }
+
   /* paragraphs 模式對應 PlainTextField(collapse_blank_lines=True)（core/form_fields.py）：去頭尾空白、三個以上換行壓成一個空行。 */
   function normalize(text, mode) {
     var value = normalizeNewlines(text);
-    if (mode === 'paragraphs') value = value.replace(EDGE_SPACES, '').replace(/\n{3,}/g, '\n\n');
+    if (mode === 'paragraphs') value = trimSpaces(value).replace(/\n{3,}/g, '\n\n');
     return value;
   }
 
@@ -70,6 +79,17 @@
 
   function viewOf(doc, options) {
     return (options && options.window) || (doc && doc.defaultView) || null;
+  }
+
+  // 上一頁還原表單時只重算仍在頁面上的欄位，避免 window 留住已刪除的動態欄位。
+  function restoreCountersOnPageShow(doc, win) {
+    if (!win || typeof win.addEventListener !== 'function' || counterWindows.has(win)) return;
+    counterWindows.add(win);
+    win.addEventListener('pageshow', function () {
+      doc.querySelectorAll('input, textarea').forEach(function (field) {
+        if (field.formAssistCounter) field.formAssistCounter.update();
+      });
+    });
   }
 
   /* 欄位下方的「已用／上限」。超過上限只標示、保留原文，送出與否由呼叫端或伺服器決定。 */
@@ -125,9 +145,7 @@
 
     field.addEventListener('input', update);
     field.addEventListener('change', update);
-    var win = viewOf(doc, options);
-    // 上一頁還原的表單值不會觸發 input，重新計數才能反映實際內容。
-    if (win && typeof win.addEventListener === 'function') win.addEventListener('pageshow', update);
+    restoreCountersOnPageShow(doc, viewOf(doc, options));
     update();
     var controller = {
       element: element,

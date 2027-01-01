@@ -1,0 +1,60 @@
+{% load sitetext %}
+<section class="reading-calendar" id="reading-calendar" aria-label="{% t 'reading_calendar.title' %}">
+  <div class="reading-month card">
+    <div class="reading-month-nav">
+      {% if previous_month %}<a class="btn btn-ghost" href="?tab=calendar&amp;month={{ previous_month|date:'Y-m' }}#reading-calendar" aria-label="{% t 'reading_calendar.previous' %}">‹</a>{% endif %}
+      <h2>{% t "reading_calendar.month" year=month.year month=month.month %}</h2>
+      {% if next_month %}
+        <a class="btn btn-ghost" href="?tab=calendar&amp;month={{ next_month|date:'Y-m' }}#reading-calendar" aria-label="{% t 'reading_calendar.next' %}">›</a>
+        <a class="reading-current" href="?tab=calendar#reading-calendar">{% t "reading_calendar.current" %}</a>
+      {% endif %}
+    </div>
+    <dl class="reading-month-stats tnum">
+      <div><dt>{% t "reading_calendar.days" %}</dt><dd>{{ stats.days }}</dd></div>
+      <div><dt>{% t "reading_calendar.streak" %}</dt><dd>{{ stats.streak }}</dd></div>
+      <div><dt>{% t "reading_calendar.books" %}</dt><dd>{{ stats.books }}</dd></div>
+      <div><dt>{% t "reading_calendar.chapters" %}</dt><dd>{{ stats.chapters }}</dd></div>
+    </dl>
+    <div class="reading-days tnum">
+      <b>{% t "reading_calendar.monday" %}</b><b>{% t "reading_calendar.tuesday" %}</b>
+      <b>{% t "reading_calendar.wednesday" %}</b><b>{% t "reading_calendar.thursday" %}</b>
+      <b>{% t "reading_calendar.friday" %}</b><b>{% t "reading_calendar.saturday" %}</b>
+      <b>{% t "reading_calendar.sunday" %}</b>
+      {% for day in days %}
+        {% if day.count %}
+          <a href="?tab=calendar&amp;month={{ month|date:'Y-m' }}&amp;day={{ day.date.day }}#reading-day"
+             {% if day.selected %}aria-current="true"{% endif %}
+             aria-label="{% t 'reading_calendar.day' date=day.date|date:'m/d' n=day.count %}">
+            <time datetime="{{ day.date|date:'Y-m-d' }}">{{ day.date.day }}</time>
+            <span aria-hidden="true">{% include "partials/icon.html" with name="book" %}{{ day.count }}</span>
+          </a>
+        {% elif day %}<time datetime="{{ day.date|date:'Y-m-d' }}"{% if day.today %} aria-current="date"{% endif %}>{{ day.date.day }}</time>
+        {% else %}<span aria-hidden="true"></span>{% endif %}
+      {% endfor %}
+    </div>
+    <p>{% t "reading_calendar.note" %}</p>
+  </div>
+  <div class="reading-day card" id="reading-day">
+    {% if selected_day %}
+      <h2>{% t "reading_calendar.day" date=selected_day|date:"m/d" n=page_obj.paginator.count %}</h2>
+      <ul>
+        {% for row in page_obj %}
+        <li>
+          <a href="{% url 'books:reader_chapter' row.chapter__book_id row.number %}?return_to={{ request.get_full_path|urlencode }}">
+            {% include "partials/icon.html" with name="book" %}
+            <span><strong>{{ row.chapter__book__title }}</strong>{{ row.chapter__published_title|default:row.number }}</span>
+            {% include "partials/icon.html" with name="chevron-right" %}
+          </a>
+        </li>
+        {% endfor %}
+      </ul>
+      {% include "partials/pagination.html" %}
+      <p>{% t "reading_calendar.removal" %}</p>
+    {% else %}
+      <div class="empty-state reader-library-empty">
+        <h2>{% t "reading_calendar.empty" %}</h2>
+        <a class="btn btn-primary" href="{% url 'books:shelf' %}">{% t "reader_library.discover" %}</a>
+      </div>
+    {% endif %}
+  </div>
+</section>

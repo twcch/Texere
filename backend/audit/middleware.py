@@ -92,6 +92,10 @@ ROUTE_EVENTS = {
     ("api:character", "DELETE"): ("book", "character.deleted", "刪除角色", "character"),
     ("api:character_profile_suggestions", "POST"): ("ai", "ai.character_profile_requested", "AI 補角色設定", "character"),
     ("api:chapters", "POST"): ("chapter", "chapter.created", "新增章節", "chapter"),
+    ("api:chapter_sync", "GET"): ("chapter", "chapter.synced", "同步章名與正文", "chapter"),
+    ("books:generation_tasks", "GET"): ("ai", "ai.tasks_viewed", "查看 AI 任務中心", "user"),
+    ("books:inbox_seen", "POST"): ("navigation", "inbox.page_seen", "批次標記章節更新已讀", "user"),
+    ("books:discovery_preferences", "POST"): ("account", "account.discovery_preferences", "儲存閱讀偏好", "user"),
     ("api:chapter", "PATCH"): ("chapter", "chapter.updated", "更新章節", "chapter"),
     ("api:chapter", "DELETE"): ("chapter", "chapter.deleted", "刪除章節", "chapter"),
     ("api:prompt_suggestions", "POST"): ("ai", "ai.chapter_prompt_requested", "AI 擬章節提示", "chapter"),
@@ -159,7 +163,7 @@ ALWAYS_LOGGED_ROUTES = {
 _BROWSE_ROUTES = frozenset({
     "books:home", "books:shelf", "books:author_detail", "books:book_detail",
     "books:reader", "books:reader_chapter", "books:my_books", "books:studio_chapter",
-    "api:inbox_summary", "api:reading_progress",
+    "api:inbox_summary", "api:reading_progress", "api:chapter_sync",
 })
 
 
@@ -391,7 +395,7 @@ class ActivityLogMiddleware:
         self.get_response = get_response
         static_url = getattr(settings, "STATIC_URL", "/static/")
         # /healthz 由監測每分鐘打一次，記下來只會淹沒真正的操作紀錄。
-        self.excluded_prefixes = ("/favicon.ico", "/robots.txt", "/healthz", f"/{static_url.lstrip('/')}")
+        self.excluded_prefixes = ("/favicon.ico", "/robots.txt", "/healthz", "/api/ai/queue/", f"/{static_url.lstrip('/')}")
 
     def _should_log(self, request, actor_id) -> bool:
         """這個請求要不要留紀錄。
@@ -400,6 +404,8 @@ class ActivityLogMiddleware:
         可用環境變數關掉，但**登入、註冊與綠界付款回呼一律保留**——那是安全稽核的底線，
         不能因為調流量就連帶關掉。
         """
+        if request.path == "/admin/operations/live/" and request.method == "GET":
+            return False
         if any(request.path.startswith(prefix) for prefix in self.excluded_prefixes):
             return False
         if request.method in ("GET", "HEAD") and not getattr(

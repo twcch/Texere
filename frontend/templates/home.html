@@ -4,8 +4,8 @@
 {% block content %}
 <main class="home-platform page-width">
   <section class="home-hero" aria-labelledby="home-hero-title">
-    <img class="home-hero-art" src="{% static_v 'images/editorial/forest-express.webp' %}"
-         srcset="{% static_v 'images/editorial/forest-express-medium.webp' %} 1200w, {% static_v 'images/editorial/forest-express.webp' %} 2172w"
+    <img class="home-hero-art" src="{% static_v 'images/editorial/cat-express.webp' %}"
+         srcset="{% static_v 'images/editorial/cat-express-medium.webp' %} 1200w, {% static_v 'images/editorial/cat-express.webp' %} 2172w"
          sizes="(max-width: 700px) 186vw, (max-width: 1264px) 100vw, 1200px"
          width="2172" height="724" alt="" fetchpriority="high">
     <div class="home-hero-copy">
@@ -23,39 +23,65 @@
   <nav class="home-resume" aria-label="{% t 'journey.resume' %}">
     {% if resume_reading %}
       <a class="home-resume-card" href="{{ resume_reading.url }}">
-        <span class="home-resume-icon" aria-hidden="true">{% include "partials/icon.html" with name="book" %}</span>
+        {% include "partials/home_sticker.html" with name="book" only %}
         <span class="home-resume-copy"><span>{% t "journey.read" %}</span><strong>{{ resume_reading.title }}</strong><small class="tnum">{% t "journey.reading_progress" number=resume_reading.number ratio=resume_reading.ratio %}</small></span>
         <span class="home-resume-arrow" aria-hidden="true">{% include "partials/icon.html" with name="chevron-right" %}</span>
       </a>
     {% else %}
       <a class="home-resume-card" href="{% url 'books:shelf' %}">
-        <span class="home-resume-icon" aria-hidden="true">{% include "partials/icon.html" with name="search" %}</span>
+        {% include "partials/home_sticker.html" with name="book" only %}
         <span class="home-resume-copy"><strong>{% t "journey.find" %}</strong></span>
         <span class="home-resume-arrow" aria-hidden="true">{% include "partials/icon.html" with name="chevron-right" %}</span>
       </a>
     {% endif %}
     {% if resume_book %}
       <a class="home-resume-card" href="{{ resume_studio_url }}">
-        <span class="home-resume-icon" aria-hidden="true">{% include "partials/icon.html" with name="pen" %}</span>
+        {% include "partials/home_sticker.html" with name="pen" only %}
         <span class="home-resume-copy"><span>{% t "ui.resume_writing" %}</span><strong>{{ resume_book.title }}</strong>{% if resume_chapter %}<small>{% t "journey.continue_chapter" number=resume_chapter.display_no title=resume_chapter.title %}</small>{% endif %}</span>
         <span class="home-resume-arrow" aria-hidden="true">{% include "partials/icon.html" with name="chevron-right" %}</span>
       </a>
     {% else %}
       <a class="home-resume-card" href="{% url 'books:new_book' %}">
-        <span class="home-resume-icon" aria-hidden="true">{% include "partials/icon.html" with name="pen" %}</span>
+        {% include "partials/home_sticker.html" with name="pen" only %}
         <span class="home-resume-copy"><strong>{% t "journey.create" %}</strong></span>
         <span class="home-resume-arrow" aria-hidden="true">{% include "partials/icon.html" with name="chevron-right" %}</span>
       </a>
     {% endif %}
     <a class="home-resume-card" href="{% url 'books:inbox' %}">
-      <span class="home-resume-icon" aria-hidden="true"><svg class="ui-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg></span>
+      {% include "partials/home_sticker.html" with name="bell" only %}
       <span class="home-resume-copy"><strong>{% t "inbox.title" %}</strong></span>
       <span class="home-resume-arrow" aria-hidden="true">{% include "partials/icon.html" with name="chevron-right" %}</span>
     </a>
   </nav>
+  <details class="home-preferences" id="home-preferences">
+    <summary>
+      {% include "partials/icon.html" with name="settings" %}
+      <span>{% t "discovery.preferences" %}</span>
+      {% for genre in home_genres %}{% if genre.pk in reading_taste.preferred %}<small>{{ genre.name }}</small>{% endif %}{% endfor %}
+      {% include "partials/icon.html" with name="chevron-right" %}
+    </summary>
+    <form method="post" action="{% url 'books:discovery_preferences' %}">
+      {% csrf_token %}
+      <label class="home-personal-toggle"><input type="checkbox" name="enabled" value="1"{% if reading_taste.enabled %} checked{% endif %}> {% t "discovery.enable" %}</label>
+      {% if home_genres %}
+        <fieldset>
+          <legend>{% t "discovery.genres" %}</legend>
+          {% for genre in home_genres %}
+            <label><input type="checkbox" name="genres" value="{{ genre.pk }}"{% if genre.pk in reading_taste.preferred %} checked{% endif %}>{{ genre.name }}</label>
+          {% endfor %}
+        </fieldset>
+      {% endif %}
+      <p>{% t "discovery.genre_help" %}</p>
+      <button class="btn btn-primary" type="submit">{% t "discovery.save" %}</button>
+    </form>
+  </details>
   {% endif %}
   {% if recommended_books %}
-    {% include "partials/home_rail.html" with works=recommended_books rail_id="home-recommended" title_key="journey.recommendations" note_key="journey.recommendations_note" more_query="sort=updated" %}
+    {% if reading_taste.preferred %}
+      {% include "partials/home_rail.html" with works=recommended_books rail_id="home-recommended" title_key="journey.recommendations" note_key="discovery.preferred_note" more_query="sort=personal" %}
+    {% else %}
+      {% include "partials/home_rail.html" with works=recommended_books rail_id="home-recommended" title_key="journey.recommendations" note_key="journey.recommendations_note" more_query="sort=personal" %}
+    {% endif %}
   {% endif %}
   {% if featured %}
   <section class="home-discover" aria-labelledby="home-genres-title">
@@ -76,7 +102,11 @@
   </section>
   {% endif %}
   {% ad_slot 'home_banner' %}
-  {% include "partials/home_rail.html" with works=featured rail_id="home-updated" title_key="platform.updated_title" note_key="platform.updated_note" empty_key="shelf.empty" more_query="sort=updated" %}
+  {% if reading_taste.active %}
+    {% include "partials/home_rail.html" with works=featured rail_id="home-updated" title_key="platform.updated_title" note_key="discovery.personal_note" empty_key="shelf.empty" more_query="sort=personal" %}
+  {% else %}
+    {% include "partials/home_rail.html" with works=featured rail_id="home-updated" title_key="platform.updated_title" note_key="platform.updated_note" empty_key="shelf.empty" more_query="sort=updated" %}
+  {% endif %}
   {% if featured|length > 1 %}
   <section class="home-feature" aria-labelledby="home-feature-title">
     <a class="home-feature-cover" href="{% url 'books:book_detail' featured.0.pk %}" aria-label="{{ featured.0.title }}">{% include "partials/book_cover.html" with book=featured.0 cover_sizes="(max-width: 560px) 90px, 176px" %}</a>

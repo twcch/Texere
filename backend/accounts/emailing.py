@@ -3,20 +3,17 @@
 寄信永遠是「盡力而為」：沒有設定 SMTP 就安靜略過，SMTP 失敗只記 log，
 註冊、改密碼、停用這些主流程不因寄不出信而失敗。信件內容只用文案與連結，不複製作品正文。
 """
-import logging
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core import signing
 from django.core.cache import cache
-from django.core.mail import send_mail
 from django.urls import reverse
 from django.utils import timezone
 
 from core.models import SiteConfiguration
+from core.outbox import deliver_mail
 from core.texts import site_text
-
-logger = logging.getLogger(__name__)
 
 VERIFY_SALT = "accounts.email-verification"
 VERIFY_MAX_AGE = 60 * 60 * 24 * 3
@@ -44,12 +41,7 @@ def _site_name() -> str:
 def _deliver(user, subject, body) -> bool:
     if not email_enabled() or not (user.email or "").strip():
         return False
-    try:
-        send_mail(subject, body, settings.DEFAULT_FROM_EMAIL, [user.email], fail_silently=False)
-    except Exception:  # noqa: BLE001 - 寄信失敗不能讓主流程失敗
-        logger.exception("Unable to send email to user %s", user.pk)
-        return False
-    return True
+    return deliver_mail(subject, body, user.email)
 
 
 def make_email_token(user) -> str:

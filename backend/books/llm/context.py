@@ -1,10 +1,10 @@
 """作品脈絡查詢與長度預算；不發送 HTTP，也不解析模型回應。"""
 import re
 
-from django.db.models import Prefetch
+from django.db.models import Exists, OuterRef, Q
 
 from ..age_access import genre_is_restricted
-from ..models import Chapter
+from ..models import Chapter, Character, Prop
 
 # 章節生成只帶實際登場的人物與物件，兩種設定各有一份總長度上限。
 # 前一章結尾節錄：一般作品 1,500 字；18 禁場面常跨章，帶到 4,000 字。
@@ -63,11 +63,21 @@ def notes_before_chapter(ai_notes: str, chapter_orders: dict, current_order: int
     return "\n\n".join(part.strip() for part in kept if part.strip())
 
 
-def _with_appearances(queryset):
-    """連同出場章節與設定細項一起載入；判斷出場只需要章節的主鍵。"""
-    return queryset.prefetch_related(
-        Prefetch("chapters", queryset=Chapter.objects.only("pk")), "prompt_details",
-    )
+def _chapter_characters(book, chapter, smart):
+    """只載入本章角色。主角必定在場，未指定章節者適用全書。"""
+    links = Character.chapters.through.objects.filter(character_id=OuterRef("pk"))
+    assigned = Exists(links.filter(chapter_id=chapter.pk))
+    cast = book.characters.filter(Q(role=Character.Role.LEAD) | ~Exists(links) | assigned)
+    if smart:
+        # 智慧脈絡需要區分作者指定出場與全書適用的角色。
+        cast = cast.annotate(assigned_here=assigned)
+    return cast.prefetch_related("prompt_details")
+
+
+def _chapter_props(props, chapter):
+    """物件未指定章節或指定本章才載入，避免把全書出場紀錄轉成 Chapter 物件。"""
+    links = Prop.chapters.through.objects.filter(prop_id=OuterRef("pk"))
+    return props.filter(~Exists(links) | Exists(links.filter(chapter_id=chapter.pk)))
 
 
 def _chapter_orders(book) -> dict:
@@ -81,19 +91,19 @@ def generation_character_blocks(book, chapter, characters=None) -> list[tuple]:
     設定裡的 AI 註記只帶本章以前的條目，長度也照過濾後實際送出的內容計算。
     ``characters`` 可傳入已預載細項與出場章節的全部角色（工作台本來就要列出來），不必再查一次。
     """
+    smart = getattr(book, "smart_context", False)
     if characters is None:
-        characters = _with_appearances(book.characters)
+        characters = _chapter_characters(book, chapter, smart)
+    elif not smart:
+        characters = (person for person in characters if person.appears_in(chapter))
     orders = None
     pairs, used = [], 0
     # 主角在前；sorted 是穩定排序，其他角色維持作者排的順序。
-    smart = getattr(book, "smart_context", False)
     if smart:
         from ..story_memory import relevant_cast
 
         characters = relevant_cast(characters, chapter)
     for character in sorted(characters, key=lambda item: not item.is_lead):
-        if not character.appears_in(chapter):
-            continue
         notes = character.ai_notes
         if notes.strip():
             if orders is None:
@@ -134,9 +144,7 @@ def _character_section(book, chapter, pairs=None) -> str:
 def _prop_section(book, chapter, sources=None) -> str:
     """這一章有出場的物件設定；沒勾選出場章節的物件視為全書都在。"""
     blocks, used = [], 0
-    for prop in _with_appearances(book.props):
-        if not prop.appears_in(chapter):
-            continue
+    for prop in _chapter_props(book.props, chapter).prefetch_related("prompt_details"):
         block = prop.as_prompt()
         if used + len(block) > PROP_CONTEXT_LIMIT:
             break
@@ -257,15 +265,12 @@ def props_context(book, *, chapter=None, exclude=None, target="這一筆") -> st
     chapter 有值時只收在那一章出場的物件——本章提示要對齊的就是這一章會出現的東西；
     exclude 是正在補完的那一個物件，不拿自己當自己的參考。
     """
-    exclude_pk = getattr(exclude, "pk", None)
-    entries = []
-    for prop in _with_appearances(book.props):
-        if prop.pk == exclude_pk:
-            continue
-        if chapter is not None and not prop.appears_in(chapter):
-            continue
-        entries.append(prop.as_prompt())
-    blocks = _reference_blocks(entries)
+    props = book.props.all()
+    if getattr(exclude, "pk", None) is not None:
+        props = props.exclude(pk=exclude.pk)
+    if chapter is not None:
+        props = _chapter_props(props, chapter)
+    blocks = _reference_blocks(prop.as_prompt() for prop in props.prefetch_related("prompt_details"))
     if not blocks:
         return ""
     head = (
@@ -278,6 +283,20 @@ def props_context(book, *, chapter=None, exclude=None, target="這一筆") -> st
     )
 
 
+def _chapter_entries(chapters, exclude=None):
+    """逐章組裝提示，讓補完在額度用盡時停止，對話則能統計略過的章數。"""
+    for chapter in chapters:
+        if exclude is not None and chapter.pk == exclude.pk:
+            continue
+        prompt = chapter.prompt_text()
+        if not prompt:
+            continue
+        head = f"{chapter.prompt_no}〈{chapter.title}〉"
+        if exclude is not None:
+            head = f"〔{'前面' if chapter.order < exclude.order else '後面'}〕{head}"
+        yield f"{head}\n{prompt}"
+
+
 def chapters_context(book, exclude=None, target="這一筆") -> str:
     """全書章節一覽，外加各章已經排好的提示。
 
@@ -286,7 +305,7 @@ def chapters_context(book, exclude=None, target="這一筆") -> str:
     """
     exclude_pk = getattr(exclude, "pk", None)
     chapters = list(
-        book.chapters.defer("content", "published_content").order_by("order").prefetch_related("prompt_details")
+        book.chapters.only("book", "order", "title", "prompt").order_by("order").prefetch_related("prompt_details")
     )
     if not chapters:
         return ""
@@ -297,19 +316,7 @@ def chapters_context(book, exclude=None, target="這一筆") -> str:
     )
     parts = [f"全書章節一覽：{outline}"]
 
-    entries = []
-    for chapter in chapters:
-        if chapter.pk == exclude_pk:
-            continue
-        prompt = chapter.prompt_text()
-        if not prompt:
-            continue
-        head = f"{chapter.prompt_no}〈{chapter.title}〉"
-        if exclude is not None:
-            # 標出相對位置，模型才知道哪些是鋪陳、哪些是後續要收的
-            head = f"〔{'前面' if chapter.order < exclude.order else '後面'}〕{head}"
-        entries.append(f"{head}\n{prompt}")
-    blocks = _reference_blocks(entries)
+    blocks = _reference_blocks(_chapter_entries(chapters, exclude))
     if blocks:
         parts.append(
             f"各章已經排好的提示（僅供對齊劇情脈絡，不要把它們的內容填進{target}的欄位）："
@@ -384,7 +391,8 @@ def _chat_basics(book) -> str:
 def _chat_chapters(book, budget: _ChatBudget) -> list[str]:
     """章節一覽與各章提示；一覽不佔額度，提示用剩下的額度。"""
     chapters = list(
-        book.chapters.defer("content", "published_content").order_by("order").prefetch_related("prompt_details")
+        book.chapters.only("book", "order", "title", "prompt", "status", "word_count")
+        .order_by("order").prefetch_related("prompt_details")
     )
     if not chapters:
         return ["章節：這本書還沒有任何章節。"]
@@ -396,12 +404,7 @@ def _chat_chapters(book, budget: _ChatBudget) -> list[str]:
         for c in chapters
     )
     parts = [f"章節一覽（共 {len(chapters)} 章，已生成 {done} 章）：\n{outline}"]
-    entries = []
-    for chapter in chapters:
-        prompt = chapter.prompt_text()
-        if prompt:
-            entries.append(f"{chapter.prompt_no}〈{chapter.title}〉\n{prompt}")
-    outlined = _chat_section("各章已經排好的提示", entries, budget)
+    outlined = _chat_section("各章已經排好的提示", _chapter_entries(chapters), budget)
     if outlined:
         parts.append(outlined)
     return parts

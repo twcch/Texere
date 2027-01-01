@@ -11,11 +11,15 @@
   var SETTINGS_KEY = 'texere.readerSettings';
   var sizes = [16, 18, 20, 22];
   var choices = {
-    font: { serif: 'var(--font-reading, var(--font-heading))', sans: 'var(--font-body)' },
+    font: {
+      serif: 'var(--font-reading, var(--font-heading))', sans: 'var(--font-body)',
+      rounded: 'var(--font-playful)', kai: '"BiauKai", "DFKai-SB", "Kaiti TC", "KaiTi", var(--font-reading)',
+    },
+    tone: { default: 'default', honey: 'honey', sage: 'sage', night: 'night' },
     line: { compact: '1.8', comfortable: '2.1', spacious: '2.4' },
     width: { standard: '42rem', focused: '34rem', wide: '100%' },
   };
-  var defaults = { font: 'serif', line: 'comfortable', width: 'standard' };
+  var defaults = { font: 'serif', tone: 'default', line: 'comfortable', width: 'standard' };
   var size = 18;
   var preferences = normalizePreferences(null);
   var sizeButtons = controls.querySelectorAll('[data-reader-font-step]');
@@ -34,7 +38,8 @@
     var normalized = {};
     Object.keys(defaults).forEach(function (key) {
       var candidate = value && value[key];
-      normalized[key] = Object.prototype.hasOwnProperty.call(choices[key], candidate) ? candidate : defaults[key];
+      normalized[key] = typeof candidate === 'string' && Object.prototype.hasOwnProperty.call(choices[key], candidate)
+        ? candidate : defaults[key];
     });
     return normalized;
   }
@@ -49,6 +54,7 @@
     root.style.setProperty('--reader-typeface', choices.font[preferences.font]);
     root.style.setProperty('--reader-line-height', choices.line[preferences.line]);
     root.style.setProperty('--reader-measure', choices.width[preferences.width]);
+    root.dataset.readerTone = preferences.tone;
     if (output) output.textContent = size + ' px';
     sizeButtons.forEach(function (button) {
       button.disabled = Number(button.dataset.readerFontStep) < 0 ? size === sizes[0] : size === sizes[sizes.length - 1];

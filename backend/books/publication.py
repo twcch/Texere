@@ -8,6 +8,7 @@ from django.urls import reverse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_safe
 
+from .catalog import BOOK_CARD_FIELDS
 from .chapter_publication import PUBLISHED_METADATA_FIELDS, as_published_chapter
 from .models import Book, Genre
 from .navigation import append_journey, journey_context, reader_return_url
@@ -40,14 +41,7 @@ def publication_context(book_id):
     book = get_object_or_404(
         Book.objects.filter(is_public=True, owner__is_active=True)
         .exclude(genre__in=Genre.objects.age_restricted())
-        .select_related("owner", "genre")
-        .only(
-            "pk", "title", "blurb", "owner_id", "genre_id", "is_public",
-            "is_finished", "created_at", "updated_at",
-            "cover_key", "default_cover_key", "cover_image",
-            "owner__id", "owner__username", "owner__pen_name", "owner__is_active",
-            "genre__id", "genre__name", "genre__is_age_restricted",
-        ),
+        .select_related("owner", "genre").only(*BOOK_CARD_FIELDS),
         pk=book_id,
     )
     chapters = table_of_contents(book)

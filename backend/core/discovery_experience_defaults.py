@@ -1,0 +1,28 @@
+"""會員閱讀偏好與公開書櫃進階探索。"""
+
+DISCOVERY_EXPERIENCE_DEFAULTS = {
+    "discovery.preferences": ("首頁閱讀偏好入口", "我的閱讀偏好"),
+    "discovery.personal": ("個人化排序選項", "依我的喜好"),
+    "discovery.personal_note": ("更新書列排序說明", "最近更新的作品中，優先顯示你喜歡的類型和作者。"),
+    "discovery.preferred_note": ("已選喜好分類的推薦說明", "從喜愛的分類、最近閱讀、收藏與追蹤中，挑選你還沒讀過的作品。"),
+    "discovery.enable": ("首頁偏好開關", "依我的喜好推薦與排序"),
+    "discovery.genres": ("首頁偏好分類", "喜歡的分類"),
+    "discovery.genre_help": ("首頁偏好說明", "可複選，留空時依閱讀、收藏與追蹤推薦。關閉後保留選擇，首頁回到一般排序。"),
+    "discovery.save": ("首頁偏好更新按鈕", "儲存偏好"),
+    "discovery.saved": ("首頁偏好更新完成", "已更新閱讀偏好。"),
+    "discovery.invalid": ("首頁偏好分類無效", "分類有變動，請重新選擇。"),
+    "discovery.busy": ("首頁偏好更新失敗", "目前無法儲存，請稍後再試。"),
+    "discovery.match_preferred": ("推薦理由：讀者選擇", "喜歡的分類"),
+    "discovery.match_follow": ("推薦理由：追蹤", "追蹤中的作者"),
+    "discovery.match_author": ("推薦理由：作者", "同一位作者"),
+    "discovery.match_tag": ("推薦理由：標籤", "有相同標籤"),
+    "discovery.match_genre": ("推薦理由：分類", "讀過或收藏的分類"),
+    "discovery.scope": ("搜尋範圍標題", "搜尋範圍"),
+    "discovery.scope_all": ("搜尋範圍：全部", "全部欄位"),
+    "discovery.scope_title": ("搜尋範圍：書名", "書名"),
+    "discovery.scope_author": ("搜尋範圍：作者", "作者"),
+    "discovery.scope_tag": ("搜尋範圍：標籤", "標籤"),
+    "discovery.more_tags": ("公開書櫃標籤捷徑", "這頁的熱門標籤"),
+    "discovery.multi_tags": ("多重標籤說明", "以逗號分隔多個標籤，須符合所有指定標籤，排除任一不想看的標籤。"),
+    "discovery.tag_example": ("多重標籤提示", "奇幻，冒險"),
+}

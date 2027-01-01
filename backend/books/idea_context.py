@@ -244,17 +244,27 @@ def idea_story_context(book, resource, scope):
     return budget.text()
 
 
-def idea_story_version(book):
-    """前端快取失效提示；費用去重仍以伺服器完整訊息指紋為準。"""
+def idea_generation_marker():
     # 生成中的章節每分鐘更新一次時間來延長佔用，內容沒有變：不看時間，別讓其他分頁剛付費的構想過期。
     # 改看是哪一次生成，以及途中仍可修改的章名與提示。
     text = Concat("generation_token", Value("\n"), "title", Value("\n"), "prompt", output_field=TextField())
-    generating = Case(When(status=Chapter.Status.GENERATING, then=text), default=Value(""), output_field=TextField())
-    chapters = [
-        (pk, in_progress or updated_at, order) for pk, updated_at, order, in_progress
-        in book.chapters.order_by("pk").annotate(in_progress=generating).values_list("pk", "updated_at", "order", "in_progress")
-    ]
-    state = [book.pk, book.updated_at.isoformat(), book.default_model_id, chapters]
-    for relation in ("characters", "props"):
-        state.append(list(getattr(book, relation).order_by("pk").values_list("pk", "updated_at", "sort_order")))
+    return Case(When(status=Chapter.Status.GENERATING, then=text), default=Value(""), output_field=TextField())
+
+
+def idea_story_version(book, *, chapters=None, characters=None, props=None):
+    """前端快取失效提示。工作台沿用已載入的目錄和卡片，依主鍵排序以維持版本一致。"""
+    if chapters is None:
+        rows = book.chapters.order_by("pk").annotate(in_progress=idea_generation_marker())
+        versions = [
+            (pk, marker or updated, order)
+            for pk, updated, order, marker in rows.values_list("pk", "updated_at", "order", "in_progress")
+        ]
+    else:
+        versions = sorted((c.pk, c.in_progress or c.updated_at, c.order) for c in chapters)
+    state = [book.pk, book.updated_at.isoformat(), book.default_model_id, versions]
+    for cards, relation in ((characters, book.characters), (props, book.props)):
+        if cards is None:
+            state.append(list(relation.order_by("pk").values_list("pk", "updated_at", "sort_order")))
+        else:
+            state.append(sorted((card.pk, card.updated_at, card.sort_order) for card in cards))
     return hashlib.sha256(json.dumps(state, default=str, ensure_ascii=False).encode()).hexdigest()

@@ -9,6 +9,7 @@ from django.http import HttpResponse
 from django.shortcuts import redirect, render
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
+from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_GET, require_http_methods
 
 from audit.services import set_audit_context
@@ -21,15 +22,20 @@ from .lifecycle import account_export, claim_export_slot, deactivate_account
 
 @login_required
 @never_cache
+@sensitive_post_parameters()
 @require_http_methods(["GET", "POST"])
 def deactivate(request):
     form = DeactivateAccountForm(request.POST if request.method == "POST" else None, user=request.user)
     if request.method == "POST" and form.is_valid():
         user = request.user
-        if deactivate_account(request, user):
+        changed = deactivate_account(request, user)
+        if changed:
             send_security_notice(user, "account_deactivated")
         logout(request)
-        messages.success(request, site_text("account.deactivated"))
+        if changed:
+            messages.success(request, site_text("account.deactivated"))
+        else:
+            messages.error(request, site_text("account.deactivate_wrong_password"))
         return redirect("accounts:login")
     return render(request, "accounts/deactivate.html", {"form": form}, status=200)
 

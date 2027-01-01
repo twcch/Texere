@@ -1,0 +1,21 @@
+[Unit]
+Description=External end-to-end monitor for Texere
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+DynamicUser=yes
+StateDirectory=texere-monitor
+StateDirectoryMode=0700
+EnvironmentFile=/etc/texere-monitor.env
+ExecStart=/usr/bin/python3 -I /usr/local/lib/texere-monitor.py
+TimeoutStartSec=90s
+UMask=0077
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=

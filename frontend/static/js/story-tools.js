@@ -52,7 +52,8 @@
         const result = await request(url, payload);
         if (!result.quote) throw new Error(messages.failed);
         quote = {url, payload: {...payload, quote: result.quote}};
-        status.textContent = usage(result) + '\n' + fmt('quote', {n: result.estimate});
+        status.textContent = usage(result) + '\n' + fmt('quote', {n: result.estimate}) +
+          '\n' + window.Texere.generationTime(result.target, result.ms_per_char, messages);
         confirm.hidden = false;
       } catch (error) {
         status.textContent = error.message;
@@ -117,7 +118,10 @@
         const data = await request(preview.dataset.url, workspace.generationPayload());
         if (attempt !== sequence) return;
         status.textContent = usage(data) + (data.configured ? '' : '\n' + messages.key);
-        details.querySelector('[data-cost]').textContent = fmt('preview', {...data, ...data.cost});
+        const chars = data.target + (data.cost.notes ? workspace.characterNotesChars : 0) +
+          (data.cost.recap ? workspace.recapChars : 0);
+        details.querySelector('[data-cost]').textContent = fmt('preview', {...data, ...data.cost}) +
+          '\n' + window.Texere.generationTime(chars, data.ms_per_char, messages);
         details.querySelector('[data-smart-preview]').hidden = !data.smart;
         details.querySelectorAll('[data-source]').forEach(box => {
           const rows = data[box.dataset.source] || [];

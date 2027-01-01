@@ -24,6 +24,8 @@ from django.conf import settings
 from django.db import DatabaseError
 from django.utils import timezone
 
+from finops.budget import record_charge
+
 from .models import AiCallLog
 from .services import ensure_request_id, signed_in_user, storable_text
 
@@ -116,15 +118,28 @@ def _clean_params(payload: dict) -> dict:
 
 
 class _NullRecorder:
-    """關閉記錄時使用；所有方法都是 no-op，呼叫端不必分支。"""
+    """不保存稽核內容，仍會回填獨立風控收據的實扣點數。"""
 
     log = None
     enabled = False
 
+    billing_actor_id = None
+
+    def __init__(self, actor_id):
+        self.billing_actor_id = actor_id
+
     def _ignore(self, *args, **kwargs) -> None:
         """不記錄時什麼都不做。"""
 
-    request_sent = append_delta = response_received = failed = disconnected = finish = _ignore
+    request_sent = append_delta = response_received = _ignore
+
+    def finish(self, *, charged_credits=None, **kwargs):
+        record_charge(self, charged_credits)
+
+    def failed(self, exc, **kwargs):
+        self.finish(**kwargs)
+
+    disconnected = finish
 
 
 class AiCallRecorder:
@@ -135,6 +150,7 @@ class AiCallRecorder:
     """
 
     enabled = True
+    billing_actor_id = None
 
     def __init__(self, log: AiCallLog):
         """收下已經落地的那一列，並開始計時。
@@ -142,6 +158,7 @@ class AiCallRecorder:
         計時用 monotonic 而不是牆上時鐘：中途校時也不會算出負的耗時。
         """
         self.log = log
+        self.billing_actor_id = log.actor_id
         self._started = time.monotonic()
         self._pieces: list[str] = []
         self._chunks = 0
@@ -244,6 +261,7 @@ class AiCallRecorder:
         if self._closed:
             return
         self._closed = True
+        record_charge(self, charged_credits)
         with _fail_open("Unable to persist AI call log"):
             self.response_received(text=response_text, meta=meta)
             self.log.stream_chunks = self._chunks
@@ -308,10 +326,12 @@ def start_call(
 
     先落地一筆 pending，就算行程中途被砍，「送出過什麼」仍留得住。
     """
-    if not logging_enabled():
-        return _NullRecorder()
+    # 關閉內容稽核時仍須執行每人額度及模型預算檢查。
+    actor_id = None
     with _fail_open("Unable to open AI call log"):
         actor_id, actor_label = _acting_user(request, actor)
+        if not logging_enabled():
+            return _NullRecorder(actor_id)
         log = AiCallLog.objects.create(
             request_id=ensure_request_id(request) if request is not None else uuid.uuid4(),
             actor_id=actor_id,
@@ -332,4 +352,4 @@ def start_call(
             ),
         )
         return AiCallRecorder(log)
-    return _NullRecorder()
+    return _NullRecorder(actor_id)

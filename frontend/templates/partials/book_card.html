@@ -9,12 +9,13 @@
   <div class="book-card-copy">
     <h3 class="card-title"><a class="book-card-title-link" href="{{ overview_url }}">{{ book.title }}</a></h3>
     <p class="book-card-author">{% if book.is_public and book.done_count %}<a href="{% journey_link 'books:author_detail' book.owner_id %}">{{ book.author_name }}</a>{% else %}{{ book.author_name }}{% endif %}</p>
+    {% if book.recommendation_reason %}<p class="home-reason">{% include "partials/icon.html" with name="spark" %}{% t book.recommendation_reason %}</p>{% endif %}
     <div class="book-card-tags">
       <span class="card-kicker">{% if book.genre %}{{ book.genre.name }}{% else %}{% t "book.uncategorized" %}{% endif %}</span>
       <span class="tag book-card-state {% if book.is_finished %}tag-success{% else %}tag-accent{% endif %}">{% if book.is_finished %}{% t "book.finished" %}{% else %}{% t "book.serial" %}{% endif %}</span>
     </div>
     {% if not compact and book.blurb %}<p class="card-body">{{ book.blurb|truncatechars:150 }}</p>{% endif %}
-    {% if book.public_tag_links %}<div class="catalog-work-tags">{% for link in book.public_tag_links %}<a href="{% url 'books:shelf' %}?{% if tag_base_query %}{{ tag_base_query }}&amp;{% endif %}tag={{ link.tag.name|urlencode }}">#{{ link.tag.name }}</a>{% endfor %}</div>{% endif %}
+    {% if book.public_tag_links %}<div class="catalog-work-tags">{% for link in book.public_tag_links %}<a href="{% url 'books:shelf' %}?{% if link.explore_query %}{{ link.explore_query }}{% else %}tag={{ link.tag.name|urlencode }}{% endif %}">#{{ link.tag.name }}</a>{% endfor %}</div>{% endif %}
     <div class="book-card-foot">
       <div class="book-card-stat-row tnum">
         <span>{% t "book.chapter_count" n=book.done_count %}</span>

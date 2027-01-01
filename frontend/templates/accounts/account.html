@@ -15,6 +15,7 @@
     <a href="#account-profile">{% t "account.profile_title" %}</a>
     <a href="#account-avatar">{% t "account.avatar_title" %}</a>
     <a href="#account-password">{% t "account.password_title" %}</a>
+    <a href="{% url 'accounts:devices' %}">{% t "security.devices" %}{% include "partials/icon.html" with name="chevron-right" %}</a>
     <a href="{% url 'accounts:recovery_setup' %}">{% t "recovery.title" %}{% include "partials/icon.html" with name="chevron-right" %}</a>
     <a href="#payment-orders">{% t "account.orders_title" %}</a>
     <a href="#account-lifecycle">{% t "account.lifecycle_title" %}</a>

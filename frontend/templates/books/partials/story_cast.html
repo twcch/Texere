@@ -4,8 +4,36 @@
   <section>
     <h2>{% t "story.links" %}</h2>
     <p>{% t "story.cast_help" %}</p>
-    <nav class="story-people" aria-label="{% t 'story.cast' %}">
-      {% for person in people %}<a class="btn btn-secondary" href="?section=cast&amp;person={{ person.pk }}"{% if person.pk == focus.pk %} aria-current="page"{% endif %}>{{ person.name }}</a>{% endfor %}
+    {% if network %}
+    <h3>{% t "creator.map" %}</h3>
+    <small>{% t "creator.map_help" %}</small>
+    <div id="cast-map" class="cast-network" tabindex="0" role="region" aria-label="{% t 'creator.map' %}">
+      <svg width="{{ network.width }}" height="{{ network.height }}" viewBox="0 0 {{ network.width }} {{ network.height }}" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <marker id="cast-arrow" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto">
+            <path d="M0 0L6 3L0 6Z"></path>
+          </marker>
+        </defs>
+        {% for edge in network.edges %}
+          <line x1="{{ edge.x1 }}" y1="{{ edge.y1 }}" x2="{{ edge.x2 }}" y2="{{ edge.y2 }}" marker-end="url(#cast-arrow)"{% if edge.active %} class="selected"{% endif %}>
+            <title>{{ edge.link.source.name }} → {{ edge.link.target.name }} · {{ edge.link.label }}</title>
+          </line>
+          {% if edge.caption %}<text class="edge-label" text-anchor="middle" x="{{ edge.mx }}" y="{{ edge.my }}">{{ edge.link.label|truncatechars:5 }}</text>{% endif %}
+        {% endfor %}
+        {% for node in network.nodes %}
+          <a href="?section=cast&amp;person={{ node.person.pk }}{% if chapter_id %}&amp;chapter={{ chapter_id }}{% endif %}#cast-map" aria-label="{{ node.person.name }}"{% if node.person.pk == focus.pk %} aria-current="page"{% endif %}>
+            <g transform="translate({{ node.x }} {{ node.y }})">
+              <title>{{ node.person.name }}</title>
+              <rect x="-52" y="-21" width="104" height="42" rx="20"></rect>
+              <text text-anchor="middle" y="5">{{ node.person.name|truncatechars:6 }}</text>
+            </g>
+          </a>
+        {% endfor %}
+      </svg>
+    </div>
+    {% endif %}
+    <nav id="cast-focus" class="story-people" aria-label="{% t 'story.cast' %}">
+      {% for person in people %}<a class="btn btn-secondary" href="?section=cast&amp;person={{ person.pk }}{% if chapter_id %}&amp;chapter={{ chapter_id }}{% endif %}#cast-focus"{% if person.pk == focus.pk %} aria-current="page"{% endif %}>{{ person.name }}</a>{% endfor %}
     </nav>
     <div class="story-graph">
       <strong>{{ focus.name }}</strong>
@@ -13,7 +41,7 @@
         {% for edge in graph %}
           <div class="story-edge">
             <span>{% if not edge.out %}← {% endif %}{{ edge.link.label }}{% if edge.out %} →{% endif %}</span>
-            <a href="?section=cast&amp;person={{ edge.other.pk }}">{{ edge.other.name }}</a>
+            <a href="?section=cast&amp;person={{ edge.other.pk }}{% if chapter_id %}&amp;chapter={{ chapter_id }}{% endif %}#cast-focus">{{ edge.other.name }}</a>
             <form method="post">{% csrf_token %}<input type="hidden" name="id" value="{{ edge.link.pk }}">
               <button name="action" value="unlink" class="btn btn-ghost">{% t "story.remove" %}</button>
             </form>

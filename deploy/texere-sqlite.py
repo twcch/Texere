@@ -1,18 +1,72 @@
 """佈建、部署與本機共用的 SQLite 線上備份、媒體封存與還原檢查。"""
 import hashlib
+import http.client
 import json
 import os
 import re
 import shutil
 import sqlite3
 import stat
+import subprocess
 import sys
 import tempfile
 import time
 import zipfile
 import zlib
-from contextlib import closing, nullcontext
+from contextlib import closing, contextmanager, nullcontext
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from urllib.parse import quote, urlencode
+
+
+def age_identity() -> Path:
+    """只把檔案位置傳給 age。正式站以 root 執行，不把私鑰交給 Django。"""
+    identity = Path(os.environ.get("TEXERE_BACKUP_IDENTITY", ""))
+    if not identity.is_absolute() or identity.is_symlink() or not identity.is_file():
+        raise SystemExit("請設定 TEXERE_BACKUP_IDENTITY 為 age 私鑰的絕對路徑。")
+    info = identity.stat()
+    if info.st_uid != os.geteuid() or info.st_mode & 0o077:
+        raise SystemExit("age 私鑰必須由執行者擁有，權限限 0600 或 0400。")
+    return identity
+
+
+def run_age(args, output, *, stdin=None):
+    result = subprocess.run(
+        args, stdout=output, stderr=subprocess.DEVNULL, input=stdin,
+        timeout=1800, check=False,
+    )
+    if result.returncode:
+        raise SystemExit("age 處理失敗。請確認金鑰、檔案完整性與可用磁碟空間。")
+    return result.stdout
+
+
+def encrypt_backup(path: Path) -> Path:
+    identity = age_identity()
+    recipients = run_age(["age-keygen", "-y", identity], subprocess.PIPE)
+    encrypted = path.with_name(path.name + ".age")
+    with encrypted.open("xb") as output:
+        run_age(["age", "-e", "-R", "-", path], output, stdin=recipients)
+    # 必須能用同一把私鑰重新解開且內容相符，才可以發布密文或輪替舊備份。
+    with path.open("rb") as original:
+        expected = transfer(original, None)
+    path.unlink()
+    with decrypted(encrypted) as verified, verified.open("rb") as recovered:
+        if transfer(recovered, None) != expected:
+            raise SystemExit("age 備份回讀結果與原始備份不符。")
+    return encrypted
+
+
+@contextmanager
+def decrypted(path: Path):
+    if path.suffix != ".age":
+        yield path
+        return
+    identity = age_identity()
+    with tempfile.TemporaryDirectory(prefix=".texere-age-") as work:
+        plain = Path(work) / "archive"
+        with plain.open("xb") as output:
+            run_age(["age", "-d", "-i", identity, path], output, stdin=b"")
+        yield plain
 
 
 def check_private_path(root: Path, path: Path) -> None:
@@ -91,6 +145,14 @@ def backup(source: Path, target: Path, media: Path | None = None) -> None:
         raise SystemExit(f"找不到非空白的 SQLite 資料庫實體檔案 {source}。")
     source = source.resolve()
     require_new(target)
+    if os.environ.get("TEXERE_BACKUP_IDENTITY"):
+        key = age_identity().resolve()
+        if media and key.is_relative_to(media.resolve()):
+            raise SystemExit("備份私鑰不能放在媒體目錄。")
+        if target.suffix != ".age":
+            raise SystemExit("加密備份必須以 .age 結尾。")
+    elif target.suffix == ".age":
+        raise SystemExit("未設定 TEXERE_BACKUP_IDENTITY，拒絕產生未加密的 .age 檔案。")
     if target.resolve() in (source.with_name(source.name + suffix) for suffix in ("-wal", "-shm", "-journal")):
         raise SystemExit("備份目標不能與 SQLite 的交易日誌或共享記憶體檔案同名。")
 
@@ -117,6 +179,8 @@ def backup(source: Path, target: Path, media: Path | None = None) -> None:
             snapshot.unlink()
             # 從成品重新讀取每一個位元組，並對解出的 DB 檔實際執行完整性檢查。
             read_archive(output, Path(directory))
+        if target.suffix == ".age":
+            output = encrypt_backup(output)
         output.chmod(0o600)
         os.link(output, target)
 
@@ -238,7 +302,7 @@ def restore_drill(path: Path, *, daily=False):
     """整份解開並從磁碟回讀，成功或失敗皆刪除暫存資料，不開啟網站的資料庫。"""
     if daily:
         path = max(
-            (p for p in path.glob("db-*.zip") if re.fullmatch(r"db-[0-9]{8}T[0-9]{6}Z\.zip", p.name)),
+            (p for p in path.glob("db-*.zip*") if re.fullmatch(r"db-[0-9]{8}T[0-9]{6}Z\.zip(?:\.age)?", p.name)),
             default=None,
         )
         if path is None:
@@ -247,9 +311,93 @@ def restore_drill(path: Path, *, daily=False):
         raise SystemExit("請指定完整備份 ZIP 實體檔案。")
     if daily and not 0 <= time.time() - path.stat().st_mtime <= 48 * 3600:
         raise SystemExit("最新每日備份已超過 48 小時或時間異常。")
-    with tempfile.TemporaryDirectory(prefix=".texere-drill-") as directory:
-        read_archive(path, Path(directory), restore=True, drill=True)
+    with decrypted(path) as archive, tempfile.TemporaryDirectory(prefix=".texere-drill-") as directory:
+        read_archive(archive, Path(directory), restore=True, drill=True)
     print(f"{path.name} 還原演練通過，暫存資料已移除。")
+
+
+@contextmanager
+def cloud_get(path, *, token=None):
+    """只向指定的 GCE metadata 和 GCS 端點送出請求，不跟隨轉址。"""
+    if token is None:
+        connection = http.client.HTTPConnection("metadata.google.internal", timeout=10)
+        headers = {"Metadata-Flavor": "Google"}
+    else:
+        connection = http.client.HTTPSConnection("storage.googleapis.com", timeout=60)
+        headers = {"Authorization": f"Bearer {token}"}
+    with closing(connection):
+        connection.request("GET", path, headers=headers)
+        with connection.getresponse() as response:
+            if response.status != 200:
+                raise SystemExit(f"異地還原演練失敗，雲端服務回應 HTTP {response.status}。")
+            yield response
+
+
+def cloud_json(path, *, token=None):
+    with cloud_get(path, token=token) as response:
+        data = json.loads(response.read(1024 * 1024))
+        if not isinstance(data, dict):
+            raise SystemExit("無法識別雲端服務的回應。")
+        return data
+
+
+def cloud_drill(bucket, prefix):
+    """不依賴本機備份清單。按物件名的 UTC 備份時間找出最近 48 小時的最新加密完整備份。"""
+    age_identity()
+    if not re.fullmatch(r"[a-z0-9][a-z0-9._-]{1,220}[a-z0-9]", bucket):
+        raise SystemExit("請設定有效的 TEXERE_BACKUP_BUCKET。")
+    token = cloud_json("/computeMetadata/v1/instance/service-accounts/default/token").get("access_token")
+    if not isinstance(token, str) or not token or not token.isascii() or not token.isprintable():
+        raise SystemExit("無法取得 VM 服務帳號權杖。")
+    base = f"/storage/v1/b/{bucket}/o"
+    now = datetime.now(timezone.utc)
+    since = now - timedelta(hours=48)
+    folder = prefix + "/"
+    params = {
+        "prefix": folder + "db-",
+        "startOffset": folder + since.strftime("db-%Y%m%dT%H%M%SZ"),
+        "fields": "items(name,generation,size),nextPageToken",
+        "maxResults": 100,
+    }
+    newest = None
+    for _ in range(100):
+        page = cloud_json(base + "?" + urlencode(params), token=token)
+        for item in page.get("items", []):
+            name = item.get("name", "")
+            if not re.fullmatch(re.escape(folder) + r"db-[0-9]{8}T[0-9]{6}Z\.zip\.age", name):
+                continue
+            if newest is None or name > newest["name"]:
+                newest = item
+        if not page.get("nextPageToken"):
+            break
+        params["pageToken"] = page["nextPageToken"]
+    else:
+        raise SystemExit("備份清單太長，請設定專用的 TEXERE_BACKUP_PREFIX。")
+    if newest is None:
+        raise SystemExit("最近 48 小時內沒有可演練的異地加密備份。")
+    name = newest["name"]
+    filename = name.removeprefix(folder)
+    created = datetime.strptime(filename, "db-%Y%m%dT%H%M%SZ.zip.age").replace(tzinfo=timezone.utc)
+    if not since <= created <= now:
+        raise SystemExit("最新異地備份已超過 48 小時或時間異常。")
+    if not str(newest.get("generation", "")).isdigit() or not str(newest.get("size", "")).isdigit():
+        raise SystemExit("異地備份缺少有效的版本或檔案大小。")
+    size = int(newest["size"])
+    with tempfile.TemporaryDirectory(prefix=".texere-cloud-") as work:
+        archive = Path(work) / filename
+        if not size or size * 2 > shutil.disk_usage(work).free:
+            raise SystemExit("異地備份為空或暫存空間不足。")
+        query = urlencode({"alt": "media", "generation": newest["generation"]})
+        with cloud_get(f"{base}/{quote(name, safe='')}?{query}", token=token) as response, archive.open("xb") as output:
+            received = 0
+            while chunk := response.read(1024 * 1024):
+                received += len(chunk)
+                if received > size:
+                    raise SystemExit("異地備份超出記錄的大小。")
+                output.write(chunk)
+        if received != size:
+            raise SystemExit("異地備份下載不完整。")
+        restore_drill(archive)
 
 
 def validate_backup(path: Path, target: Path | None = None) -> None:
@@ -257,7 +405,10 @@ def validate_backup(path: Path, target: Path | None = None) -> None:
         raise SystemExit("請指定備份實體檔案。")
     if target:
         require_new(target)
-    with tempfile.TemporaryDirectory(prefix=".texere-restore-", dir=target.parent if target else None) as directory:
+    with decrypted(path) as plain, tempfile.TemporaryDirectory(
+        prefix=".texere-restore-", dir=target.parent if target else None
+    ) as directory:
+        path = plain
         staging = Path(directory) / "verified"
         staging.mkdir(mode=0o700)
         with path.open("rb") as source:
@@ -279,6 +430,8 @@ def validate_backup(path: Path, target: Path | None = None) -> None:
 
 def main(args) -> None:
     os.umask(0o077)
+    if len(args) == 3 and args[0] == "drill-cloud":
+        return cloud_drill(args[1], args[2])
     if len(args) == 2 and args[0] in ("drill", "drill-daily"):
         return restore_drill(Path(args[1]).absolute(), daily=args[0] == "drill-daily")
     if len(args) == 2 and args[0] == "verify":
@@ -315,5 +468,6 @@ def main(args) -> None:
 if __name__ == "__main__":
     try:
         main(sys.argv[1:])
-    except (OSError, sqlite3.Error, zipfile.BadZipFile, zlib.error, EOFError, RuntimeError, ValueError) as exc:
+    except (OSError, sqlite3.Error, zipfile.BadZipFile, zlib.error, EOFError, RuntimeError, ValueError,
+            http.client.HTTPException, subprocess.TimeoutExpired) as exc:
         raise SystemExit(f"檢查、備份或還原失敗，{exc}") from exc

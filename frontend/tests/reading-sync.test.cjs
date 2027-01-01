@@ -36,6 +36,9 @@ function page({ stored = {}, user = '7', current = '11', resumeRequested = false
   const root = element(), panel = element(), prose = element(), resume = element(), clear = element();
   const target = element(), status = element(), sync = element(), token = { value: csrf };
   const retry = element(), choice = element(), device = element(), account = element();
+  const finish = element();
+  finish.dataset.done = '已記入閱讀日曆';
+  finish.textContent = '標記本章讀完';
   const devicePosition = element(), accountPosition = element();
   choice.dataset.empty = '無閱讀紀錄';
   choice.querySelector = selector => ({ '[data-reading-device]': device, '[data-reading-account]': account,
@@ -54,6 +57,7 @@ function page({ stored = {}, user = '7', current = '11', resumeRequested = false
     return link;
   });
   root.querySelector = selector => ({ '[data-reading-resume]': panel, '#reader-prose': prose,
+    '[data-reading-finish]': finish,
     '[name="csrfmiddlewaretoken"]': token })[selector];
   root.querySelectorAll = () => links;
   panel.querySelector = selector => ({ '[data-reading-resume-link]': resume, '[data-reading-resume-clear]': clear,
@@ -84,7 +88,7 @@ function page({ stored = {}, user = '7', current = '11', resumeRequested = false
   vm.runInNewContext(source, { document, window, localStorage, sessionStorage,
     setTimeout(callback) { timers.set(++serial, callback); return serial; }, clearTimeout(id) { timers.delete(id); } });
   return { state, root, panel, prose, resume, clear, target, status, sync, token, window, requests,
-    retry, choice, device, account, devicePosition, accountPosition,
+    retry, choice, device, account, devicePosition, accountPosition, finish,
     tick() { for (const callback of timers.values()) callback(); timers.clear(); },
     frame() { frames.splice(0).forEach(callback => callback()); },
     read(y = 1200) { window.fire('wheel'); window.scrollY = y; window.fire('scroll'); },
@@ -96,6 +100,21 @@ function page({ stored = {}, user = '7', current = '11', resumeRequested = false
 }
 
 async function settle() { for (let index = 0; index < 15; index++) await Promise.resolve(); }
+
+test('a short chapter can explicitly save its end, with no duplicate PUTs or premature success', async () => {
+  const p = page(); await p.reply();
+  assert.equal(p.finish.hidden, false);
+  p.finish.fire('click'); p.finish.fire('click');
+  assert.equal(p.requests.length, 2);
+  assert.equal(p.requests[1].init.body, storedPosition('11', 1));
+  assert.equal(p.requests[1].init.headers['X-Reading-Version'], snapshot().progress.updatedAt);
+  assert.equal(p.finish.textContent, '同步中');
+  await p.reply(1, snapshot('11', 1));
+  assert.equal(p.finish.textContent, '已記入閱讀日曆');
+  p.clear.fire('click');
+  assert.equal(p.finish.textContent, '標記本章讀完');
+  assert.equal(page({ user: 'anonymous' }).finish.hidden, true);
+});
 
 test('a failed sync retries the latest job once online and a failed GET can be retried manually', async () => {
   const p = page();
@@ -121,6 +140,8 @@ test('the account choice resolves a dirty local position without sending a write
   const p = page({ stored: { [key]: storedPosition('11'), [key + '.sync']: JSON.stringify({ dirty: true, cleared: false }) } });
   await p.reply(0, snapshot('22', 0.85));
   assert.equal(p.choice.hidden, false);
+  p.finish.fire('click');
+  assert.equal(p.requests.length, 1);
   assert.match(p.devicePosition.textContent, /章名 11 · 40%/);
   assert.match(p.accountPosition.textContent, /章名 22 · 85%/);
   p.read(950); p.tick();
@@ -221,6 +242,52 @@ test('late GET cannot replace position after actual reading has started or after
     assert.deepEqual(JSON.parse(p.state.get(key)), { chapterId: '11', ratio: 0.4 });
     assert.equal(p.requests[1].init.method, 'PUT');
   }
+});
+
+test('a delayed GET cannot replace a position already synchronized in another tab', async () => {
+  const p = page();
+  p.state.set(key, storedPosition('11', 0.8));
+  p.state.set(key + '.sync', JSON.stringify({ dirty: false, cleared: false }));
+  p.window.fire('storage', { key });
+  await p.reply(0, snapshot());
+  assert.equal(p.state.get(key), storedPosition('11', 0.8));
+  assert.equal(p.resume.attributes.href, '/books/4/chapters/1/');
+  assert.equal(p.sync.dataset.state, 'saved');
+  assert.equal(p.requests.length, 1);
+});
+
+test('a different tab supersedes queued writes and a late PUT cannot mark its position synced', async () => {
+  const p = page(); await p.reply();
+  p.read(900); p.tick();
+  p.read(1200); p.tick();
+  assert.equal(p.requests.length, 2);
+  p.state.set(key, storedPosition('22', 0.8));
+  p.state.set(key + '.sync', JSON.stringify({ dirty: true, cleared: false }));
+  p.window.fire('storage', { key });
+  await p.reply(1, snapshot('11', 0.25));
+  assert.equal(p.requests.length, 2, 'discard the older queued write');
+  assert.equal(p.state.get(key), storedPosition('22', 0.8));
+  assert.equal(JSON.parse(p.state.get(key + '.sync')).dirty, true);
+  assert.equal(p.sync.dataset.state, 'local');
+  p.state.set(key + '.sync', JSON.stringify({ dirty: false, cleared: false }));
+  p.window.fire('storage', { key: key + '.sync' });
+  assert.equal(p.sync.dataset.state, 'saved');
+  p.read(); p.tick();
+  assert.equal(p.requests.length, 3, 'a new gesture can still save in this tab');
+});
+
+test('a late DELETE does not discard a new position or its dirty flag in another tab', async () => {
+  const p = page(); await p.reply();
+  p.clear.fire('click');
+  p.state.set(key, storedPosition('11', 0.6));
+  const marker = JSON.stringify({ dirty: true, cleared: false });
+  p.state.set(key + '.sync', marker);
+  p.window.fire('storage', { key });
+  await p.reply(1, snapshot(null));
+  assert.equal(p.state.get(key), storedPosition('11', 0.6));
+  assert.equal(p.state.get(key + '.sync'), marker);
+  assert.equal(p.sync.dataset.state, 'local');
+  assert.equal(p.status.hidden, true);
 });
 
 test('failed synchronization leaves the real local position available and preserves unsynced metadata on reload', async () => {

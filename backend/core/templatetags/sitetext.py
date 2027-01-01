@@ -11,15 +11,25 @@ from django.conf import settings
 from django.contrib.staticfiles import finders
 from django.templatetags.static import static as static_url
 
-from core.texts import site_text
+from core.media import cover_variants
+from core.models import SiteText
+from core.texts import format_site_text, request_site_texts
 
 register = template.Library()
 
 
-@register.simple_tag(name="t")
-def t(key, **kwargs):
+@register.simple_tag(name="t", takes_context=True)
+def t(context, key, **kwargs):
     """讀取後台可編輯的網站文案：{% t "home.title" %}，支援具名佔位符。"""
-    return site_text(key, **kwargs)
+    request = getattr(context, "request", None)
+    if request is not None:
+        texts = request_site_texts(request)
+    else:
+        # 純模板渲染沒有 HttpRequest。render_context 的作用域會隨著本次 render 結束。
+        texts = context.render_context.get(t)
+        if texts is None:
+            context.render_context[t] = texts = SiteText.all_texts()
+    return format_site_text(texts, key, **kwargs)
 
 
 @register.filter(name="abs")
@@ -108,3 +118,11 @@ def static_v(path):
     if not stamp:
         return url
     return f"{url}{'&' if '?' in url else '?'}v={stamp}"
+
+
+@register.simple_tag
+def uploaded_srcset(field):
+    # 舊站未補齊縮圖時沿用原檔。模板不可在讀取頁面時解碼或寫入圖片。
+    sources = [f"{field.storage.url(path)} {width}w" for width, path in cover_variants(field.name)
+               if field.storage.exists(path)]
+    return ", ".join([*sources, f"{field.url} 600w"]) if sources else ""

@@ -1,6 +1,7 @@
 """讀取成本回歸：書櫃查詢不隨作品增加，目錄與 AI 設定不載入全書正文。"""
 import json
 import re
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
@@ -11,10 +12,16 @@ from django.urls import reverse
 
 from accounts.models import CreditTransaction
 from books.testing import publish_chapters
+from core.models import SiteText
+from core.texts import site_text
 
 from .duplication import duplicate_book
+from .idea_context import idea_story_version
+from .journeys import resume_reading
 from .llm.context import book_chat_context, book_context, chapters_context
 from .models import Book, Chapter, Character, LlmModel, PromptPresetField, Prop
+from .navigation import _reading_origin
+from .reader_models import BookBookmark, ReadingProgress
 from .samples import style_sample_context
 from .utils import prompt_rows
 
@@ -80,11 +87,58 @@ class BookReadEfficiencyTests(TestCase):
                 response = self.client.get(reverse(name))
             self.assertEqual(response.status_code, 200)
             chapter_queries = [q["sql"] for q in queries if 'FROM "books_chapter"' in q["sql"]]
-            # 分類統計及探索分頁 count 也須檢查發布門檻，仍與作品／章節數無關。
-            self.assertEqual(len(chapter_queries), {"books:home": 4, "books:shelf": 2, "books:my_books": 1}[name])
+            # 會員首頁的偏好與續讀都會檢查發布章節，分別計數以免掩蓋額外查詢。
+            progress_queries = [sql for sql in chapter_queries if 'FROM "books_readingprogress"' in sql]
+            taste_queries = [sql for sql in progress_queries if '"books_booktaglink"' in sql]
+            resume_queries = [sql for sql in progress_queries if sql not in taste_queries]
+            self.assertEqual(len(taste_queries), 1 if name == "books:home" else 0)
+            self.assertEqual(len(resume_queries), 1 if name == "books:home" else 0)
+            self.assertEqual(
+                len(chapter_queries) - len(progress_queries),
+                {"books:home": 4, "books:shelf": 2, "books:my_books": 1}[name],
+            )
             self.assertTrue(all('"books_chapter"."content"' not in sql for sql in chapter_queries))
             if name == "books:my_books":
                 self.assertEqual(response.context["total_used"], 9)
+                for book in response.context["books"]:
+                    self.assertIn("global_prompt", book.get_deferred_fields())
+
+    def test_reader_and_reading_lists_only_load_public_author_fields(self):
+        reader = get_user_model().objects.create_user(username="visitor", birth_date="1990-01-01")
+        self.client.force_login(reader)
+        BookBookmark.objects.create(user=reader, book=self.book)
+        ReadingProgress.objects.create(user=reader, book=self.book, chapter=self.chapters[0], ratio=.25)
+        page = self.client.get(reverse("books:reader", args=[self.book.pk]))
+        books = [page.context["book"]]
+        for tab in ("bookmarks", "recent"):
+            page = self.client.get(reverse("books:reading_library"), {"tab": tab})
+            books.append(page.context["reading_cards"][0]["book"])
+        for book in books:
+            self.assertIn("global_prompt", book.get_deferred_fields())
+            self.assertTrue({"email", "password", "birth_date", "credits"} <= book.owner.get_deferred_fields())
+            with self.assertNumQueries(0):
+                self.assertEqual(book.author_name, self.author.username)
+
+    def test_resume_and_return_read_access_and_published_order_in_one_query_each(self):
+        reader = get_user_model().objects.create_user(username="returning", birth_date="1990-01-01")
+        chapter = self.chapters[2]
+        ReadingProgress.objects.create(user=reader, book=self.book, chapter=chapter, ratio=.36)
+        # 最近一筆已不可讀時，必須先重新授權，再選擇前一筆仍可讀的進度。
+        hidden = Book.objects.create(owner=self.author, title="已下架", is_public=False)
+        hidden_chapter = publish_chapters(Chapter.objects.create(book=hidden, title="舊章", status="done"))
+        ReadingProgress.objects.create(user=reader, book=hidden, chapter=hidden_chapter, ratio=.9)
+        with self.assertNumQueries(1):
+            resume = resume_reading(reader)
+        self.assertEqual((resume["title"], resume["number"], resume["ratio"]), (self.book.title, 2, 36))
+        site_text("journey.back_reading")
+        site_text("journey.back_book")
+        with self.assertNumQueries(1):
+            origin = _reading_origin(reader, self.book.pk, chapter.pk)
+        self.assertEqual(origin.url + "?resume=1", resume["url"])
+        with self.assertNumQueries(1):
+            self.assertIsNotNone(_reading_origin(reader, self.book.pk, None))
+        with self.assertNumQueries(1):
+            self.assertIsNone(_reading_origin(reader, hidden.pk, hidden_chapter.pk))
 
     def test_reader_loads_only_selected_content_and_keeps_completed_chapter_numbering(self):
         with CaptureQueriesContext(connection) as queries:
@@ -141,6 +195,23 @@ class BookReadEfficiencyTests(TestCase):
         for row in response.context["chapters"]:
             if row.pk != self.chapters[0].pk:
                 self.assertTrue({"content", "published_content", "prompt"} <= row.get_deferred_fields())
+
+    def test_studio_reuses_labels_and_the_loaded_story_snapshot(self):
+        self.book.default_model = self.model
+        self.book.save(update_fields=["default_model"])
+        self.client.force_login(self.author)
+        url = reverse("books:studio_chapter", args=[self.book.pk, self.chapters[0].pk])
+        with patch.object(SiteText, "all_texts", wraps=SiteText.all_texts) as texts, CaptureQueriesContext(connection) as sql:
+            page = self.client.get(url)
+        self.assertLessEqual(texts.call_count, 5)
+        self.assertEqual(sum('FROM "books_llmmodel"' in q["sql"] for q in sql), 1)
+        self.assertEqual(page.context["selected_model"], self.model)
+        cfg = page.context["studio_cfg"]
+        self.assertEqual(cfg["ideaStoryVersion"], idea_story_version(page.context["book"]))
+        self.assertEqual(cfg["chapters"][0]["url"], url)
+        self.assertEqual(cfg["chapterDisplayNo"], self.chapters[0].display_no)
+        for chapter in page.context["chapters"]:
+            self.assertEqual(chapter.pick_label, f"{chapter.display_no}〈{chapter.title}〉")
 
     def test_explicit_empty_presets_do_not_query_or_reintroduce_defaults(self):
         with self.assertNumQueries(0):

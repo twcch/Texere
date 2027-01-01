@@ -10,6 +10,7 @@ from audit.models import ActivityLog, AiCallLog
 from books.api import generations
 from books.llm.repetition import (
     CHECK_EVERY_CHARS,
+    LOOP_MAX_PERIOD,
     LOOP_MIN_CHARS,
     LOOP_MIN_REPEATS,
     RepetitionGuard,
@@ -39,6 +40,24 @@ SENTENCE = (
 
 
 class LoopDetectionTests(SimpleTestCase):
+    def test_candidate_scan_keeps_the_shortest_period_at_every_boundary(self):
+        # 每個單位只有一個星號，其他末字雖然相同，不能誤認為更短的週期。
+        for period in (2, 3, 66, 67, 68, LOOP_MAX_PERIOD - 1, LOOP_MAX_PERIOD, LOOP_MAX_PERIOD + 1):
+            unit = "海" * (period - 2) + "🌟海"
+            span = max(LOOP_MIN_CHARS, period * LOOP_MIN_REPEATS)
+            tail = (unit * (span // period + 1))[-span:]
+            with self.subTest(period=period):
+                self.assertEqual(loop_period(tail), period if period <= LOOP_MAX_PERIOD else None)
+                self.assertIsNone(loop_period(tail[1:]))
+
+    def test_guard_checks_the_same_suffix_across_tiny_empty_and_oversized_chunks(self):
+        guard = RepetitionGuard()
+        self.assertIsNone(guard.feed(PROSE * 10 + "聲" * (LOOP_MIN_CHARS - CHECK_EVERY_CHARS)))
+        for _ in range(CHECK_EVERY_CHARS - 1):
+            self.assertIsNone(guard.feed(""))
+            self.assertIsNone(guard.feed("聲"))
+        self.assertEqual(guard.feed("聲"), 1)
+
     def test_a_short_unit_counts_as_a_loop_only_after_it_fills_the_minimum_span(self):
         opening = "她推開窗，夜風把燭火吹得一晃。"
         self.assertIsNone(loop_period(opening + "嗯啊" * (LOOP_MIN_CHARS // 2 - 1)))

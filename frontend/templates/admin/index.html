@@ -8,6 +8,7 @@
 
 {% block content %}
 <div id="content-main">
+  {% if live %}{% include "admin/operations_live.html" %}{% endif %}
   {% if admin_dashboard.metrics or admin_dashboard.attention %}
     <div class="module" id="operations-summary">
       <table>
