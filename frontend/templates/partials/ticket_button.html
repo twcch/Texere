@@ -1,0 +1,12 @@
+{% load sitetext %}
+<button class="ticket-button" type="button" data-ticket-open hidden aria-haspopup="dialog" aria-controls="reading-ticket">
+  <svg width="30" height="30" viewBox="0 0 36 36" fill="currentColor" aria-hidden="true">
+    <g transform="rotate(-12 18 18)">
+      <ellipse cx="7" cy="15" rx="3.3" ry="4.5" transform="rotate(-25 7 15)"/>
+      <ellipse cx="14" cy="9" rx="3.4" ry="4.7"/><ellipse cx="23" cy="9" rx="3.4" ry="4.7"/>
+      <ellipse cx="30" cy="15" rx="3.3" ry="4.5" transform="rotate(25 30 15)"/>
+      <path d="M18 15c-4 0-5 3-9 7-5 6 0 11 6 9 2-1 4-1 7 0 6 2 11-3 6-9-4-4-6-7-10-7Z"/>
+    </g>
+  </svg>
+  <span>{% t "ticket.draw" %}</span>
+</button>

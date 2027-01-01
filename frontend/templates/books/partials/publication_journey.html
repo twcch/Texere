@@ -1,0 +1,75 @@
+{% load sitetext %}
+<div class="publication-journey" aria-hidden="true">
+  {# 票面取自本書的公開封面。背景優先度低，沿用封面縮圖，不再產生另一份題簽。 #}
+  {% if book.cover_image %}
+    {% uploaded_srcset book.cover_image as variants %}
+    <img alt="" src="{{ book.cover_image.url }}"{% if variants %} srcset="{{ variants }}" sizes="(max-width: 760px) 30vw, 214px"{% endif %} fetchpriority="low" decoding="async">
+  {% else %}
+    {% with art=book.cover_art %}
+      <img alt="" src="{% static_v art.medium_path %}" srcset="{% static_v art.thumbnail_path %} 240w, {% static_v art.medium_path %} 480w" sizes="(max-width: 760px) 30vw, 214px" fetchpriority="low" decoding="async">
+    {% endwith %}
+  {% endif %}
+  <svg viewBox="0 0 480 210" fill="none" stroke-linecap="round" stroke-linejoin="round" focusable="false">
+    <defs>
+      <linearGradient id="journey-gold" x2="0.8" y2="0.6">
+        <stop stop-color="#f5b550"/><stop offset=".46" stop-color="#fff5ba"/><stop offset="1" stop-color="#d78c31"/>
+      </linearGradient>
+      <radialGradient id="journey-beam">
+        <stop stop-color="#fffde0"/><stop offset=".22" stop-color="#ffe575" stop-opacity=".82"/>
+        <stop offset="1" stop-color="#ffbb47" stop-opacity="0"/>
+      </radialGradient>
+      <path id="journey-flare" d="M0-12Q1-1 9 0 1 1 0 12-1 1-9 0-1-1 0-12" fill="#ffe8a1"/>
+      <path id="journey-fir" d="M0 0-10 24-4 22-16 43-9 40-23 62H23L9 40 16 43 4 22 10 24Z"/>
+      <g id="journey-coach" stroke="#0d2934" stroke-width="2">
+        <rect x="0" y="0" width="64" height="26" rx="3" fill="#24927f"/>
+        <path d="M-1 2Q-2-3 3-3H61Q66-3 65 2Z" fill="#11364b"/>
+        <path d="M3 5H61M3 21H61" stroke="#f9c15e"/>
+        <path d="M8 13H57" stroke="#ffeab1" stroke-width="9" stroke-dasharray="5 6"/>
+        <path d="M6 28H16M48 28H58" stroke-width="5"/>
+      </g>
+      <pattern id="journey-arches" width="60" height="64" patternUnits="userSpaceOnUse" y="146">
+        <path d="M0 0H60V64H53V33A23 23 0 0 0 7 33V64H0Z" fill="#0e2935"/>
+        <path d="M4 60V33A26 26 0 0 1 56 33V60" stroke="#daaa61" stroke-width="1.6"/>
+      </pattern>
+    </defs>
+    <g stroke="#ffe3a5" stroke-width="1.5">
+      <path d="M39 129Q153-9 250 44T467 22" stroke-dasharray="2 7" opacity=".7"/>
+      <circle cx="108" cy="66" r="4" fill="#126e62"/><circle cx="302" cy="63" r="4" fill="#126e62"/>
+    </g>
+    <use href="#journey-flare" x="211" y="30"/><use href="#journey-flare" x="390" y="60"/>
+    <g fill="#ffe6a1">
+      <circle cx="168" cy="56" r="2"/><circle cx="233" cy="14" r="2"/><circle cx="317" cy="31" r="2.5"/>
+      <circle cx="360" cy="47" r="2"/><circle cx="442" cy="33" r="2"/>
+    </g>
+    <path d="M0 158 71 119 122 139 191 85 227 123 251 106 288 142 338 97 363 119 446 72 480 92V210H0Z" fill="#427677" stroke="#fbe1a2" opacity=".64"/>
+    <path d="M0 173 86 140 127 156 206 133 302 172 408 125 480 136V210H0Z" fill="#11444e"/>
+    <path d="M0 187Q88 167 176 190T395 181L480 163V210H0Z" fill="#277b80"/>
+    <path d="M82 197H163M201 194H259M215 202H237M335 188H396" stroke="#e8c580" stroke-width="2"/>
+    <path d="M0 146H480V210H0Z" fill="url(#journey-arches)"/>
+    <path d="M0 142H480" stroke="#102735" stroke-width="9"/>
+    <path d="M0 139H480M0 146H480" stroke="#ffd78b" stroke-width="2"/>
+    <g class="journey-train">
+      <use href="#journey-coach" x="101" y="108"/><use href="#journey-coach" x="167" y="108"/><use href="#journey-coach" x="233" y="108"/>
+      <path d="M361 89Q357 75 341 79C338 65 323 64 317 71Q307 59 296 64C278 48 268 65 250 58Q259 69 279 70C297 77 311 73 324 82Q346 81 361 89" fill="#fff3ce" opacity=".88"/>
+      <g stroke="#0d2934" stroke-width="2.5">
+        <path d="M319 129V105H347V94H365V105H371Q381 105 381 117V129Z" fill="#168b74"/>
+        <path d="M348 94V89H367V94Z" fill="#ffb435"/>
+        <path d="M303 129V96H332V129ZM300 96Q300 90 305 90H330Q336 90 336 96Z" fill="#e96945"/>
+        <path d="M309 102H326V115H309Z" fill="#ffec93"/>
+        <path d="M303 122H377" stroke="#ffca54" stroke-width="4"/>
+        <path d="M300 126H382L391 135H300Z" fill="#dd7243"/>
+        <g fill="url(#journey-gold)">
+          <circle cx="317" cy="130" r="9"/><circle cx="341" cy="130" r="9"/><circle cx="367" cy="132" r="6"/>
+        </g>
+        <path d="M317 130H341"/>
+      </g>
+      <circle cx="382" cy="114" r="30" fill="url(#journey-beam)"/>
+      <circle cx="382" cy="114" r="5" fill="#fffbd8"/>
+    </g>
+    <g fill="#0c2732" stroke="#d4ad6a">
+      <use href="#journey-fir" transform="translate(435 89) scale(1.9)"/>
+      <use href="#journey-fir" transform="translate(393 136) scale(1.2)"/>
+      <use href="#journey-fir" transform="translate(474 53) scale(2.6)"/>
+    </g>
+  </svg>
+</div>

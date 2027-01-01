@@ -1,0 +1,75 @@
+{% load sitetext %}
+<dialog class="reading-ticket" id="reading-ticket" data-ticket-source="{{ source }}" aria-labelledby="ticket-heading">
+  <div class="ticket-top">
+    {# 倒映月光的高架鐵道，票頭的文字與關閉按鈕各自保留位置。 #}
+    <svg class="ticket-scenery" width="240" height="108" viewBox="0 0 240 108" aria-hidden="true" focusable="false">
+      <circle cx="126" cy="32" r="25" fill="#ffe5a0" opacity=".13"/>
+      <circle cx="126" cy="32" r="18" fill="#ffe7a4"/>
+      <path fill="#fff9e1" d="M129 15a18 18 0 0 0-13 32q-3-27 13-32"/>
+      <path fill="#ffda76" d="m63 11 2 7 6 2-6 2-2 7-2-7-6-2 6-2Zm100 11 2 5 4 2-4 1-2 6-1-6-5-1 5-2ZM33 51l1 4 4 1-4 1-1 4-1-4-3-1 3-1Z"/>
+      <path stroke="#fff4be" stroke-width="2.5" stroke-linecap="round" d="M80 42h.1M97 15h.1M145 7h.1M44 34h.1m129-22h.1M217 55h.1"/>
+      <path fill="#518c94" d="M0 94Q40 59 64 69Q80 46 94 55Q121 30 137 42l24 17q16-21 36-9l43 24v34H0Z"/>
+      <path fill="#1e685f" d="M35 95Q70 50 113 66Q155 28 201 71Q221 62 240 55v53H35Z"/>
+      <path fill="#082e38" d="M36 93h204v15h-12a12 12 0 0 0-24 0h-9a12 12 0 0 0-24 0h-9a12 12 0 0 0-24 0h-9a12 12 0 0 0-24 0H36Z"/>
+      <path stroke="#eaad58" stroke-width="2" d="M34 93h206"/>
+      <g class="ticket-express" stroke="#102e37" stroke-width="2.2" stroke-linejoin="round">
+        <path fill="#fff7d7" stroke="none" d="M87 65c-7-9 1-15 8-14-3-5 9-13 16-6 6-12 21-4 19 1 9 4 4 13-8 9-7 6-14 1-21 1q-8 0-14 9m54-21q-2-8 8-5 6 6-2 7-5 1-6-2Z" opacity=".84"/>
+        <path fill="#ffcb58" stroke="none" opacity=".6" d="m79 78-35-3v12l35-5Z"/>
+        <path stroke-width="5" d="M76 86h164"/>
+        <path fill="#f6a73e" d="M126 67h54v20h-54zM185 67h54v20h-54z"/>
+        <path fill="#38b19d" d="M124 69q0-5 5-5h48q6 0 6 5Zm59 0q0-5 5-5h48q6 0 6 5Z"/>
+        <path stroke="#fff2af" stroke-width="7" stroke-dasharray="8 4" d="M131 76h44m15 0h44"/>
+        <path fill="#24a58c" d="M83 63h9l-2 11h-6ZM74 85v-5q0-7 7-7h20V62h19v23Z"/>
+        <path fill="#ffce57" d="M98 63q0-5 5-5h15q5 0 5 5ZM81 61h13v4H81Z"/>
+        <rect x="106" y="67" width="9" height="10" rx="2" fill="#fff5c1"/>
+        <path stroke="#ffca5a" stroke-width="3.5" d="M85 74v10m10-10v10"/>
+        <path fill="#fd7858" d="M74 83h46v4H76l-2 4h-7Z"/>
+        <circle cx="75" cy="79" r="3.8" fill="#ffe988"/>
+        <g fill="#ffcc63"><circle cx="85" cy="88" r="4"/><circle cx="96" cy="88" r="4"/><circle cx="111" cy="85" r="7"/></g>
+        <path stroke-linecap="round" d="m85 88 11 1 15-4m26 4h2m28 0h2m28 0h2m28 0h2"/>
+      </g>
+      <path fill="#124a44" d="M0 97q8-17 22-13l9-17 9 25 9-31 10 33q15-3 20 4 19-3 25 10H0Zm192 11q5-8 15-7l10-24 6 14 10-29 7 19v27Z"/>
+    </svg>
+    <img src="{% static_v 'images/mark.svg' %}" width="48" height="48" alt="">
+    <div>
+      <h2 id="ticket-heading">{% t "ticket.heading" %}</h2>
+      <p>{% if source == 'home-updated' %}{% t 'ticket.home' %}{% else %}{% t 'ticket.shelf' %}{% endif %}</p>
+    </div>
+    <form method="dialog">
+      <button type="submit" autofocus aria-label="{% t 'ticket.close' %}">
+        <svg viewBox="0 0 24 24" width="22" height="22" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg>
+      </button>
+    </form>
+  </div>
+  <div class="ticket-selection" aria-live="polite" aria-atomic="true"></div>
+  <template data-ticket-work>
+    <div class="ticket-work">
+      <div class="ticket-cover">
+        <svg class="ticket-seal" viewBox="0 0 60 60" width="60" height="60" aria-hidden="true" focusable="false">
+          <circle cx="30" cy="30" r="28" fill="#ffe799" stroke="#b55327" stroke-width="2"/>
+          <circle cx="30" cy="30" r="23" fill="#fff4cf" stroke="#be4b27" stroke-width="2" stroke-dasharray="4 2"/>
+          <g fill="#bb4729">
+            <ellipse cx="16" cy="29" rx="3.5" ry="5" transform="rotate(-25 16 29)"/>
+            <ellipse cx="24.5" cy="21" rx="4" ry="5.5"/><ellipse cx="35.5" cy="21" rx="4" ry="5.5"/>
+            <ellipse cx="44" cy="29" rx="3.5" ry="5" transform="rotate(25 44 29)"/>
+            <path d="M19 39q3-11 11-11t11 11c0 8-8 4-11 4s-11 4-11-4Z"/>
+          </g>
+        </svg>
+      </div>
+      <div class="ticket-copy">
+        <p class="ticket-tags"><span data-ticket-genre></span><span data-ticket-state></span></p>
+        <h3><a data-ticket-title></a></h3>
+        <p data-ticket-author></p>
+        <p class="ticket-stats tnum"></p>
+      </div>
+    </div>
+    <p class="ticket-description"></p>
+  </template>
+  <div class="ticket-actions">
+    <button type="button" class="btn btn-secondary" data-ticket-redraw>
+      <svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 4v6h-6M3 20v-6h6M3.6 9A9 9 0 0 1 20 8l1 2M3 14l1 2a9 9 0 0 0 16.4-1"/></svg>
+      {% t "ticket.again" %}
+    </button>
+    <a class="btn btn-primary" data-ticket-read>{% t "reader_library.start_reading" %}{% include "partials/icon.html" with name="arrow" %}</a>
+  </div>
+</dialog>

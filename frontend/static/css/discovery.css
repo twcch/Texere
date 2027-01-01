@@ -1,24 +1,26 @@
 /* 分類捷徑與搜尋。側邊欄有足夠空間才和作品並排。 */
-.discovery-heading-copy .page-lede { margin: 0; }
-.discovery-library { display: inline-flex; align-items: center; gap: 8px; margin-top: 10px; min-height: var(--tap-min); font-weight: 700; text-decoration: none; }
+.discovery-heading-copy .page-lede { margin: 8px 0 0; overflow-wrap: anywhere; }
+.discovery-jumps { display: flex; flex-wrap: wrap; gap: 10px 22px; align-items: center; margin-top: 18px; }
+.discovery-library { display: inline-flex; align-items: center; gap: 8px; min-height: var(--tap-min); font-weight: 700; text-decoration: none; }
 .discovery-library:hover { text-decoration: underline; }
 .discovery-library .ui-icon { width: 18px; height: 18px; }
 .discovery-category { margin: 0 0 24px; }
 .shelf-page .filter-chips { gap: 8px; margin: 0; }
-.shelf-page .filter-chip { gap: 7px; padding-inline: 16px; max-width: 100%; overflow-wrap: anywhere; transition: color .15s, background-color .15s, border-color .15s; }
+.shelf-page .filter-chip { gap: 7px; padding-inline: 16px; max-width: 100%; overflow-wrap: anywhere; }
 /* 分類用柔和底色，實色只留給目前選擇。 */
-.shelf-page .filter-chip:nth-child(4n + 2) { --genre-paper: var(--color-peach); }
-.shelf-page .filter-chip:nth-child(4n + 3) { --genre-paper: var(--color-mint); }
-.shelf-page .filter-chip:nth-child(4n + 4) { --genre-paper: var(--color-sky); }
-.shelf-page .filter-chip:not([aria-current]) { background: var(--genre-paper, var(--color-butter)); color: var(--color-ink); border-color: transparent; font-weight: 700; }
+.shelf-page .filter-chip:not([aria-current]) { background: var(--stamp-paper); color: var(--color-ink); border-color: transparent; font-weight: 700; }
 .shelf-page .filter-chip:not([aria-current]):hover { border-color: var(--color-primary); }
-.shelf-page .filter-chip .genre-icon { stroke-width: 2; }
+.shelf-page .filter-chip .genre-stamp { flex: none; width: 36px; height: 36px; margin-block: 4px; }
+@media (prefers-reduced-motion: no-preference) {
+  .discovery-filter-token { transition: var(--transition-control); }
+  .discovery-filter-chevron { transition: transform var(--motion-base) var(--ease-out); }
+}
 .shelf-page .filter-chip[aria-current] { color: var(--color-on-action); background: var(--color-action-bg); }
 .shelf-page .filter-chip:focus-visible, .discovery-filter-panel > summary:focus-visible, .discovery-filter-token:focus-visible { outline: 3px solid var(--color-primary); outline-offset: 3px; }
 
 .discovery-body { display: grid; align-items: start; grid-template-columns: minmax(0, 1fr); gap: 24px; }
 .discovery-matches, .discovery-toolbar { min-width: 0; }
-.discovery-toolbar { background: var(--color-surface); border: 1px solid var(--color-outline); border-radius: var(--radius-lg); box-shadow: var(--shadow-sm); padding: 20px; }
+.discovery-toolbar { background: var(--color-surface); border: 1px solid var(--color-outline); border-radius: var(--radius-panel); box-shadow: var(--shadow-panel); padding: 20px; }
 .discovery-form .search-form { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 8px; margin: 0; }
 .discovery-search-icon { position: absolute; top: 0; left: 12px; display: grid; place-items: center; height: 46px; color: var(--color-muted); pointer-events: none; }
 .discovery-search-icon .ui-icon { width: 18px; height: 18px; }
@@ -31,7 +33,7 @@
 .discovery-filter-panel > summary::-webkit-details-marker { display: none; }
 .discovery-filter-panel > summary > .ui-icon { background: var(--color-mint); border-radius: 50%; box-shadow: 0 0 0 5px var(--color-mint); margin-inline: 5px; }
 .discovery-filter-panel > summary .ui-icon { width: 18px; height: 18px; color: var(--color-primary); }
-.discovery-filter-chevron { display: inline-flex; margin-left: auto; transition: transform .15s; }
+.discovery-filter-chevron { display: inline-flex; margin-left: auto; }
 .discovery-filter-panel[open] .discovery-filter-chevron { transform: rotate(90deg); }
 .discovery-options { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) auto; align-items: end; gap: 14px; }
 .discovery-options label { display: grid; gap: 6px; min-width: 0; color: var(--color-text-2); font-size: 14px; font-weight: 600; }
@@ -64,10 +66,9 @@
 }
 @media (max-width: 959px) {
   .shelf-page .discovery-heading { margin-bottom: 12px; }
-  .discovery-heading-copy { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
-  .discovery-heading-copy h1 { margin: 0; }
-  .discovery-heading-copy .page-lede { order: 1; width: 100%; font-size: 14px; }
-  .discovery-library { margin: 0 0 0 auto; font-size: 14px; }
+  .discovery-heading-copy .page-lede { font-size: 14px; }
+  .discovery-library { font-size: 14px; }
+  .discovery-jumps { margin-top: 12px; gap: 10px 16px; }
   .discovery-body { gap: 12px; }
   .discovery-category { margin-bottom: 8px; }
   .discovery-form .search-form:has(.btn-ghost) { grid-template-columns: minmax(0, 1fr) auto auto; }
@@ -86,15 +87,17 @@
   .shelf-page .results-heading h2 { font-size: 21px; }
   .shelf-page .results-heading p { font-size: 13px; }
 }
+@media (max-width: 700px) {
+  .discovery-jumps .ticket-button { font-size: 14px; gap: 5px; padding: 3px 14px 3px 10px; min-height: 44px; }
+  .discovery-jumps .ticket-button svg { width: 24px; }
+}
 @media (max-width: 370px) {
+  .discovery-heading-copy h1 { font-size: clamp(22px,7.6vw,26px); }
   .discovery-results-copy { flex-direction: column; gap: 0; }
   .shelf-page .results-heading h2 { font-size: 19px; }
   .discovery-library .ui-icon:last-child { display: none; }
   .discovery-form .search-form .discovery-search-icon { display: none; }
   .discovery-form .search-form input { padding-left: 10px; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .shelf-page .filter-chip, .discovery-filter-chevron { transition: none; }
 }
 
 .discovery-popular { display: grid; gap: 8px; margin-top: 18px; }

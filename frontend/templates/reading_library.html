@@ -2,32 +2,25 @@
 {% load sitetext %}
 {% block title %}{% t "reader_library.title" %} — {{ site_config.site_name }}{% endblock %}
 {% block head %}
+{% include "partials/album_assets.html" %}
+
 <link rel="stylesheet" href="{% static_v 'css/reader-library.css' %}">
 <link rel="stylesheet" href="{% static_v 'css/shelf-layout.css' %}">
+<link rel="stylesheet" href="{% static_v 'css/member-shelves.css' %}">
 {% endblock %}
 {% block content %}
 <main class="page-width page-pad reader-library-page">
-  <header class="page-heading section-heading reader-library-heading">
-    <div class="reader-library-heading-main">
-      <h1>{% t "reader_library.title" %}</h1>
-      <p class="page-lede">{% t "reader_library.lede" %}</p>
-      {% if reading_cards %}
-      <div class="page-hero-actions">
-        <a class="btn btn-primary btn-lg" href="{% url 'books:shelf' %}">{% t "reader_library.discover" %}{% include "partials/icon.html" with name="arrow" %}</a>
-      </div>
-      {% endif %}
-    </div>
-    <img class="page-hero-mascot" src="{% static_v 'images/editorial/woodland.svg' %}" width="600" height="200" alt="">
-  </header>
-  {% include "books/follow_nav.html" %}
+  {% include "books/reading_heading.html" with heading="reader_library.title" lede="reader_library.lede" %}
   {% if reading_tab == 'calendar' %}
     {% include "books/reading_calendar.html" %}
   {% else %}
+  {% if reading_cards %}
   <div class="reader-library-results">
     <h2 class="sr-only">{% if reading_tab == 'recent' %}{% t "reader_library.recent_tab" %}{% else %}{% t "reader_library.bookmarks_tab" %}{% endif %}</h2>
     <span>{% t "ui.work_count" n=page_obj.paginator.count %}</span>
-    {% if reading_cards %}{% include "partials/shelf_layout.html" %}{% endif %}
+    {% include "partials/shelf_layout.html" %}
   </div>
+  {% endif %}
   <section class="reader-library-grid" id="shelf-results" aria-label="{% if reading_tab == 'recent' %}{% t 'reader_library.recent_tab' %}{% else %}{% t 'reader_library.bookmarks_tab' %}{% endif %}">
     {% for card in reading_cards %}{% with book=card.book %}
     <article class="reader-library-card card">
@@ -49,7 +42,7 @@
       <div class="reader-library-footer">
         {% if card.has_progress %}
         <div class="reader-library-progress">
-          <p title="{{ card.chapter.title }}">{{ card.chapter.title }}</p>
+          <p title="{{ card.chapter.title }}">{{ card.chapter.title|default:book.title }}</p>
           <div class="reader-progress-line"><progress value="{{ card.ratio_percent }}" max="100" aria-label="{% t 'reader_library.chapter_progress' n=card.ratio_percent %}"></progress><span class="tnum">{{ card.ratio_percent }}%</span></div>
           <time datetime="{{ card.read_at|date:'c' }}">{{ card.read_at|date:"Y/m/d H:i" }}</time>
         </div>
@@ -68,10 +61,11 @@
       </div>
     </article>
     {% endwith %}{% empty %}
-    <div class="empty-state reader-library-empty">
+    <div class="empty-state shelf-empty">
+      {% include "partials/library_scene.html" only %}
       <h2>{% if reading_tab == 'recent' %}{% t "reader_library.recent_empty" %}{% else %}{% t "reader_library.bookmarks_empty" %}{% endif %}</h2>
       <p>{% if reading_tab == 'recent' %}{% t "reader_library.recent_empty_body" %}{% else %}{% t "reader_library.bookmarks_empty_body" %}{% endif %}</p>
-      <a class="btn btn-primary" href="{% url 'books:shelf' %}">{% t "reader_library.discover" %}</a>
+      <a class="btn btn-primary" href="{% url 'books:shelf' %}">{% include "partials/icon.html" with name="compass" %}{% t "reader_library.discover" %}</a>
     </div>
     {% endfor %}
   </section>

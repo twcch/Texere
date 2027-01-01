@@ -1,0 +1,42 @@
+{% load sitetext %}
+{# 閱讀書櫃的六個分頁共用同一車廂和入口位置。 #}
+<header class="postcard library-banner reader-library-heading">
+  <div class="reader-library-heading-main">
+    {% if heading == 'following.title' %}<div class="library-sign">{{ user.author_name }}</div>{% endif %}
+    <h1>{% t heading %}</h1>
+    {% if heading == 'lists.title' %}
+      <p class="page-lede">{% t lede %}</p>
+      {% if reading_lists %}
+        <div class="library-banner-actions">
+          <a class="btn btn-primary" href="#list-create-title">{% include "partials/icon.html" with name="pen" %}{% t "lists.create" %}</a>
+        </div>
+      {% endif %}
+    {% elif reading_tab == 'recent' and page_obj.number == 1 and reading_cards.0.has_progress %}
+      {% with resume=reading_cards.0 %}
+        <p class="library-position">
+          <strong>{{ resume.book.title }}</strong>
+          {% if resume.chapter.title %}<span>{{ resume.chapter.title }}</span>{% endif %}
+        </p>
+        <div class="library-banner-actions">
+          <a class="btn btn-primary library-resume" href="{{ resume.read_url }}&amp;return_to={{ request.get_full_path|urlencode }}">
+            {% include "partials/icon.html" with name="book" %}
+            <span>{% t "reader.resume_continue" %}</span>
+            <strong class="tnum" title="{% t 'reader_library.chapter_progress' n=resume.ratio_percent %}">{{ resume.ratio_percent }}%</strong>
+          </a>
+          <a class="btn btn-secondary" href="{% url 'books:shelf' %}">{% t discover|default:"reader_library.discover" %}</a>
+        </div>
+      {% endwith %}
+    {% else %}
+      <p class="page-lede">{% t lede %}</p>
+      {% if reading_cards or discover %}
+        <div class="library-banner-actions">
+          <a class="btn btn-primary" href="{% url 'books:shelf' %}">{% include "partials/icon.html" with name="compass" %}{% t discover|default:"reader_library.discover" %}</a>
+        </div>
+      {% endif %}
+    {% endif %}
+  </div>
+  {% include "partials/postcard.html" with scene="carriage" only %}
+</header>
+{% include "partials/travel_album.html" only %}
+
+{% include "books/follow_nav.html" %}

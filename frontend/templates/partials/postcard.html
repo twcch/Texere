@@ -1,0 +1,8 @@
+{% load sitetext %}
+{% with base="images/editorial/cat-"|add:scene %}
+<div class="postcard-art" aria-hidden="true">
+  <img src="{% static_v base|add:'-medium.webp' %}" srcset="{% static_v base|add:'-medium.webp' %} 820w, {% static_v base|add:'.webp' %} 1490w" sizes="(max-width: 700px) 100vw, (max-width: 1250px) 56vw, 660px" fetchpriority="high" width="820" height="322" alt="">
+  <i></i><i></i><i></i><i></i>
+</div>
+{% endwith %}
+{% include "partials/album_button.html" %}

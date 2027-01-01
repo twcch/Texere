@@ -47,7 +47,7 @@
 .cover-options { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 24px 20px; }
 .cover-option { position: relative; min-width: 0; cursor: pointer; }
 .cover-option input { position: absolute; z-index: 4; top: 8px; right: 8px; width: 20px; height: 20px; margin: 0; accent-color: var(--color-action-bg); cursor: pointer; }
-.cover-option-art { display: block; aspect-ratio: 2 / 3; overflow: hidden; border-radius: 3px 7px 7px 3px; box-shadow: var(--cover-shadow); outline: 3px solid transparent; outline-offset: 3px; transition: transform .15s, outline-color .15s; }
+.cover-option-art { display: block; aspect-ratio: 2 / 3; overflow: hidden; border-radius: 3px 7px 7px 3px; box-shadow: var(--cover-shadow); outline: 3px solid transparent; outline-offset: 3px; transition: transform var(--motion-base) var(--ease-out), outline-color var(--motion-fast); }
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
   .cover-option:hover .cover-option-art { transform: translateY(-3px); }
 }

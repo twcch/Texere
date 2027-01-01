@@ -6,19 +6,20 @@
 .newbook-page .page-heading .page-lede { max-width: 54em; text-wrap: balance; }
 .newbook-page .creation-layout {
   grid-template-columns: minmax(0, 1fr) minmax(264px, 31%);
-  gap: 20px clamp(24px, 5vw, 72px); padding: clamp(24px, 3vw, 32px); border-color: var(--color-outline);
+  gap: 20px clamp(24px, 4vw, 56px); padding: clamp(24px, 3vw, 32px);
+  border-color: var(--color-outline);
 }
 .creation-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; min-width: 0; }
-.creation-fields .form-note { margin: 0; padding: 12px 16px; border-radius: var(--radius-md); color: var(--color-text-2); background: var(--color-mint); font-size: var(--text-ui); text-wrap: pretty; }
+.creation-fields .form-note { margin: 0; padding: 12px 16px; border-radius: var(--radius-control); color: var(--color-text-2); background: var(--color-mint); font-size: var(--text-ui); text-wrap: pretty; }
 .newbook-page #id_title { padding-block: 12px; font: 700 21px/1.5 var(--font-playful); }
 .creation-fields .opt-group { gap: 8px; margin-top: 10px; }
-.creation-fields .opt { min-height: 44px; padding: 8px 15px; border-radius: var(--radius-pill); font-size: var(--text-ui); overflow-wrap: anywhere; }
-.creation-fields .opt:has(:checked) { border-color: var(--color-action-bg); color: var(--color-on-action); background: var(--color-action-bg); }
+.creation-fields .opt { min-height: var(--tap-min); padding: 8px 15px; border-radius: var(--radius-pill); font-size: var(--text-ui); font-weight: 700; overflow-wrap: anywhere; }
+.creation-fields .opt:has(:checked) { border-color: var(--color-action-bg); color: var(--color-on-action); background: var(--color-action-bg); box-shadow: var(--edge-action-sm); }
 .creation-fields .opt::before { content: ""; flex: none; width: 12px; height: 12px; margin-right: 8px; border-radius: 50%; border: 1px solid var(--color-muted); }
 .creation-fields .opt:has(:checked)::before { height: 7px; margin-top: -3px; border-color: currentColor; border-width: 0 0 2px 2px; border-radius: 0; transform: rotate(-45deg); }
 .creation-field-footer { display: flex; justify-content: space-between; flex-wrap: wrap; align-items: baseline; gap: 6px 16px; margin-top: 8px; }
 .creation-field-footer .field-hint { margin: 0; }
-.creation-draft-notice { padding: 16px; border: 1px solid var(--color-primary); border-radius: var(--radius-md); background: var(--color-primary-soft); }
+.creation-draft-notice { padding: 16px; border: 1px solid var(--color-primary); border-radius: var(--radius-control); background: var(--color-primary-soft); }
 .creation-draft-notice > p { margin: 0 0 10px; font-size: 14px; line-height: 1.7; }
 .creation-draft-actions { display: flex; flex-wrap: wrap; gap: 12px; }
 .creation-draft-actions .btn { min-height: 44px; font-size: var(--text-sm); }
@@ -32,7 +33,7 @@
 .creation-guide-note h2 { margin: 0; color: var(--color-ink); font: 700 17px/1.5 var(--font-playful); text-wrap: balance; }
 .creation-guide-note p { margin: 0; grid-column: 1 / -1; }
 .creation-preview {
-  padding: 20px 24px 32px; border: 1px solid var(--color-outline); border-radius: var(--radius-xl);
+  padding: 20px 24px 32px; border: 1px solid var(--color-outline); border-radius: var(--radius-panel);
   background: radial-gradient(circle, color-mix(in srgb, var(--color-outline) 36%, transparent) 1px, transparent 1.5px) center / 16px 16px var(--color-sky);
 }
 .creation-preview .kicker {
@@ -58,6 +59,16 @@
 .creation-jacket [data-newbook-preview-genre] { color: var(--honey); font-size: 13px; font-weight: 700; letter-spacing: .1em; }
 .creation-jacket h3 { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; margin: 12px 0; color: inherit; font: 700 24px/1.5 var(--font-reading); text-shadow: 0 2px 5px #000; }
 .creation-byline { margin-top: auto; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 14px/1.5 var(--font-reading); }
+
+/* 預覽只在焦點進出編輯區時回應，不隨每次輸入晃動。 */
+@media (prefers-reduced-motion: no-preference) {
+  .creation-fields .opt::before { transition: transform var(--motion-base) var(--ease-spring); }
+  .creation-draft-notice:not([hidden]) { animation: texere-unfold var(--motion-base) var(--ease-out); }
+}
+@media (min-width: 821px) and (prefers-reduced-motion: no-preference) {
+  .creation-preview .kicker { transition: transform var(--motion-base) var(--ease-spring); }
+  .creation-fields:focus-within + .creation-guide .kicker { transform: rotate(0); }
+}
 
 @media (min-width: 821px) and (min-height: 860px) {
   .creation-guide { position: sticky; top: calc(var(--nav-height) + 20px); }

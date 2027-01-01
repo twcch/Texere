@@ -15,6 +15,7 @@ READING_SITE_TEXTS = {
     "shelf.grid": ("書櫃格狀檢視", "格狀"),
     "shelf.list": ("書櫃清單檢視", "清單"),
     "shelf.compact": ("書櫃緊湊檢視", "緊湊"),
+    "shelf.bookcase": ("書櫃木製書架檢視", "書架"),
     "discovery.relevance": ("搜尋排序選項", "最相關"),
     "discovery.keywords": ("搜尋多個條件說明", "用空格分開關鍵字，跨書名、作者、簡介、分類和標籤搜尋。"),
     "discovery.try_fewer": ("沒有搜尋結果時的建議", "試試較短的書名、作者筆名，或移除部分篩選條件。"),

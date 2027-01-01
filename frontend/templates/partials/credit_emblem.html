@@ -1,0 +1,35 @@
+<svg class="credit-emblem" viewBox="0 0 112 86" width="112" height="86" aria-hidden="true" focusable="false" fill="none" stroke="#193c3c" stroke-linejoin="round" stroke-linecap="round" stroke-width="3">
+  <ellipse cx="57" cy="76" rx="40" ry="6" fill="#1c3838" stroke="none" opacity=".21"/>
+  {% if motif == "coin" %}
+    <path fill="#fff8db" d="M45 32Q22 39 5 17q-6 23 12 29l-8-1q7 19 35 14m23-27q23 7 40-15 6 23-12 29l8-1q-7 19-35 14Z"/>
+    <path stroke="#dba962" stroke-width="2" d="M16 34q4 7 18 8M96 34q-4 7-18 8"/>
+    <circle cx="56" cy="43" r="30" fill="#e98232"/>
+    <circle cx="56" cy="39" r="30" fill="#ffda63"/>
+    <circle cx="56" cy="39" r="23" fill="#ffba36" stroke="#c47127"/>
+    <path d="M31 34q2-12 15-19" stroke="#fffde7" stroke-width="4"/>
+    <path fill="#fffad1" d="m56 21 5 11 13 2-10 9 3 13-11-6-11 6 3-13-10-9 13-2Z" stroke-width="2"/>
+  {% elif motif == "gift" %}
+    <g transform="rotate(6 56 43)">
+      <rect x="23" y="29" width="66" height="46" rx="5" fill="#ef6659"/>
+      <path fill="#c14541" d="M25 38h62v8H25Z" stroke="none"/>
+      <rect x="18" y="24" width="76" height="17" rx="5" fill="#ff8c70"/>
+      <path fill="#ffd956" d="M47 24h18v51H47ZM56 23C32-14 11 23 42 24h14C76-14 104 25 66 24Z"/>
+      <path d="M52 46v22m0-41v10m-27-8h10" stroke="#fffccc"/>
+      <circle cx="56" cy="23" r="7" fill="#ffb535"/>
+    </g>
+  {% else %}
+    <path d="M21 38 16 20Q14 10 26 10h61q11 0 9 10l-5 18Z" fill="#17776c"/>
+    <path fill="#154746" d="M28 37 24 19h64l-4 18Z"/>
+    <g fill="#ffcf52" stroke-width="2.5">
+      <circle cx="38" cy="37" r="11"/><circle cx="76" cy="36" r="11"/>
+      <path d="m39 26 9-11h14l11 11-17 19Z" fill="#5af0eb"/>
+      <path d="m48 15 8 28 6-28M43 26h26" stroke="#cefffa" stroke-width="2"/>
+    </g>
+    <path fill="#209888" d="M17 39h78l-5 36H22Z"/>
+    <path fill="#ffc559" d="M27 41h10v34H27zm48 0h10v34H75z"/>
+    <rect x="15" y="36" width="82" height="12" rx="4" fill="#ffdd6f"/>
+    <rect x="45" y="39" width="22" height="21" rx="5" fill="#ffba43"/>
+    <path d="M56 49v5"/><circle cx="56" cy="47" r="2" fill="#193c3c"/>
+  {% endif %}
+  <path fill="#fff1a4" stroke-width="1.8" d="M16 52q1 9 8 10-7 1-8 10-1-9-8-10 7-1 8-10Zm78-47q1 9 8 10-7 1-8 10-1-9-8-10 7-1 8-10Z"/>
+</svg>

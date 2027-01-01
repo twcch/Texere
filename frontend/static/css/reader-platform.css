@@ -11,21 +11,39 @@
 .reading-toolbar, .reading-toolbar-nav, .reading-controls { display: flex; flex-wrap: wrap; align-items: center; }
 .reading-toolbar { justify-content: space-between; gap: 8px 16px; margin-bottom: 16px; }
 .reading-toolbar-nav { gap: 2px; min-width: 0; }
-.reading-toolbar-nav a { display: inline-flex; align-items: center; min-height: var(--tap-min); padding-inline: 10px; border-radius: var(--radius-md); color: var(--color-text-2); font-size: 14px; text-decoration: none; overflow-wrap: anywhere; }
+.reading-toolbar-nav a { display: inline-flex; align-items: center; min-height: var(--tap-min); padding-inline: 10px; border-radius: var(--radius-control); color: var(--color-text-2); font-size: var(--text-ui); text-decoration: none; overflow-wrap: anywhere; }
 .reading-toolbar-nav .reading-back { color: var(--color-primary); font-weight: 700; }
 .reading-toolbar-nav a:hover { background: var(--color-primary-soft); color: var(--color-primary); }
 .reading-controls { gap: 4px; }
-.reading-controls [data-reader-font-step] { background: var(--color-surface); border: 1px solid var(--color-divider); font-family: var(--font-reading); }
-.reading-controls .btn { min-width: var(--tap-min); padding-inline: 10px; color: var(--color-text); }
-.reader-font-value { min-width: 44px; text-align: center; color: var(--color-text-2); font: 700 14px/1 var(--font-display); }
-.reading-controls .reader-settings-toggle { margin-left: 10px; padding-inline: 14px; background: var(--color-surface); border: 1px solid var(--color-line-strong); color: var(--color-primary); white-space: normal; }
-.reading-controls .reader-settings-toggle[aria-expanded="true"], .reading-controls .btn:hover:not(:disabled) { background: var(--color-primary-soft); color: var(--color-primary); }
-.reading-controls .reader-settings-toggle[aria-expanded="true"] { border-color: var(--color-accent-200); }
+.reading-controls .btn, .reader-font-value {
+  min-width: var(--tap-min); min-height: var(--tap-min); padding-inline: 10px;
+  color: var(--color-primary); background: var(--color-surface);
+  border: 1px solid var(--color-line-strong); border-radius: var(--radius-control);
+}
+/* 將字級數值與增減鍵接成一組，沉浸模式切換紙色時仍有自己的底色。 */
+.reading-controls [data-reader-font-step] { font-family: var(--font-reading); }
+.reading-controls [data-reader-font-step="-1"] { border-radius: var(--radius-control) 0 0 var(--radius-control); }
+.reading-controls [data-reader-font-step="1"] { border-radius: 0 var(--radius-control) var(--radius-control) 0; }
+.reader-font-value {
+  display: grid; place-items: center; margin-inline: -4px; padding-inline: 6px; border-inline: 0; border-radius: 0;
+  color: var(--color-text-2); font: 700 var(--text-ui)/1 var(--font-display);
+}
+.reading-controls .reader-settings-toggle { margin-left: 8px; padding-inline: 14px; white-space: normal; }
+.reading-controls .btn:hover:not(:disabled) { background: var(--color-primary-soft); color: var(--color-primary); }
+.reading-controls .btn:is([aria-expanded="true"], [aria-pressed="true"]) {
+  border-color: var(--color-primary); background: var(--color-mint); color: var(--color-ink);
+}
 
 /* — 閱讀設定 — */
-.reader-settings-panel { margin: 0 0 20px; padding: 18px 22px; border: 1px solid var(--color-divider); border-radius: var(--radius-lg); background: var(--color-surface); box-shadow: var(--shadow-sm); }
-.reader-settings-fields { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 14px 18px; }
-.reader-settings-fields > label { display: grid; flex: 1 1 150px; gap: 6px; min-width: 0; color: var(--color-text); font-size: 14px; font-weight: 700; }
+.reader-settings-panel { margin: 0 0 20px; padding: 18px 22px; border: 1px solid var(--color-line-strong); border-radius: var(--radius-panel); background: var(--color-surface); box-shadow: var(--shadow-panel); }
+.reader-settings-fields { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) auto; align-items: end; gap: 12px; }
+.reader-settings-fields > label { display: grid; gap: 6px; min-width: 0; color: var(--color-text); font-size: var(--text-ui); font-weight: 700; }
+.reader-settings-fields label[for="reader-tone"] { grid-template-columns: auto 1fr; align-items: center; }
+.reader-settings-fields label[for="reader-tone"]::after {
+  content: ""; grid-row: 1; grid-column: 2; width: 14px; height: 14px;
+  border-radius: 50%; border: 1px solid var(--color-outline); background: var(--tone-paper, var(--color-paper));
+}
+.reader-settings-fields #reader-tone { grid-column: 1 / -1; }
 .reader-settings-fields select, .reader-chapter-jump select { min-width: 0; }
 .reader-platform .reader-settings-reset { min-height: 48px; }
 .reader-settings-note { margin: 12px 0 0; padding: 0; border: 0; color: var(--color-muted); font-size: 13px; line-height: 1.6; }
@@ -53,7 +71,7 @@
   display: inline-flex; align-items: center; gap: 6px; min-height: var(--tap-min); padding: 0 12px;
   color: var(--color-primary); font: 700 14px/1.4 var(--font-display); cursor: pointer; text-decoration: none; white-space: normal;
 }
-.reader-bookmark, .reader-bookmark-login { border: 1px solid var(--color-line-strong); border-radius: var(--radius-md); background: var(--color-surface); }
+.reader-bookmark, .reader-bookmark-login { border: 1px solid var(--color-line-strong); border-radius: var(--radius-control); background: var(--color-surface); }
 .reader-bookmark:hover, .reader-bookmark-login:hover, .reader-bookmark.is-saved { border-color: var(--color-accent-200); background: var(--color-chip-bg); color: var(--color-chip-text); }
 .reading-book-actions .ui-icon { flex: none; width: 18px; height: 18px; }
 .reading-synopsis { flex: 1 1 104px; min-width: 0; }
@@ -122,8 +140,8 @@ html[data-color-scheme="dark"] .reader-platform .reading-prose .reader-para { co
 
 /* 桌面目錄可收成窄欄，過長的書名、作者名要留空間給章節。 */
 .reader-platform .reader-toc { min-width: 0; padding: 24px 0 48px; }
-.reader-platform .toc-sticky { top: calc(var(--nav-height) + 20px); max-height: calc(100dvh - var(--nav-height) - 40px); padding: 16px; border: 1px solid var(--color-divider); border-radius: var(--radius-lg); background: var(--color-surface); }
-.reading-toc-book { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin: -17px -17px 10px; padding: 20px 22px; border-radius: var(--radius-lg) var(--radius-lg) 0 0; background: var(--forest); color: var(--ink-on-forest); }
+.reader-platform .toc-sticky { top: calc(var(--nav-height) + 20px); max-height: calc(100dvh - var(--nav-height) - 40px); padding: 16px; border: 1px solid var(--color-line-strong); border-radius: var(--radius-panel); background: var(--color-surface); }
+.reading-toc-book { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin: -17px -17px 10px; padding: 20px 22px; border-radius: var(--radius-panel) var(--radius-panel) 0 0; background: var(--forest); color: var(--ink-on-forest); }
 .reading-toc-book .kicker { max-width: 100%; margin: 0; padding: 0; min-height: 0; background: none; color: var(--honey); overflow-wrap: anywhere; }
 .reading-toc-book > strong { display: -webkit-box; color: var(--ink-on-forest); overflow: hidden; font: 700 18px/1.5 var(--font-playful); overflow-wrap: anywhere; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .reading-toc-book > span:last-child { max-width: 100%; overflow: hidden; color: #c6ded0; font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
@@ -136,10 +154,10 @@ html[data-color-scheme="dark"] .reader-platform .reading-prose .reader-para { co
 .reading-toc-progress::-webkit-progress-bar { background: var(--color-neutral-200); }
 .reading-toc-progress::-webkit-progress-value { background: var(--color-primary); }
 .reading-toc-progress::-moz-progress-bar { background: var(--color-primary); }
-.reader-platform .toc-toggle { min-width: 40px; min-height: 40px; border: 1px solid var(--color-divider); color: var(--color-primary); font-size: 18px; }
+.reader-platform .toc-toggle { min-width: 40px; min-height: 40px; border: 1px solid var(--color-line-strong); border-radius: var(--radius-control); color: var(--color-primary); font-size: 18px; }
 .reader-platform .toc-toggle:hover { border-color: var(--color-accent-200); background: var(--color-primary-soft); }
 .reader-platform .toc-list { display: flex; flex-direction: column; gap: 3px; padding-right: 2px; scrollbar-width: thin; overscroll-behavior: contain; }
-.reader-platform .toc-item { flex: none; min-height: var(--tap-min); padding: 9px 12px; color: var(--color-text); transition: background-color .15s; }
+.reader-platform .toc-item { flex: none; min-height: var(--tap-min); padding: 9px 12px; border-radius: var(--radius-control); color: var(--color-text); }
 .reader-platform .toc-item:hover { background: var(--color-surface-soft); }
 .reader-platform .toc-item:focus-visible { outline: 3px solid var(--color-primary); outline-offset: -3px; }
 .reader-platform .toc-no { line-height: 1.4; }
@@ -149,6 +167,7 @@ html[data-color-scheme="dark"] .reader-platform .reading-prose .reader-para { co
 .reader-platform .toc-item.is-current .toc-title { font-weight: 700; }
 
 @media (min-width: 1025px) {
+  .reader-platform .toc-sticky { box-shadow: var(--shadow-panel); }
   .reading-shell.reader-platform.toc-closed { grid-template-columns: 60px minmax(0, 1fr); }
   .reader-platform [data-toc].is-closed .toc-sticky { padding: 8px; }
   .reader-platform [data-toc].is-closed :is(.reading-toc-title, .reading-toc-count, .reading-toc-book, .reading-toc-progress) { display: none; }
@@ -170,12 +189,17 @@ html[data-color-scheme="dark"] .reader-platform .reading-prose .reader-para { co
   .reader-platform .toc-head { margin: 0; padding: 4px 0; }
   .reader-platform .toc-list { padding-top: 8px; max-height: 46vh; max-height: 46dvh; padding-bottom: 12px; }
   .reader-platform .toc-toggle { min-width: var(--tap-min); min-height: var(--tap-min); transform: rotate(90deg); }
+  .reader-platform .toc-toggle[aria-expanded="true"] { background: var(--color-mint); }
 }
 @media (max-width: 1024px) and (min-height: 481px) {
   .reader-platform:not(.toc-closed) .reading-prose { scroll-margin-top: calc(var(--nav-height) + 64px + 46dvh); }
 }
 @media (max-width: 1024px) and (max-height: 480px) {
   .reader-platform .reader-toc { position: static; }
+}
+@media (max-width: 800px), (min-width: 1025px) and (max-width: 1120px) {
+  .reader-settings-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .reader-settings-reset { grid-column: 1 / -1; justify-self: end; }
 }
 @media (max-width: 600px) {
   .reading-main { padding: 8px 16px 40px; }
@@ -186,7 +210,6 @@ html[data-color-scheme="dark"] .reader-platform .reading-prose .reader-para { co
   .reading-toolbar-nav a { padding-inline: 4px; }
   .reading-controls .reader-settings-toggle { margin-left: auto; padding-inline: 10px; }
   .reader-settings-panel { margin-bottom: 14px; padding: 16px; }
-  .reader-settings-fields > label { flex-basis: calc(50% - 9px); }
   .reading-book-overview { grid-template-columns: 68px minmax(0, 1fr); gap: 10px 16px; padding: 14px 0; }
   .reading-cover-stage { grid-row: auto; }
   .reading-book-header h1 { font-size: 21px; }
@@ -205,11 +228,18 @@ html[data-color-scheme="dark"] .reader-platform .reading-prose .reader-para { co
   .reading-book-overview:not(:has(.reading-synopsis[open])) .reading-cover-stage { grid-row: span 2; align-self: center; }
   .reading-book-overview:not(:has(.reading-synopsis[open])) .reading-book-actions { grid-column: 2; }
 }
-@media (max-width: 420px) {
-  .reader-settings-fields > label { flex-basis: 100%; }
+@media (max-width: 350px) {
+  .reader-settings-fields { grid-template-columns: minmax(0, 1fr); }
 }
-@media (prefers-reduced-motion: reduce) {
-  .reader-platform .toc-item { transition: none; }
+/* 只回應工具的開關與選取，章節和正文不參與動態。 */
+@media (prefers-reduced-motion: no-preference) {
+  .reading-toolbar-nav a, .reader-bookmark-login, .reader-platform .toc-toggle { transition: var(--transition-control); }
+  .reader-settings-toggle .ui-icon, .reading-synopsis .ui-icon { transition: transform var(--motion-base) var(--ease-out); }
+  .reader-settings-toggle[aria-expanded="true"] .ui-icon { transform: rotate(60deg); }
+  .reader-settings-panel:not([hidden]), .reading-synopsis[open] .reading-book-blurb { animation: texere-unfold var(--motion-base) var(--ease-out); }
+}
+@media (max-width: 1024px) and (prefers-reduced-motion: no-preference) {
+  .reader-platform .reader-toc:not(.is-closed) .toc-list { animation: texere-unfold var(--motion-base) var(--ease-out); }
 }
 
 /* 沉浸模式仍使用頁面捲動，續讀定位、字級及章末導覽都維持相同操作。 */

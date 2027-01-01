@@ -53,6 +53,21 @@ class HomeCollectionsTests(TestCase):
         self.assertNotContains(response, self.adult.title)
         self.assertNotContains(response, self.restricted.name)
 
+    def test_ticket_only_draws_from_visible_cards_and_disappears_on_empty_results(self):
+        Book.objects.filter(pk=self.book.pk).update(blurb='藍天 "海風" <樹林>')
+        Book.objects.filter(pk__in=(self.adult.pk, self.private.pk)).update(blurb="隱藏的簡介")
+        response = self.client.get(reverse("books:home"))
+        self.assertContains(response, 'data-ticket-source="home-updated"', count=1)
+        self.assertContains(response, 'data-ticket-blurb="藍天 &quot;海風&quot; &lt;樹林&gt;"', count=1)
+        self.assertNotContains(response, "隱藏的簡介")
+        self.assertNotContains(response, "不該被首頁讀取的正文")
+        filtered = self.client.get(reverse("books:shelf"), {"q": self.done.title})
+        self.assertContains(filtered, 'data-ticket-source="shelf-results"', count=1)
+        self.assertNotContains(filtered, self.book.title)
+        empty = self.client.get(reverse("books:shelf"), {"q": "不存在的書"})
+        self.assertNotContains(empty, 'data-ticket-open')
+        self.assertNotContains(empty, 'reading-ticket.js')
+
     def test_recommendations_use_visible_recent_activity_and_never_cross_accounts(self):
         reader = get_user_model().objects.create_user(username="home-reader", birth_date="1990-01-01")
         self.assertFalse(recommended_books(AnonymousUser()))

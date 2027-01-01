@@ -41,14 +41,14 @@
             {# 主要導覽只放閱讀與創作的目的地；購買 credit 在右側錢包、帳號選單與頁尾。 #}
             <div class="nav-links" id="site-navigation" data-nav-links>
               <div class="nav-group nav-primary">
-                <a href="{% url 'books:home' %}" {% if url_name == 'home' %}aria-current="page"{% endif %}>{% t "platform.nav_home" %}</a>
-                <a href="{% url 'books:shelf' %}" {% if url_name == 'shelf' or url_name == 'book_detail' or url_name == 'reader' or url_name == 'reader_chapter' %}aria-current="page"{% endif %}>{% t "nav.shelf" %}</a>
+                <a href="{% url 'books:home' %}" {% if url_name == 'home' %}aria-current="page"{% endif %}>{% include "partials/icon.html" with name="station" only %}{% t "platform.nav_home" %}</a>
+                <a href="{% url 'books:shelf' %}" {% if url_name == 'shelf' or url_name == 'book_detail' or url_name == 'reader' or url_name == 'reader_chapter' %}aria-current="page"{% endif %}>{% include "partials/icon.html" with name="shelf" only %}{% t "nav.shelf" %}</a>
                 {% if user.is_authenticated %}
-                  <a href="{% url 'books:my_books' %}" {% if url_name == 'my_books' or url_name == 'new_book' or url_name == 'studio' or url_name == 'studio_chapter' or url_name == 'book_cover' or url_name == 'book_tags' or url_name == 'book_samples' or url_name == 'setting_history' or url_name == 'book_recaps' %}aria-current="page"{% endif %}>{% t "nav.library" %}</a>
-                  <a href="{% url 'books:reading_library' %}" {% if url_name == 'reading_library' or url_name == 'reading_lists' or url_name == 'reading_list' or url_name == 'reading_list_edit' or url_name == 'following_authors' or url_name == 'book_updates' %}aria-current="page"{% endif %}>{% t "reader_library.title" %}</a>
+                  <a href="{% url 'books:my_books' %}" {% if url_name == 'my_books' or url_name == 'new_book' or url_name == 'studio' or url_name == 'studio_chapter' or url_name == 'book_cover' or url_name == 'book_tags' or url_name == 'book_samples' or url_name == 'setting_history' or url_name == 'book_recaps' %}aria-current="page"{% endif %}>{% include "partials/icon.html" with name="notebook" only %}{% t "nav.library" %}</a>
+                  <a href="{% url 'books:reading_library' %}" {% if url_name == 'reading_library' or url_name == 'reading_lists' or url_name == 'reading_list' or url_name == 'reading_list_edit' or url_name == 'following_authors' or url_name == 'book_updates' %}aria-current="page"{% endif %}>{% include "partials/icon.html" with name="open-book" only %}{% t "reader_library.title" %}</a>
                 {% endif %}
                 {% if not user.is_authenticated and site_config.registration_allowed %}
-                  <a class="nav-mobile-register" href="{{ auth_register_url }}">{% t "nav.register" %}</a>
+                  <a class="nav-mobile-register" href="{{ auth_register_url }}">{% include "partials/icon.html" with name="user" only %}{% t "nav.register" %}</a>
                 {% endif %}
               </div>
             </div>
@@ -72,7 +72,7 @@
               {% include "partials/theme_picker.html" %}
               <div class="nav-group nav-account">
                 {% if user.is_authenticated %}
-                  <a class="nav-icon-button inbox-shortcut" href="{% url 'books:inbox' %}" aria-label="{% t 'inbox.title' %}" title="{% t 'inbox.title' %}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg><span data-inbox-count data-url="{% url 'api:inbox_summary' %}" aria-live="polite" hidden></span></a>
+                  <a class="nav-icon-button inbox-shortcut" href="{% url 'books:inbox' %}" {% if url_name == 'inbox' %}aria-current="page"{% endif %} aria-label="{% t 'inbox.title' %}" title="{% t 'inbox.title' %}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg><span data-inbox-count data-url="{% url 'api:inbox_summary' %}" aria-live="polite" hidden></span></a>
                   <a class="credit-chip" href="{% url 'books:support_packs' %}" {% if url_name == 'support_packs' %}aria-current="page"{% endif %}><span class="sr-only">{% t "nav.plans" %}：</span>{% include "partials/wallet_icon.html" with kind="credit" %}<span class="tnum" data-credit-balance>{{ user.credits|kcomma }}</span><span class="credit-chip-unit">{% t "common.credit_unit" %}</span></a>
                 {% else %}
                   <a class="nav-login" href="{{ auth_login_url }}">{% t "nav.login" %}</a>
@@ -86,25 +86,25 @@
                       <span class="nav-menu-balances">
                         <a class="nav-menu-item" href="{% url 'books:support_packs' %}"><span class="tnum" data-credit-balance>{{ user.credits|kcomma }}</span><span>{% t "common.credit_unit" %}</span></a>
                       </span>
-                      <a class="nav-menu-item" href="{% url 'accounts:account' %}" {% if url_name == 'account' %}aria-current="page"{% endif %}>{% t "nav.account" %}</a>
-                      <a class="nav-menu-item" href="{% url 'books:generation_tasks' %}">{% t "creator.tasks" %}</a>
-                      <a class="nav-menu-item" href="{% url 'books:inbox' %}">{% t "inbox.title" %}</a>
-                      <a class="nav-menu-item" href="{% url 'books:book_updates' %}">{% t "following.updates_title" %}</a>
-                      <a class="nav-menu-item" href="{% url 'books:following_authors' %}">{% t "following.title" %}</a>
-                      <a class="nav-menu-item" href="{% url 'books:reading_lists' %}">{% t "lists.title" %}</a>
+                      <a class="nav-menu-item" href="{% url 'accounts:account' %}" {% if url_name == 'account' %}aria-current="page"{% endif %}>{% include "partials/icon.html" with name="user" only %}{% t "nav.account" %}</a>
+                      <a class="nav-menu-item" href="{% url 'books:generation_tasks' %}" {% if url_name == 'generation_tasks' %}aria-current="page"{% endif %}>{% include "partials/icon.html" with name="tasks" only %}{% t "creator.tasks" %}</a>
+                      <a class="nav-menu-item" href="{% url 'books:inbox' %}" {% if url_name == 'inbox' %}aria-current="page"{% endif %}>{% include "partials/icon.html" with name="inbox" only %}{% t "inbox.title" %}</a>
+                      <a class="nav-menu-item" href="{% url 'books:book_updates' %}" {% if url_name == 'book_updates' %}aria-current="page"{% endif %}>{% include "partials/icon.html" with name="bell" only %}{% t "following.updates_title" %}</a>
+                      <a class="nav-menu-item" href="{% url 'books:following_authors' %}" {% if url_name == 'following_authors' %}aria-current="page"{% endif %}>{% include "partials/icon.html" with name="authors" only %}{% t "following.title" %}</a>
+                      <a class="nav-menu-item" href="{% url 'books:reading_lists' %}" {% if url_name == 'reading_lists' %}aria-current="page"{% endif %}>{% include "partials/icon.html" with name="lists" only %}{% t "lists.title" %}</a>
                       {% if user.is_staff %}
-                        <a class="nav-menu-item" href="{% url 'admin:index' %}">{% t "nav.admin" %}</a>
+                        <a class="nav-menu-item" href="{% url 'admin:index' %}">{% include "partials/icon.html" with name="settings" only %}{% t "nav.admin" %}</a>
                       {% endif %}
                       <form method="post" action="{% url 'accounts:logout' %}">
                         {% csrf_token %}
-                        <button type="submit" class="nav-menu-item">{% t "nav.logout" %}</button>
+                        <button type="submit" class="nav-menu-item">{% include "partials/icon.html" with name="logout" only %}{% t "nav.logout" %}</button>
                       </form>
                   </span>
                 </details>
                 {% endif %}
               </div>
               <button class="nav-icon-button nav-toggle" type="button" data-nav-toggle aria-expanded="false" aria-controls="site-navigation" aria-label="{% t 'ui.nav_menu' %}" title="{% t 'ui.nav_menu' %}" hidden>
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h16"/></svg>
               </button>
             </div>
           </nav>
@@ -190,6 +190,7 @@
         </div>
       </div>
       {% if user.is_authenticated %}<script src="{% static_v 'js/inbox.js' %}" nonce="{{ csp_nonce }}" defer></script>{% endif %}
+      <script src="{% static_v 'js/cover-glow.js' %}" nonce="{{ csp_nonce }}" defer></script>
       <script src="{% static_v 'js/site.js' %}" nonce="{{ csp_nonce }}"></script>
       {% block scripts %}
       {% endblock %}

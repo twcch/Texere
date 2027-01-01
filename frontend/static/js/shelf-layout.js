@@ -10,7 +10,7 @@
   const fallback = author || window.matchMedia?.('(max-width: 700px)').matches ? 'list' : 'grid';
 
   function display(mode) {
-    const selected = ['grid', 'list', 'compact'].includes(mode) ? mode : fallback;
+    const selected = buttons.some(button => button.dataset.layout === mode) ? mode : fallback;
     results.dataset.layout = selected;
     buttons.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.layout === selected)));
   }
@@ -20,10 +20,20 @@
     catch { display(fallback); }
   }
 
-  buttons.forEach(button => {
-    button.addEventListener('click', () => {
-      display(button.dataset.layout);
-      try { localStorage.setItem(key, results.dataset.layout); } catch { /* 本頁仍可切換。 */ }
+  function choose(button) {
+    display(button.dataset.layout);
+    try { localStorage.setItem(key, results.dataset.layout); } catch { /* 本頁仍可切換。 */ }
+  }
+
+  buttons.forEach((button, index) => {
+    button.addEventListener('click', () => choose(button));
+    button.addEventListener('keydown', event => {
+      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+      event.preventDefault();
+      const step = event.key === 'ArrowLeft' ? -1 : 1;
+      const next = buttons[(index + step + buttons.length) % buttons.length];
+      next.focus({ preventScroll: true });
+      choose(next);
     });
   });
   window.addEventListener('storage', event => {

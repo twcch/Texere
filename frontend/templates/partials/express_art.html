@@ -1,0 +1,35 @@
+{% load sitetext %}
+{# 只下載目前外觀和解析度所需的列車插畫，網址保留靜態檔的版本。 #}
+<div class="express-art {{ art_class }}" aria-hidden="true"
+     style="{% if art_class == 'home-hero-art' %}
+            --express-coast: url('{% static_v 'images/editorial/cat-coast-medium.webp' %}');
+            --express-coast-large: url('{% static_v 'images/editorial/cat-coast.webp' %}');
+            --express-festival: url('{% static_v 'images/editorial/cat-festival-medium.webp' %}');
+            --express-festival-large: url('{% static_v 'images/editorial/cat-festival.webp' %}');
+            --express-sakura: url('{% static_v 'images/editorial/cat-sakura-medium.webp' %}');
+            --express-sakura-large: url('{% static_v 'images/editorial/cat-sakura.webp' %}');
+            --express-galaxy: url('{% static_v 'images/editorial/cat-galaxy-medium.webp' %}');
+            --express-galaxy-large: url('{% static_v 'images/editorial/cat-galaxy.webp' %}');
+            {% endif %}
+            --express-day: url('{% static_v 'images/editorial/cat-express-medium.webp' %}');
+            --express-day-large: url('{% static_v 'images/editorial/cat-express.webp' %}');
+            --express-night: url('{% static_v 'images/editorial/cat-night-medium.webp' %}');
+            --express-night-large: url('{% static_v 'images/editorial/cat-night.webp' %}');">
+  {% if art_class == "home-hero-art" %}
+    <span class="express-curtain"></span>
+    <span class="express-weather"><i></i><i></i><i></i><i></i><i></i><i></i></span>
+    {# 以原圖的 3:1 座標標出車燈、銅鈴與帽徽，隨著背景一起裁切。 #}
+    <svg class="express-lights" viewBox="0 0 1200 400" preserveAspectRatio="xMidYMid slice" focusable="false" fill="#fffad6" display="none">
+      <defs>
+        <radialGradient id="express-lamp">
+          <stop stop-color="#fffefa"/>
+          <stop offset=".32" stop-color="#fff699" stop-opacity=".86"/>
+          <stop offset="1" stop-color="#ffcc39" stop-opacity="0"/>
+        </radialGradient>
+      </defs>
+      <circle cx="626" cy="178" r="61" fill="url(#express-lamp)"/>
+      <path d="M701 139q2 14 13 16-11 2-13 16-2-14-13-16 11-2 13-16Z"/>
+      <path d="M851 75q2 20 18 24-16 3-18 24-3-21-18-24 15-4 18-24Z"/>
+    </svg>
+  {% endif %}
+</div>

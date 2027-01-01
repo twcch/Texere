@@ -1,0 +1,89 @@
+/* 讓粒子和 3:1 的列車插畫使用相同的 cover 裁切及水平取景。
+   校準點為畫中的煙火中心、海面反光與浪尖，手機裁掉左側時仍會對準。 */
+@media (prefers-reduced-motion: no-preference) {
+  .home-hero:is([data-scene="festival"], [data-scene="coast"]) .home-hero-art { container-type: size; }
+  .home-hero:is([data-scene="festival"], [data-scene="coast"]) .express-weather {
+    inset: 50% auto auto var(--express-pan); width: max(100cqw, 300cqh); aspect-ratio: 3;
+    transform: translate(calc(-1 * var(--express-pan)), -50%);
+    mask-image: linear-gradient(90deg, transparent 36%, #000 44%);
+  }
+  .home-hero:is([data-scene="festival"], [data-scene="coast"]) .express-weather i {
+    left: var(--x); top: var(--y); width: 1em; aspect-ratio: 1; font-size: var(--size);
+    translate: -50% -50%; scale: 1; animation-delay: var(--delay);
+  }
+
+  /* 煙火沿底圖的光束綻放，外圈金粉落下，最後一束於 4.6 秒淡出。 */
+  .home-hero[data-scene="festival"] .express-weather i {
+    color: #ffb543;
+    background: radial-gradient(closest-side, #fffad8, #ffdc7452 24%, transparent 71%);
+    animation-name: festival-bloom; animation-duration: 1.8s;
+  }
+  [data-scene="festival"] .express-weather i:nth-child(1) { --x: 45.7%; --y: 16%; --size: 16cqw; --delay: .1s; }
+  [data-scene="festival"] .express-weather i:nth-child(2) { --x: 78.8%; --y: 12.5%; --size: 13cqw; --delay: .55s; color: #ff7eb3; }
+  [data-scene="festival"] .express-weather i:nth-child(3) { --x: 81.2%; --y: 31%; --size: 5.8cqw; --delay: 1.18s; color: #6cfff5; }
+  [data-scene="festival"] .express-weather i:nth-child(4) { --x: 48.8%; --y: 42%; --size: 10cqw; --delay: 1.75s; }
+  [data-scene="festival"] .express-weather i:nth-child(5) { --x: 71%; --y: 15%; --size: 5.3cqw; --delay: 2.24s; color: #6cfff5; }
+  [data-scene="festival"] .express-weather i:nth-child(6) { --x: 85%; --y: 22%; --size: 10cqw; --delay: 2.8s; }
+  [data-scene="festival"] .express-weather i::before {
+    content: ""; position: absolute; inset: 0;
+    background: repeating-conic-gradient(transparent 0deg, #fffad1 1.3deg, currentColor 2.5deg, transparent 4deg 15deg);
+    mask-image: radial-gradient(closest-side, transparent 8%, #0009 35%, #000 66%, transparent 97%);
+  }
+  [data-scene="festival"] .express-weather i::after {
+    content: ""; position: absolute; left: 49%; top: 49%; width: max(.02em, 1.5px); aspect-ratio: 1; border-radius: 50%;
+    box-shadow:
+      .1em -.47em #fff4b0, .24em -.36em currentColor, .38em -.29em white, .46em -.16em currentColor,
+      .42em .05em #ffea9c, .48em .2em currentColor, .24em .29em white, .12em .47em currentColor,
+      -.04em .41em #fff4b0, -.24em .35em currentColor, -.36em .27em white, -.48em .12em currentColor,
+      -.45em -.06em #ffea9c, -.38em -.22em currentColor, -.29em -.41em white, -.15em -.37em currentColor;
+  }
+  @keyframes festival-bloom {
+    from { opacity: 0; transform: scale(.09); }
+    26% { opacity: .92; transform: scale(.68); }
+    53% { opacity: .76; transform: scale(.95); }
+    to { opacity: 0; transform: translateY(9%) scale(1.13); }
+  }
+
+  /* 海面先映出碎金，三簇氣泡再循浪尖往上飄。 */
+  [data-scene="coast"] .express-weather i:nth-child(1) { --x: 44%; --y: 63%; --size: 4.6cqw; --delay: .12s; }
+  [data-scene="coast"] .express-weather i:nth-child(2) { --x: 87.5%; --y: 49%; --size: 3.8cqw; --delay: 1s; }
+  [data-scene="coast"] .express-weather i:nth-child(3) { --x: 41%; --y: 93%; --size: 4cqw; --delay: 2.65s; }
+  [data-scene="coast"] .express-weather i:nth-child(4) { --x: 90%; --y: 61%; --size: 1.2cqw; --delay: .45s; }
+  [data-scene="coast"] .express-weather i:nth-child(5) { --x: 82%; --y: 96%; --size: 1.45cqw; --delay: 1.28s; }
+  [data-scene="coast"] .express-weather i:nth-child(6) { --x: 94.5%; --y: 66%; --size: 1cqw; --delay: 2.25s; }
+  [data-scene="coast"] .express-weather i:nth-child(-n+3) {
+    background: radial-gradient(closest-side, #fff, #ffe75fc2 34%, transparent);
+    animation-name: coast-glint; animation-duration: 1.7s;
+  }
+  [data-scene="coast"] .express-weather i:nth-child(-n+3)::before {
+    content: ""; position: absolute; inset: 0; background: #fffdea;
+    clip-path: polygon(50% 0, 55% 39%, 63% 46%, 100% 50%, 63% 54%, 55% 61%, 50% 100%, 45% 61%, 37% 54%, 0 50%, 37% 46%, 45% 39%);
+  }
+  [data-scene="coast"] .express-weather i:nth-child(-n+3)::after {
+    content: ""; position: absolute; inset: 47% 13%; border-radius: 50%; background: white;
+    box-shadow: .29em -.16em #fffbb8, -.21em .21em #e3ffff, .4em .35em #fff9ba;
+  }
+  [data-scene="coast"] .express-weather i:nth-child(n+4) {
+    border-radius: 50%; border: 1px solid #efffff;
+    background: radial-gradient(circle at 28% 27%, white 11%, transparent 18%), linear-gradient(135deg,#b2f8ff18,#b2f8ff9c);
+    box-shadow: inset 0 -.15em .22em #b4fdff, 0 .1em .2em #03779b80;
+    animation-name: coast-spray; animation-duration: 2.4s;
+  }
+  [data-scene="coast"] .express-weather i:nth-child(n+4)::before,
+  [data-scene="coast"] .express-weather i:nth-child(n+4)::after {
+    content: ""; position: absolute; top: -100%; left: -64%; width: 55%; aspect-ratio: 1;
+    border: inherit; border-radius: inherit; background: inherit;
+  }
+  [data-scene="coast"] .express-weather i:nth-child(n+4)::after { top: 32%; left: 154%; width: 36%; }
+  @keyframes coast-glint {
+    from { opacity: 0; transform: scale(.18); }
+    39% { opacity: .96; transform: scale(1.1); }
+    to { opacity: 0; transform: scale(.4); }
+  }
+  @keyframes coast-spray {
+    from { opacity: 0; transform: scale(.3); }
+    24% { opacity: .98; transform: translate(.6em, -1.4em) scale(.94); }
+    62% { opacity: .78; transform: translate(-.4em, -3.5em); }
+    to { opacity: 0; transform: translate(.4em, -5em) scale(.85); }
+  }
+}

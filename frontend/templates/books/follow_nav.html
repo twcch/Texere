@@ -14,15 +14,15 @@
     {% t "reading_calendar.title" %}
   </a>
   <a href="{% url 'books:book_updates' %}"{% if page == 'book_updates' %} aria-current="page"{% endif %}>
-    <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24"><path d="M4 17c2-3 2-6 2-8a6 6 0 0 1 12 0c0 2 0 5 2 8zM10 21h4"/></svg>
+    {% include "partials/icon.html" with name="bell" only %}
     {% t "following.updates_title" %}
   </a>
   <a href="{% url 'books:following_authors' %}"{% if page == 'following_authors' %} aria-current="page"{% endif %}>
-    <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 20a7 7 0 0 1 14 0M16 5a4 4 0 0 1 0 7m2 2q4 2 4 6"/></svg>
+    {% include "partials/icon.html" with name="authors" only %}
     {% t "following.title" %}
   </a>
   <a href="{% url 'books:reading_lists' %}"{% if page == 'reading_lists' %} aria-current="page"{% endif %}>
-    <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24"><path d="M3 4h4v16H3zM7 4h5v16H7zM13 6l4-1 4 14-4 1zM3 8h9"/></svg>
+    {% include "partials/icon.html" with name="lists" only %}
     {% t "lists.title" %}
   </a>
 </nav>

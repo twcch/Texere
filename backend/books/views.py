@@ -139,6 +139,9 @@ def my_books(request):
         books = books.filter(Q(title__icontains=query) | Q(blurb__icontains=query))
     if state:
         books = books.filter(is_finished=state == "finished")
+    # 自訂書櫃順序不影響續寫入口。利用即將渲染的作品清單，避免另查或重排整份書櫃。
+    ordering_enabled = not query and not state
+    latest = max(books, key=lambda book: book.updated_at, default=None) if ordering_enabled else None
     return render(
         request,
         "library.html",
@@ -147,7 +150,8 @@ def my_books(request):
             **_credit_summary(request.user),
             "search_query": query,
             "current_state": state,
-            "ordering_enabled": not query and not state,
+            "ordering_enabled": ordering_enabled,
+            "latest_book": latest,
         },
     )
 

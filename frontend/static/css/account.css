@@ -1,15 +1,23 @@
 /* 會員、信用點數與付款 */
-.account-ui { flex: 1; width: 100%; max-width: var(--page-max); margin: 0 auto; padding: 32px 32px 72px; }
-.account-ui h1 { margin: 0; font: 800 clamp(28px, 3.1vw, 36px)/1.4 var(--font-playful); color: var(--color-ink); letter-spacing: .035em; overflow-wrap: anywhere; text-wrap: balance; }
+.account-ui { flex: 1; width: 100%; max-width: var(--page-max); margin: 0 auto; padding: 24px 32px 72px; }
+.account-ui h1 { margin: 0; font: var(--font-page-title); color: var(--color-ink); letter-spacing: .035em; overflow-wrap: anywhere; text-wrap: balance; }
 .account-ui h2 { font: 700 23px/1.45 var(--font-playful); color: var(--color-ink); letter-spacing: .02em; overflow-wrap: anywhere; }
 .account-ui h3 { font-family: var(--font-display); font-weight: 700; }
 
 /* 頁首 */
-.account-intro { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-bottom: 28px; }
+.account-intro { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-bottom: 24px; }
 .account-intro .kicker { min-height: 0; margin: 0; padding: 0; background: none; color: var(--color-primary); font-size: var(--text-ui); letter-spacing: .07em; line-height: 1.5; }
 .account-intro > * { min-width: 0; max-width: min(44em, 100%); }
 .account-intro > p { margin: 0; overflow-wrap: anywhere; }
-.account-page .account-intro { justify-content: center; padding: 24px 36% 24px 32px; min-height: 164px; border: 1px solid var(--color-outline); box-shadow: var(--shadow-card); background: var(--color-sky) url("../images/editorial/woodland.svg") right bottom / 38% auto no-repeat; border-radius: var(--radius-panel); }
+.account-page .account-intro:not(.passport) {
+  position: relative; justify-content: center; padding: 24px 36% 24px 32px; min-height: 164px; overflow: hidden;
+  border: 1px solid var(--color-outline); border-radius: var(--radius-panel); box-shadow: var(--shadow-panel);
+  background: linear-gradient(108deg, var(--color-butter) 10%, var(--color-sky) 84%);
+}
+.account-page .account-intro:not(.passport)::before {
+  content: ""; position: absolute; inset: 0 0 0 62%; background: url("../images/editorial/woodland.svg") right bottom / contain no-repeat; pointer-events: none;
+}
+[data-color-scheme="dark"] .account-page .account-intro:not(.passport)::before { opacity: .72; }
 .account-page:not(:has(.account-stack)) { max-width: 820px; }
 .account-lede, .account-section-note { color: var(--color-text-2); line-height: 1.8; overflow-wrap: anywhere; }
 .account-lede { margin: 0; font-size: 16px; text-wrap: balance; }
@@ -17,28 +25,44 @@
 .account-muted { color: var(--color-muted); }
 
 /* — 卡片與版面 — */
-.account-surface { min-width: 0; padding: 28px; border: 1px solid var(--color-outline); border-radius: var(--radius-xl); background: var(--color-surface); box-shadow: var(--shadow-card); }
+.account-surface, .account-layout .account-stack, .auth-page > .auth-panel, .auth-layout {
+  min-width: 0; border: 1px solid var(--color-outline); border-radius: var(--radius-panel);
+  background: var(--color-surface); box-shadow: var(--shadow-panel);
+}
+.account-surface { padding: 28px; }
 .account-stack { display: grid; gap: 24px; min-width: 0; }
-.account-layout { display: grid; grid-template-columns: clamp(280px, 29vw, 336px) minmax(0, 1fr); align-items: start; gap: 28px; }
+.account-layout { display: grid; grid-template-columns: clamp(280px, 29vw, 336px) minmax(0, 1fr); align-items: start; gap: 24px; }
 .account-sidebar { padding: 24px; }
-.account-layout .account-stack { gap: 0; border: 1px solid var(--color-outline); border-radius: var(--radius-xl); background: var(--color-surface); box-shadow: var(--shadow-card); }
-.account-layout .account-section { position: relative; padding: clamp(24px, 3vw, 36px); border: 0; border-radius: 0; box-shadow: none; background: transparent; }
+.account-layout .account-stack { gap: 0; }
+.account-layout .account-section { position: relative; padding: clamp(24px, 3vw, 32px); border: 0; border-radius: 0; box-shadow: none; background: transparent; }
 .account-layout .account-section + .account-section { border-top: 1px solid var(--color-divider); }
-.account-section, .account-field .input, .account-errors, .plans-rates h2, .plan-card { scroll-margin-top: calc(var(--nav-height) + 20px); }
+/* html 的 scroll-padding-top 已預留導覽列高度。 */
+.account-section, .account-field .input, .account-errors, .plans-rates h2, .plan-card { scroll-margin-top: 8px; }
 .account-layout .account-section:target::before { content: ""; position: absolute; inset: 30px auto auto -1px; width: 4px; height: 44px; border-radius: 0 3px 3px 0; background: var(--color-primary); }
 .account-section h2 { margin: 0; }
 /* <pre> 預設不換行，長段落會撐破卡片：保留原本的換行，但允許在卡片寬度內折行。 */
 .account-section pre { max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; line-height: 1.8; }
-.account-member-heading { display: flex; align-items: center; gap: 14px; }
-.account-member-avatar { display: grid; place-items: center; flex: 0 0 64px; width: 64px; height: 64px; overflow: hidden; border: 2px solid var(--color-outline); border-radius: 50%; background: var(--color-peach); color: var(--color-ink); font-size: 24px; font-weight: 700; }
+.account-member-avatar { display: grid; place-items: center; flex: 0 0 64px; width: 64px; height: 64px; overflow: hidden; border: 2px solid #fff7da; box-shadow: 0 0 0 2px #9a6a26, 0 0 0 4px #ffdc80; border-radius: 50%; background: var(--color-peach); color: var(--color-ink); font-size: 24px; font-weight: 700; }
 .account-member-name { min-width: 0; }
-.account-member-name .kicker { min-height: 0; margin: 0 0 2px; padding: 0; background: none; color: var(--color-muted); font-size: 13px; }
-.account-sidebar .account-summary-title { margin: 0; font-size: 22px; line-height: 1.4; }
+.account-member-name .kicker { min-height: 0; margin: 0 0 2px; padding: 0; background: none; color: #ffdb7b; font-size: 13px; }
+.account-sidebar .account-summary-title { color: #fff9dc; margin: 0; font-size: 22px; line-height: 1.4; }
 
 /* 區段跳轉 */
-.account-jump-nav { display: flex; flex-wrap: wrap; gap: 4px 8px; margin: -8px 0 24px; padding-bottom: 14px; border-bottom: 1px solid var(--color-divider); }
-.account-jump-nav a { display: inline-flex; justify-content: center; align-items: center; gap: 4px; min-height: var(--tap-min); padding: 4px 14px; border-radius: var(--radius-md); color: var(--color-text-2); font-size: 15px; font-weight: 600; text-decoration: none; text-align: center; }
-.account-jump-nav a:hover, .account-jump-nav a:focus-visible { color: var(--color-primary); background: var(--color-primary-soft); }
+.account-jump-nav { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 24px; }
+.account-jump-nav a {
+  display: inline-flex; justify-content: center; align-items: center; gap: 4px; min-height: var(--tap-min);
+  padding: 4px 14px; border: 1px solid var(--color-line-strong); border-radius: var(--radius-pill);
+  background: var(--color-surface); color: var(--color-text-2); font-size: 15px; font-weight: 600;
+  text-decoration: none; text-align: center; overflow-wrap: anywhere;
+}
+.account-jump-nav a:is(:hover, :focus-visible) { color: var(--color-primary); border-color: var(--color-primary); background: var(--color-primary-soft); }
+.account-jump-nav:has(+ .account-layout #account-profile:target) a[href="#account-profile"],
+.account-jump-nav:has(+ .account-layout #account-avatar:target) a[href="#account-avatar"],
+.account-jump-nav:has(+ .account-layout #account-password:target) a[href="#account-password"],
+.account-jump-nav:has(+ .account-layout #payment-orders:target) a[href="#payment-orders"],
+.account-jump-nav:has(+ .account-layout #account-lifecycle:target) a[href="#account-lifecycle"] {
+  color: var(--color-on-action); background: var(--color-action-bg); border-color: var(--color-action-bg); box-shadow: var(--edge-action-sm);
+}
 .account-jump-nav .ui-icon, .credit-wallet-summary .ui-icon { flex: none; width: 16px; height: 16px; }
 
 /* — 表單 — */
@@ -92,7 +116,7 @@
 .account-page .account-sidebar .account-details { margin-top: 8px; }
 
 /* — 表格 — */
-.account-table-wrap { min-width: 0; max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; border: 1px solid var(--color-divider); border-radius: var(--radius-md); }
+.account-table-wrap { min-width: 0; max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; border: 1px solid var(--color-divider); border-radius: var(--radius-control); }
 .account-table { width: 100%; margin: 0; }
 .account-table td { padding: 14px 16px; font-size: 15px; line-height: 1.6; vertical-align: middle; overflow-wrap: anywhere; }
 .account-table tbody tr:focus-within { background: var(--color-primary-soft); }
@@ -102,24 +126,33 @@
 .account-table a { display: inline-block; padding-block: 3px; font-weight: 700; text-decoration: none; }
 .account-table a:hover { text-decoration: underline; }
 .account-table .account-empty, .account-empty { padding: 32px 16px; color: var(--color-muted); line-height: 1.8; text-align: center; }
-.account-status-tag { display: inline-flex; align-items: center; min-height: 26px; padding: 0 10px; border-radius: var(--radius-pill); background: var(--color-warning-bg); color: var(--color-warning); font-size: 13px; font-weight: 700; line-height: 1; white-space: nowrap; }
-.account-status-tag[data-status="paid"] { background: var(--color-success-bg); color: var(--color-success); }
-.account-status-tag[data-status="failed"] { background: var(--color-danger-bg); color: var(--color-danger); }
+.account-status-tag, .payment-status {
+  --status-bg: var(--color-warning-bg); --status-color: var(--color-warning);
+  background: var(--status-bg); color: var(--status-color);
+}
+:is(.account-status-tag, .payment-status)[data-status="paid"] { --status-bg: var(--color-success-bg); --status-color: var(--color-success); }
+:is(.account-status-tag, .payment-status)[data-status="failed"] { --status-bg: var(--color-danger-bg); --status-color: var(--color-danger); }
+.account-status-tag { display: inline-flex; align-items: center; gap: 6px; min-height: 26px; padding: 0 10px; border-radius: var(--radius-pill); font-size: 13px; font-weight: 700; line-height: 1; white-space: nowrap; }
+.account-status-tag::before, .payment-status h2::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 
 /* 登入註冊。讓表單在畫面與閱讀順序中都優先。 */
 .auth-page { max-width: 1160px; padding-top: clamp(32px, 4vw, 64px); }
-.auth-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; padding: 12px; border: 1px solid var(--color-outline); border-radius: var(--radius-hero); background: var(--color-surface); box-shadow: var(--shadow-md); }
+.auth-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; padding: 12px; }
 .auth-register-page { max-width: var(--page-max); }
 .auth-register-page .auth-layout { grid-template-columns: minmax(0, 57fr) minmax(0, 43fr); }
 .auth-story {
   display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(300px, 1fr) auto;
   min-width: 0; min-height: 580px; overflow: hidden; overflow-wrap: anywhere;
-  border-radius: var(--radius-lg); background: var(--color-sky); color: var(--color-ink);
+  border-radius: var(--radius-control); background: var(--color-sky); color: var(--color-ink);
 }
 /* 插圖與下方的文字各佔一列，讓不同長度的站台文案都不會遮住列車長。 */
-.auth-story picture, .auth-story-brand { position: relative; grid-area: 1 / 1; }
-.auth-story-art { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 75% center; }
-.auth-register-page .auth-story-art { object-position: 72% center; }
+.auth-story-art, .auth-story-brand { position: relative; grid-area: 1 / 1; }
+.auth-story-art { background-position: 75% center; }
+@media (min-width: 821px) {
+  .auth-story-art { background-image: var(--express-day-large); }
+  [data-color-scheme="dark"] .auth-story-art { background-image: var(--express-night-large); }
+}
+.auth-register-page .auth-story-art { background-position: 72% center; }
 .auth-story-brand {
   align-self: start; justify-self: start; display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
   margin: 20px; padding: 4px 16px 4px 6px; border: 1px solid var(--color-outline); border-radius: var(--radius-pill);
@@ -136,16 +169,16 @@
 .auth-register-page .auth-story { position: sticky; top: calc(var(--nav-height) + 16px); align-self: start; min-height: clamp(580px, 80dvh, 860px); }
 .auth-panel .account-surface { padding: 0; border: 0; background: transparent; box-shadow: none; }
 .auth-page .account-form-actions .btn { width: 100%; }
-.auth-recovery { display: flex; align-items: center; width: fit-content; margin-left: auto; min-height: var(--tap-min); font-size: 14px; font-weight: 500; text-decoration: none; }
+.auth-recovery { display: flex; align-items: center; width: fit-content; margin-left: auto; min-height: var(--tap-min); font-size: 14px; font-weight: 600; text-decoration: none; }
 .auth-recovery ~ .account-form-actions { margin-top: 8px; }
 .auth-switch { margin: 24px 0 0; padding-top: 14px; border-top: 1px solid var(--color-divider); text-align: center; font-size: 15px; }
-.auth-switch a { display: inline-flex; align-items: center; min-height: var(--tap-min); padding-inline: 8px; font-weight: 700; text-decoration: none; }
-.auth-switch a:hover, .auth-recovery:hover { text-decoration: underline; text-underline-offset: 4px; }
+.auth-switch a { display: inline-flex; align-items: center; min-height: var(--tap-min); padding-inline: 12px; border-radius: var(--radius-control); font-weight: 700; text-decoration: none; }
+.auth-switch a:is(:hover, :focus-visible) { background: var(--color-primary-soft); color: var(--color-primary); }
+.auth-recovery:is(:hover, :focus-visible), .credit-wallet-summary a:is(:hover, :focus-visible) { text-decoration: underline; text-underline-offset: 4px; }
 .auth-register-page .account-hint { margin: 0 0 24px; font-size: 14px; background: var(--color-mint); }
 .auth-invite { grid-column: 1 / -1; min-width: 0; }
 .auth-compact, .auth-page:has(> .auth-panel) { max-width: 640px; }
 .auth-compact .account-intro { align-items: center; text-align: center; }
-.auth-page > .auth-panel { border: 1px solid var(--color-outline); border-radius: var(--radius-panel); background: var(--color-surface); box-shadow: var(--shadow-card); }
 .auth-page > .auth-panel .account-section-note { margin-top: 24px; }
 .age-restricted-note { margin: 0; line-height: 1.8; }
 .age-restricted-page .account-form-actions { margin-top: 24px; }
@@ -159,23 +192,52 @@
 .account-steps [aria-current="step"] { color: var(--color-text); font-weight: 700; }
 .account-steps [aria-current="step"]::before { background: var(--honey); border-color: var(--forest); color: var(--forest); box-shadow: 0 2px var(--forest); }
 .account-steps li:has(~ [aria-current="step"])::before { content: "✓"; background: var(--color-primary-soft); color: var(--color-primary); }
+.account-steps li:has(~ [aria-current="step"])::after { border-top: 2px solid var(--color-primary); }
+
+/* 會員護照與售票櫃檯 */
+.passport {
+  display: grid; grid-template-columns: minmax(0, 1fr) 40%; align-items: center; gap: 0;
+  position: relative; overflow: hidden; border: 2px solid #0b343a; border-radius: var(--radius-panel);
+  color: #fff9dc; background: radial-gradient(ellipse at 72% 125%,#30838a,transparent 59%), linear-gradient(110deg,#105b50,#0d3440 75%);
+  box-shadow: 0 4px 0 #0b343a, var(--shadow-panel);
+}
+.passport::after {
+  content: ""; position: absolute; inset: 6px; pointer-events: none;
+  border: 1px solid #f1cb79b8; border-radius: calc(var(--radius-panel) - 7px);
+}
+.passport-copy { padding: 26px 0 26px 34px; }
+.passport .kicker { display: flex; align-items: center; gap: 9px; margin-bottom: 6px; color: #ffdb7b; }
+.passport .kicker::before { content: ""; width: 11px; height: 11px; background: #ffdb7b; clip-path: polygon(0 50%,38% 38%,50% 0,62% 38%,100% 50%,62% 62%,50% 100%,38% 62%); }
+.passport h1 { color: #fff9dc; }
+.passport .account-lede { margin-top: 6px; color: #daf2e9; }
+.passport-counter { display: block; width: 100%; height: auto; align-self: end; justify-self: center; pointer-events: none; }
+.account-page .passport-counter { max-width: 430px; margin-right: 5%; }
+.account-page .account-member-heading {
+  display: flex; align-items: center; padding: 22px 24px; margin: -24px -24px 0; gap: 18px;
+  border-radius: calc(var(--radius-panel) - 1px) calc(var(--radius-panel) - 1px) 0 0;
+  background: repeating-radial-gradient(ellipse at 90% 130%,transparent 0 7px,#ffdeb019 8px 9px,transparent 10px 13px),
+              linear-gradient(110deg,#0e5d51,#103d40 80%);
+  border-bottom: 3px double #e6b45b;
+}
+.account-page .account-balance {
+  background: linear-gradient(116deg, transparent 47%,#fff3 48% 53%,transparent 54% 56%,#fff2 57% 58%,transparent 59%),
+              linear-gradient(100deg,#ffe997,#ffca62);
+  color: #533515; border: 1px solid #bf8836; outline: 1px dashed #bf8836; outline-offset: -6px;
+}
+.account-page .account-balance .account-wallet-icon { color: inherit; }
+.account-page .account-balance .ui-icon { fill: #fff8ca; }
 
 /* credit 禮包 */
-.plans-page .account-intro {
-  display: grid; grid-template-columns: minmax(0, 1fr) 28% auto; align-items: stretch; gap: 0;
-  margin-bottom: 32px; overflow: hidden; border: 1px solid var(--color-outline);
-  border-radius: var(--radius-hero); background: var(--color-sky); box-shadow: var(--shadow-card);
+.plans-page .passport {
+  grid-template-columns: minmax(0,1fr) 31% minmax(216px,21%);
+  background: radial-gradient(ellipse at 66% 120%,#53448a,transparent 68%), linear-gradient(115deg,#105461,#132942 75%);
 }
-.plans-page .account-intro::before { content: ""; grid-area: 1 / 2; background: url("../images/editorial/woodland.svg") right bottom / contain no-repeat; }
-.plans-heading { align-self: center; padding: 28px 0 28px clamp(28px, 3vw, 44px); }
-.plans-heading .kicker { margin-bottom: 8px; }
-.plans-heading h1 { font-size: clamp(26px, 2.5vw, 34px); word-break: keep-all; }
-.credit-wallet-summary { display: grid; align-content: center; min-width: 230px; padding: 24px 32px; background: var(--color-butter); border-left: 2px dashed var(--color-outline); }
+.plans-page .passport h1 { font-size: clamp(25px,2.4vw,32px); }
+.credit-wallet-summary { display: grid; align-content: center; align-self: stretch; min-width: 0; padding: 24px 26px; background: var(--color-butter); color: var(--color-ink); border-left: 2px dashed var(--color-outline); }
 .credit-wallet-summary .account-balance-value { color: var(--color-ink); font-size: 34px; }
 .credit-wallet-summary a { display: inline-flex; align-items: center; justify-self: start; gap: 4px; min-height: var(--tap-min); margin-bottom: -8px; color: var(--color-primary); font-size: 14px; font-weight: 700; text-decoration: none; }
-.credit-wallet-summary a:hover { text-decoration: underline; }
-.plans-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 22px; margin: 16px 0 40px; }
-.plans-grid .account-empty { margin: 0; padding: 20px 16px; border: 1px dashed var(--color-line-strong); border-radius: var(--radius-lg); }
+.plans-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 24px; margin: 16px 0 40px; }
+.plans-grid .account-empty { grid-column: 1 / -1; margin: 0; padding: 24px 16px; border: 1px dashed var(--color-line-strong); border-radius: var(--radius-panel); background: var(--color-surface); }
 .plan-card {
   --ticket-color: var(--color-mint); --ticket-edge: var(--color-outline); --ticket-pad: clamp(20px, 2.2vw, 28px);
   display: flex; flex-direction: column; gap: 10px; padding: var(--ticket-pad); border-color: var(--ticket-edge); overflow-wrap: anywhere;
@@ -184,10 +246,14 @@
 .plan-card:nth-child(3n) { --ticket-color: var(--color-sky); }
 .plan-card[data-popular="true"][data-available="true"] { --ticket-edge: var(--color-primary); }
 .plan-card[data-available="false"] { box-shadow: none; }
+.plan-card[data-available="true"]:focus-within { --ticket-edge: var(--color-primary); box-shadow: var(--shadow-lift); }
 .plan-ticket {
   position: relative; margin: calc(-1 * var(--ticket-pad)) calc(-1 * var(--ticket-pad)) 0;
-  padding: var(--ticket-pad) var(--ticket-pad) 18px; background: var(--ticket-color);
-  border-radius: calc(var(--radius-xl) - 1px) calc(var(--radius-xl) - 1px) 0 0; border-bottom: 2px dashed var(--ticket-edge);
+  padding: calc(var(--ticket-pad) - 6px) var(--ticket-pad) 10px;
+  background: repeating-radial-gradient(ellipse at 115% 145%, transparent 0 6px, color-mix(in srgb,var(--color-ink) 6%, transparent) 7px 8px,transparent 9px 12px),
+              linear-gradient(115deg, transparent 34%,#fff2 35% 39%,transparent 40% 42%,#fff1 43% 45%,transparent 46%),
+              var(--ticket-color);
+  border-radius: calc(var(--radius-panel) - 1px) calc(var(--radius-panel) - 1px) 0 0; border-bottom: 2px dashed var(--ticket-edge);
 }
 /* 車票兩側的半圓缺口跟著價格移動，標題換行時仍對準虛線。 */
 .plan-ticket::before, .plan-ticket::after {
@@ -199,8 +265,10 @@
 .plan-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .plan-heading .tag { flex: none; max-width: 50%; white-space: normal; border: 1px solid var(--forest); border-radius: var(--radius-pill); background: var(--honey); color: var(--forest); letter-spacing: .04em; transform: rotate(4deg); }
 .plan-card h3 { margin: 0; color: var(--color-ink); font: 700 21px/1.5 var(--font-playful); }
-.plan-price { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; min-width: 0; margin: 8px 0 0; }
-.plan-price strong { color: var(--color-ink); font: 700 clamp(32px, 3vw, 38px)/1.25 var(--font-display); }
+.plan-face { display: grid; grid-template-columns: minmax(0,1fr) 27%; gap: 5px; align-items: center; min-height: 72px; }
+.credit-emblem { display: block; width: 100%; max-width: 112px; height: auto; justify-self: end; }
+.plan-price { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; min-width: 0; margin: 0; }
+.plan-price strong { color: var(--color-ink); font: 700 clamp(29px, 2.8vw, 36px)/1.25 var(--font-display); }
 .plan-price span { color: var(--color-text-2); font-size: 14px; }
 .plan-credits { display: flex; align-items: center; gap: 8px; margin: 0; padding-top: 8px; color: var(--color-primary); font: 700 17px/1.5 var(--font-display); }
 .plan-credits .ui-icon { flex: none; fill: var(--honey); color: var(--forest); }
@@ -222,12 +290,9 @@
 .payment-page h1 { font-size: clamp(24px, 3vw, 32px); }
 .payment-page h1.tnum { font-family: var(--font-display); letter-spacing: 0; }
 .payment-page > .account-section, .plans-page > .account-section { margin-bottom: 24px; }
-/* 狀態色與狀態標籤一致：已付款用成功綠、失敗用紅、等待用黃 */
-.payment-status { --status-bg: var(--color-warning-bg); --status-color: var(--color-warning); margin-bottom: 16px; background: var(--status-bg); border-color: transparent; box-shadow: none; color: var(--status-color); }
-.payment-status[data-status="paid"] { --status-bg: var(--color-success-bg); --status-color: var(--color-success); }
-.payment-status[data-status="failed"] { --status-bg: var(--color-danger-bg); --status-color: var(--color-danger); }
+.payment-status { margin-bottom: 16px; border-color: transparent; box-shadow: none; }
 .payment-status h2 { display: flex; align-items: center; gap: 10px; margin: 0; color: inherit; font: 700 21px/1.4 var(--font-display); }
-.payment-status h2::before { content: ""; flex: none; width: 10px; height: 10px; margin-inline: 5px; border-radius: 50%; background: var(--status-color); box-shadow: 0 0 0 5px var(--status-bg); }
+.payment-status h2::before { width: 10px; height: 10px; margin-inline: 5px; box-shadow: 0 0 0 5px color-mix(in srgb, currentColor 12%, transparent); }
 .payment-status p { margin: 10px 0 0; line-height: 1.8; overflow-wrap: anywhere; }
 .payment-status .account-details { margin-top: 18px; padding: 8px 18px; border-radius: var(--radius-md); color: var(--color-text); background: var(--color-surface); }
 .payment-status .account-details dd { user-select: all; }
@@ -250,9 +315,9 @@
   .account-ui { padding-inline: 24px; }
 }
 @media (max-width: 1000px) {
-  .plans-page .account-intro { grid-template-columns: minmax(0, 1fr) auto; }
-  .plans-page .account-intro::before { display: none; }
-  .plans-heading { padding: 24px; }
+  .passport-copy { padding: 24px 0 24px 24px; }
+  .plans-page .passport { grid-template-columns: minmax(0,1fr) 32% minmax(180px,25%); }
+  .credit-wallet-summary { padding: 20px; }
 }
 @media (max-width: 820px) {
   .account-layout { grid-template-columns: minmax(0, 1fr); gap: 20px; }
@@ -261,34 +326,37 @@
   .account-sidebar .account-details dt { max-width: 100%; font-size: 13px; }
   .account-sidebar .account-details dd { text-align: left; }
   .account-summary-actions { grid-template-columns: repeat(auto-fit, minmax(min(136px, 100%), 1fr)); margin-top: 12px; }
-  .account-page .account-intro { padding: 22px 30% 22px 24px; }
+  .account-page .account-intro:not(.passport) { padding: 22px 30% 22px 24px; }
+  .account-page .account-intro:not(.passport)::before { left: 70%; }
   .auth-layout, .auth-register-page .auth-layout { grid-template-columns: minmax(0, 1fr); max-width: 600px; margin-inline: auto; }
   .auth-story, .auth-register-page .auth-story { position: static; min-height: 0; grid-template-rows: clamp(180px, 45vw, 246px) auto; }
-  .auth-story .auth-story-art { object-position: 90% center; }
+  .auth-story .auth-story-art { background-position: 90% center; }
   .auth-story-brand { margin: 12px; padding: 3px 10px 3px 4px; font-size: 15px; }
   .auth-story-brand img { width: 30px; height: 30px; }
   .auth-story-caption { padding: 18px; }
   .account-ui .auth-story h2 { font-size: 22px; }
   .auth-story-caption p { font-size: 14px; }
-  .credit-wallet-summary { min-width: 0; padding: 20px 22px; }
   .credit-wallet-summary .account-balance-value { font-size: 28px; }
 }
 @media (max-width: 640px) {
-  .account-ui { padding: 20px 16px 48px; }
+  .account-ui { padding: 16px 16px 48px; }
   .account-jump-nav { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr)); margin-bottom: 16px; }
-  .account-jump-nav a { padding-inline: 4px; background: var(--color-surface-soft); font-size: 14px; }
-  .account-page .account-intro { min-height: 0; padding: 20px; background-image: none; }
-  .plans-page .account-intro { grid-template-columns: minmax(0, 1fr); }
-  .plans-heading { padding: 20px; }
+  .account-jump-nav a { padding-inline: 4px; font-size: 14px; }
+  .account-page .account-intro:not(.passport) { min-height: 0; padding: 20px; }
+  .account-page .account-intro:not(.passport)::before { display: none; }
+  .passport, .plans-page .passport { grid-template-columns: minmax(0, 1fr); }
+  .passport-copy { padding: 20px 20px 0; }
+  .passport-counter, .account-page .passport-counter { max-width: 306px; margin: 0; }
   .credit-wallet-summary { grid-template-columns: minmax(0, 1fr) auto; column-gap: 6px; padding: 14px 20px; border: 0; border-top: 2px dashed var(--color-outline); }
   .credit-wallet-summary a { grid-column: 2; grid-row: 1 / span 2; align-self: center; margin: 0; }
   .account-steps { margin-bottom: 24px; }
 }
 @media (max-width: 560px) {
   .account-ui h1 { font-size: 26px; }
-  .account-intro, .plans-page .account-intro { margin-bottom: 22px; }
+  .account-intro { margin-bottom: 20px; }
   .account-lede { font-size: 15px; }
   .account-surface, .account-layout .account-section { padding: 20px 18px; }
+  .account-page .account-member-heading { margin: -20px -18px 0; padding: 20px; }
   .plan-card { --ticket-pad: 18px; padding-top: var(--ticket-pad); }
   .account-layout .account-section:target::before { top: 16px; }
   .auth-layout { gap: 6px; padding: 8px; }
@@ -324,13 +392,16 @@
 .inbox-settings > summary { display: flex; align-items: center; gap: 10px; min-height: 60px; color: var(--color-text); font-weight: 700; list-style: none; cursor: pointer; }
 .inbox-settings > summary::-webkit-details-marker { display: none; }
 .inbox-settings > summary .ui-icon { width: 18px; height: 18px; color: var(--color-primary); }
-.inbox-settings > summary:focus-visible { outline: 3px solid var(--color-action-bg); outline-offset: 3px; border-radius: var(--radius-md); }
-.inbox-settings-chevron { display: inline-flex; margin-left: auto; transition: transform .15s; }
+.inbox-settings > summary:focus-visible { outline: 3px solid var(--color-primary); outline-offset: 3px; border-radius: var(--radius-control); }
+.inbox-settings[open] { border-color: var(--color-primary); }
+.inbox-settings[open] > summary, .inbox-settings > summary:hover { color: var(--color-primary); }
+.inbox-settings-chevron { display: inline-flex; margin-left: auto; }
 .inbox-settings[open] .inbox-settings-chevron { transform: rotate(90deg); }
 .inbox-preferences { display: grid; justify-items: start; gap: 4px; padding: 12px 0 24px; border-top: 1px solid var(--color-divider); }
 .inbox-preferences p { margin: 0; }
 .inbox-preferences .btn { margin-top: 12px; }
-.inbox-preferences label { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+.inbox-preferences label { display: flex; align-items: center; gap: 10px; min-height: var(--tap-min); cursor: pointer; }
+.inbox-preferences input { flex: none; width: 18px; height: 18px; margin: 0; cursor: pointer; }
 .inbox-entries { gap: 16px; }
 .inbox-entry { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px 24px; }
 .inbox-entry-copy { display: grid; justify-items: start; gap: 6px; min-width: 0; }
@@ -346,10 +417,32 @@
 .inbox-footnote { display: grid; justify-items: start; gap: 12px; }
 .inbox-footnote p { margin: 0; color: var(--color-muted); font-size: 14px; line-height: 1.7; }
 .inbox-footnote .account-jump-nav { margin: 0; padding: 0; border: 0; }
-@media (prefers-reduced-motion: reduce) {
-  .inbox-settings-chevron { transition: none; }
-}
 @media (max-width: 560px) {
   .inbox-settings { padding: 0 18px; }
   .inbox-entry form, .inbox-entry .btn { width: 100%; }
+}
+
+/* 只有可購買的車票會回應操作，付款狀態輪詢時保持靜止。 */
+@media (hover: hover) {
+  .plan-card[data-available="true"]:has(.plan-action .btn:hover) { --ticket-edge: var(--color-primary); box-shadow: var(--shadow-lift); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .account-jump-nav a, .auth-switch a, .inbox-settings, .inbox-settings > summary,
+  .plan-card[data-available="true"] { transition: var(--transition-control); }
+  .counter-token { animation: counter-flight 2.4s ease-in-out; }
+  .counter-spark { animation: counter-glow 1.25s ease-in-out 2; }
+  @keyframes counter-flight { 30%, 72% { transform: translateY(-7px); } 53% { transform: translateY(-3px); } }
+  @keyframes counter-glow { 45% { opacity: .32; } }
+  .plan-card[data-available="true"] .credit-emblem { transition: transform var(--motion-base) var(--ease-spring); }
+  .plan-card[data-available="true"]:has(.plan-action .btn:is(:hover, :focus-visible)) .credit-emblem { transform: translateY(-5px) rotate(6deg); }
+  .account-jump-nav .ui-icon, .credit-wallet-summary a .ui-icon, .inbox-settings-chevron {
+    transition: transform var(--motion-base) var(--ease-out);
+  }
+  .account-jump-nav a:is(:hover, :focus-visible) .ui-icon,
+  .credit-wallet-summary a:is(:hover, :focus-visible) .ui-icon { transform: translateX(3px); }
+  .inbox-settings[open] .inbox-preferences,
+  .account-layout .account-section:target::before { animation: texere-unfold var(--motion-base) var(--ease-out); }
+  .plan-card[data-available="true"] .plan-heading .tag { transition: transform var(--motion-base) var(--ease-spring); }
+  .plan-card[data-available="true"]:has(.plan-action .btn:is(:hover, :focus-visible)) .plan-heading .tag { transform: rotate(-3deg); }
+  .account-steps li:last-child[aria-current="step"]::before { animation: texere-pop var(--motion-base) var(--ease-spring); }
 }

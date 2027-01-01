@@ -1,0 +1,90 @@
+{% load sitetext publication %}
+{% with pick=featured.0 %}
+  {% catalog_book_url pick overview=True as overview_url %}
+  {% catalog_book_url pick as read_url %}
+  <section class="home-feature" aria-labelledby="feature-label">
+    <div class="feature-window">
+      <svg viewBox="0 0 540 330" aria-hidden="true" focusable="false" fill="none" stroke-linecap="round" stroke-linejoin="round">
+        <defs>
+          <linearGradient id="feature-sky" x2="0" y2="1">
+            <stop stop-color="#141e48"/>
+            <stop offset=".41" stop-color="var(--sky-mid)"/>
+            <stop offset=".69" stop-color="var(--sky-rim)"/>
+          </linearGradient>
+          <radialGradient id="feature-light">
+            <stop stop-color="#fff6a7" stop-opacity=".7"/>
+            <stop offset="1" stop-color="#f2b24d" stop-opacity="0"/>
+          </radialGradient>
+          <path id="feature-star" d="M0-13Q2-2 10 0 2 2 0 13-2 2-10 0-2-2 0-13" fill="#fff4b8"/>
+          <path id="feature-pine" d="M0 0-10 27-5 25-16 45-8 42-22 66-5 62-4 79H4L5 62 22 66 8 42 16 45 5 25 10 27Z"/>
+          <g id="feature-coach">
+            <rect x="0" y="2" width="46" height="18" rx="3" fill="#1f807e" stroke="#102f48" stroke-width="2"/>
+            <path d="M0 3H46M1 17H45" stroke="#f9b557" stroke-width="2.5"/>
+            <path d="M6 10H40" stroke="#ffe79b" stroke-width="7" stroke-dasharray="4 6"/>
+            <path d="M4 21H48" stroke="#102f48" stroke-width="3"/>
+          </g>
+        </defs>
+        <path fill="url(#feature-sky)" d="M0 0H540V330H0Z"/>
+        <circle cx="82" cy="75" r="88" fill="url(#feature-light)"/>
+        <path fill="#fff4b8" d="M87 42a34 34 0 1 0 27 48A33 33 0 0 1 87 42"/>
+        <path d="M36 111q16-10 34-7l14 4-8 3h55m314 18h49l-24-5 37-2 15 6h18" stroke="#f6b9d1" stroke-width="5" opacity=".55"/>
+        <g fill="#fff4cc">
+          <circle cx="21" cy="80" r="2"/><circle cx="54" cy="32" r="1.7"/><circle cx="130" cy="68" r="2.5"/>
+          <circle cx="157" cy="102" r="2"/><circle cx="179" cy="15" r="2"/><circle cx="324" cy="14" r="1.6"/>
+          <circle cx="387" cy="33" r="2"/><circle cx="403" cy="109" r="2.5"/><circle cx="430" cy="55" r="1.7"/>
+          <circle cx="462" cy="83" r="2"/><circle cx="489" cy="39" r="2.4"/><circle cx="516" cy="62" r="1.8"/>
+        </g>
+        <use href="#feature-star" x="141" y="39"/><use href="#feature-star" x="31" y="135"/>
+        <use href="#feature-star" x="450" y="35"/><use href="#feature-star" x="507" y="98"/>
+        <path class="feature-comet" d="M395 81l72-62-66 69z" fill="#fff3b6" opacity=".55"/>
+        <use href="#feature-star" x="395" y="86"/>
+        <path fill="#4d598a" d="m0 185 51-43 19 6 32-26 57 47 32-22 86 55 100-26 61-54 21 22 24-8 57 45v80H0Z"/>
+        <path fill="#ffdbcb" d="m68 150 34-28 33 27-23-9-5 7-10-14-12 12-2-6Zm334 4 36-32 21 22-18-8 4 10-15-9-9 10-3-3Z"/>
+        <path fill="#235373" d="M0 159q54 3 118 58l73-51 95 75 112-46 61-18 81-30v183H0Z"/>
+        <g fill="#123c56">
+          <use href="#feature-pine" x="31" y="156"/><use href="#feature-pine" x="59" y="172"/>
+          <use href="#feature-pine" x="367" y="166"/><use href="#feature-pine" x="506" y="158"/>
+        </g>
+        <path fill="#5aafac" d="M0 233H540V330H0Z"/>
+        <path stroke="#ffdfa2" stroke-width="2" d="M35 243h69m-39 8h60m-68 13h55m-29 6h42m-76 9h43m296-11h41m-75-16h93"/>
+        <path d="M0 231Q44 224 88 241t88 10l-31 7-36-1q-44-15-109-11ZM540 196q-63 42-177 41l26 12q73 8 151-9Z" fill="#19505f"/>
+        <g fill="#102c43">
+          <path d="M0 217h540v7H0Zm0 6h60v70h-9v-39a21 21 0 0 0-42 0v39H0Zm60 0h74v87h-10v-49a27 27 0 0 0-54 0v49H60Zm74 0h75v90h-9v-52a28 28 0 0 0-56 0v52h-10Zm200 0h72v90h-10v-53a26 26 0 0 0-52 0v53h-10Zm72 0h74v80h-10v-42a27 27 0 0 0-54 0v42h-10Zm74 0h60v70h-9v-39a21 21 0 0 0-42 0v39h-9Z"/>
+          <path d="M0 255q107 8 180 45h176q87-42 184-51v81H0Z"/>
+        </g>
+        <g class="feature-train">
+          <use href="#feature-coach" x="272" y="194"/><use href="#feature-coach" x="321" y="194"/><use href="#feature-coach" x="370" y="194"/>
+          <path d="M419 214v-21h25v6h16v-8h-4v-5h14v5h-4v8q12 1 12 15Z" fill="#12605d" stroke="#0b3147" stroke-width="2"/>
+          <path d="M417 192h29m-25 21h60" stroke="#ffb758" stroke-width="4"/>
+          <path fill="#ffefa0" d="M424 197h13v8h-13z"/>
+          <circle fill="url(#feature-light)" cx="477" cy="205" r="24"/><circle fill="#fff9c4" cx="477" cy="205" r="4"/>
+          <path d="M460 182q-4-11-15-8-5-8-15-6-5-12-17-7-16-14-46-5l-32 8q25-3 47 2t32 1q3 3 13 4 4 5 15 5Z" fill="#ffeadb" opacity=".86"/>
+        </g>
+        <g fill="#0c2531">
+          <use href="#feature-pine" transform="translate(4 167) scale(1.8)"/>
+          <use href="#feature-pine" x="44" y="224"/><use href="#feature-pine" x="150" y="245"/>
+          <use href="#feature-pine" x="492" y="230"/><use href="#feature-pine" transform="translate(535 139) scale(2.1)"/>
+        </g>
+        <ellipse cx="270" cy="306" rx="202" ry="11" fill="#051827" opacity=".7"/>
+        <g fill="var(--honey)">
+          <path d="M128 297q0-4 8-4h268q8 0 8 4v9H128Z"/>
+          <path d="M129 299h282v8q0 6-10 6H139q-10 0-10-6Z" fill="#bd7e48"/>
+          <path d="M162 302h51m9 0h14m89 4h31" stroke="#7e492f" stroke-width="2"/>
+        </g>
+      </svg>
+      <a class="home-feature-cover" href="{{ overview_url }}" aria-label="{{ pick.title }}">
+        {% include "partials/book_cover.html" with book=pick cover_sizes="(max-width: 560px) 30vw, 176px" %}
+      </a>
+    </div>
+    <header class="feature-top">
+      <span id="feature-label">{% include "partials/icon.html" with name="spark" %}{% t "platform.pick_label" %}</span>
+      <div class="feature-stops" role="group" aria-labelledby="feature-label" hidden></div>
+    </header>
+    <div class="home-feature-copy">
+      <h2 id="home-feature-title" aria-live="polite" aria-atomic="true"><a href="{{ overview_url }}">{{ pick.title }}</a></h2>
+      <p class="feature-author">{{ pick.author_name }} · {% if pick.genre %}{{ pick.genre.name }}{% else %}{% t "book.uncategorized" %}{% endif %}</p>
+      <p class="feature-blurb"{% if not pick.blurb %} hidden{% endif %}>{{ pick.blurb|truncatechars:150 }}</p>
+    </div>
+    <a class="btn btn-primary btn-lg" href="{{ read_url }}">{% t "reader_library.start_reading" %}{% include "partials/icon.html" with name="arrow" %}</a>
+  </section>
+{% endwith %}

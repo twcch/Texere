@@ -1,0 +1,161 @@
+/* 首頁與公開書櫃共用選書入口。分類貼紙隨分類配色，兩處排序不同也能辨識。 */
+:is(.genre-tile, .filter-chip) { --stamp-paper: var(--color-butter); }
+:is(.genre-tile, .filter-chip):has(> :is([data-genre="冒險"], [data-genre="推理"], [data-genre="懸疑"])) { --stamp-paper: var(--color-peach); }
+:is(.genre-tile, .filter-chip):has(> [data-genre="奇幻"]) { --stamp-paper: color-mix(in srgb, #ac8afe 25%, var(--color-surface)); }
+:is(.genre-tile, .filter-chip):has(> :is([data-genre="愛情"], [data-genre="言情"])) { --stamp-paper: color-mix(in srgb, #ff7b99 26%, var(--color-surface)); }
+:is(.genre-tile, .filter-chip):has(> [data-genre="武俠"]) { --stamp-paper: var(--color-mint); }
+:is(.genre-tile, .filter-chip):has(> [data-genre="都市"]) { --stamp-paper: var(--color-sky); }
+@media (prefers-reduced-motion: no-preference) {
+  .genre-stamp { transition: transform var(--motion-base) var(--ease-spring); }
+  :is(.genre-tile, .filter-chip):is(:focus-visible,:active) .genre-stamp { transform: translateY(-3px) rotate(-6deg); }
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  :is(.genre-tile, .filter-chip):hover .genre-stamp { transform: translateY(-3px) rotate(-6deg); }
+}
+
+/* 打孔小票是選書入口，瀏覽器支援原生對話框才會顯示。 */
+.ticket-button {
+  --punch: radial-gradient(circle at 0 50%,transparent 5px,#000 5.5px) left / 51% 100% no-repeat,
+           radial-gradient(circle at 100% 50%,transparent 5px,#000 5.5px) right / 51% 100% no-repeat;
+  position: relative; isolation: isolate; display: inline-flex; align-items: center; gap: 9px;
+  min-height: 48px; padding: 6px 19px 6px 14px; border: 0; background: transparent;
+  color: #21473d; font: 800 16px/1.3 var(--font-playful); letter-spacing: .05em;
+  filter: drop-shadow(0 3px 0 #183e37); cursor: pointer;
+}
+.ticket-button::before, .ticket-button::after {
+  content: ""; position: absolute; z-index: -1; inset: 0; border-radius: 9px;
+  background: #21473d; mask: var(--punch); -webkit-mask: var(--punch);
+}
+.ticket-button::after { inset: 2px; border-radius: 7px; background: #ffda70; }
+.ticket-button span { padding: 5px 0 5px 10px; border-left: 2px dashed #a6682194; }
+.ticket-button svg { flex: none; color: #ae452a; }
+.ticket-button:hover::after { background: #ffe89c; }
+.ticket-button:focus-visible { outline: 3px solid var(--color-primary); outline-offset: 5px; }
+.ticket-button:active { filter: none; }
+.home-hero .ticket-button { position: absolute; right: 2.5%; bottom: 7%; rotate: -7deg; }
+.home-hero .ticket-button:focus-visible { outline-color: #fff; }
+.ticket-button[hidden], .reading-ticket:not([open]), .ticket-actions .btn[hidden] { display: none; }
+body:has(.reading-ticket[open]) { overflow: hidden; }
+.reading-ticket {
+  --ticket-gold: #c48f3a;
+  width: min(540px,calc(100% - 32px)); max-width: none; max-height: 90dvh; margin: auto; padding: 0;
+  border: 2px solid var(--ticket-gold); border-radius: var(--radius-panel); color: var(--color-text);
+  background: var(--color-bg); box-shadow: 0 4px 0 #8f5521, 0 24px 80px #021b28a1;
+  overscroll-behavior: contain; overflow-wrap: anywhere;
+}
+.reading-ticket[open] { display: grid; grid-template-rows: auto minmax(0,1fr) auto; }
+.reading-ticket::backdrop { background: #0c2824a6; backdrop-filter: blur(4px); }
+/* 月光下的山線與票面分開裁切，長書介可獨立捲動，關閉與閱讀按鈕不會被推離視窗。 */
+.ticket-top {
+  position: relative; isolation: isolate; overflow: hidden; display: flex; align-items: center;
+  gap: 12px; min-height: 112px; padding: 14px 16px 14px 20px; color: #fff9df;
+  background: linear-gradient(106deg,#104c42 10%,#144651 58%,#193359 100%);
+}
+.ticket-top::after {
+  content: ""; position: absolute; inset: auto 0 0; height: 4px;
+  background: linear-gradient(105deg,#dea04a,#ffe68b 23%,#fff7ca 35%,#edb444 59%,#ffea93);
+}
+.ticket-scenery {
+  position: absolute; z-index: -1; pointer-events: none; right: 0; bottom: 3px; width: 46%; height: auto;
+  mask-image: linear-gradient(to right,transparent,#000 22%);
+}
+.ticket-top img {
+  flex: none; width: 56px; height: 56px; padding: 3px;
+  background: #fff4c9; border: 2px solid var(--honey); border-radius: 50%; outline: 1px dashed #ffe5a4; outline-offset: 3px;
+}
+.ticket-top > div { width: 42%; }
+.ticket-top h2 { color: inherit; margin: 0; font: 800 21px/1.5 var(--font-playful); }
+.ticket-top p { color: #daefe6; margin: 0; font-size: 14px; }
+.ticket-top form { align-self: flex-start; margin: 0 0 0 auto; }
+.ticket-top button { width: 44px; height: 44px; display: grid; place-items: center; color: inherit; border: 1px solid #ffffff63; border-radius: 50%; background: #102e3eaa; cursor: pointer; }
+.ticket-top button:hover { background: #306462; }
+.ticket-top button:focus-visible { outline: 3px solid var(--honey); outline-offset: 2px; }
+.ticket-selection {
+  overflow: auto; overscroll-behavior: contain; padding: 30px 30px 24px; scrollbar-width: thin;
+  background: radial-gradient(ellipse at top left, var(--color-butter), transparent 56%), var(--color-bg);
+}
+.ticket-work { display: grid; grid-template-columns: 30% minmax(0,1fr); align-items: center; gap: 32px; }
+.ticket-cover { position: relative; isolation: isolate; }
+.ticket-cover .book-cover { width: 100%; transform: rotate(-4deg); box-shadow: var(--cover-shadow); }
+.ticket-seal {
+  position: absolute; right: -9%; bottom: -4%; width: 46%; height: auto; rotate: 14deg;
+  filter: drop-shadow(0 2px 1px #672e1b42); pointer-events: none;
+}
+.ticket-copy { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.ticket-copy p { margin: 0; color: var(--color-text-2); font-size: 15px; }
+.ticket-copy .ticket-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; }
+.ticket-tags span { padding: 2px 10px; border-radius: var(--radius-pill); color: var(--color-ink); background: var(--color-mint); }
+.ticket-tags [data-ticket-genre] { background: var(--color-butter); color: var(--color-credit-text); }
+.ticket-copy h3 { margin: 0; font: 800 clamp(20px,5.5vw,28px)/1.35 var(--font-playful); }
+.ticket-copy h3 a { color: var(--color-text); text-decoration: none; }
+.ticket-copy h3 a:hover { text-decoration: underline; }
+.ticket-copy .ticket-stats { display: flex; flex-wrap: wrap; gap: 2px 10px; margin-top: 4px; font-size: 14px; color: var(--color-muted); }
+.ticket-stats .book-card-update { display: block; width: 100%; }
+.ticket-description { font-size: 16px; line-height: 1.8; margin: 24px 0 0; }
+.ticket-actions {
+  position: relative; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px;
+  padding: 22px 24px 24px;
+  background: repeating-linear-gradient(90deg,var(--ticket-gold) 0 7px, transparent 7px 13px) top / 100% 2px no-repeat, var(--color-butter);
+}
+.ticket-actions::before, .ticket-actions::after {
+  content: ""; position: absolute; top: -11px; width: 12px; height: 24px;
+  background: #113b40; border: 2px solid var(--ticket-gold);
+}
+.ticket-actions::before { left: 0; border-left: 0; border-radius: 0 12px 12px 0; }
+.ticket-actions::after { right: 0; border-right: 0; border-radius: 12px 0 0 12px; }
+.ticket-actions .btn { flex: 1 1 auto; padding-inline: 12px; border-radius: var(--radius-pill); min-height: 46px; }
+@media (max-width: 700px) {
+  .home-hero .ticket-button { bottom: auto; right: auto; left: 12px; top: 12px; rotate: -6deg; font-size: 14px; gap: 4px; padding: 4px 13px 4px 10px; min-height: 44px; }
+  .home-hero .ticket-button svg { width: 23px; height: 23px; }
+  .home-hero .ticket-button span { padding-left: 7px; }
+}
+@media (max-width: 530px) {
+  .ticket-top { padding: 14px 12px 42px 16px; gap: 10px; }
+  .ticket-top > div { flex: 1; }
+  .ticket-scenery { width: min(44%,168px); }
+  .ticket-top img { width: 38px; height: 38px; padding: 0; outline-offset: 2px; }
+  .ticket-top h2 { font-size: 18px; }
+  .ticket-top p { font-size: 12px; }
+  .ticket-selection { padding: 22px 18px 18px; }
+  .ticket-work { gap: 22px; }
+  .ticket-copy .ticket-stats { font-size: 13px; }
+  .ticket-cover .cover-title { --cover-title-size: 11px; }
+  .ticket-description { font-size: 15px; margin-top: 20px; }
+  .ticket-actions { padding: 16px 12px 20px; gap: 8px; }
+  .ticket-actions .btn { padding-inline: 8px; font-size: 14px; gap: 6px; }
+}
+@media (max-height: 500px) {
+  .reading-ticket[open] { display: block; }
+  .ticket-selection { overflow: visible; }
+  .ticket-top { min-height: auto; padding-block: 12px 16px; }
+  .ticket-scenery { display: none; }
+  .ticket-top > div { width: auto; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ticket-button { transition: translate var(--motion-base) var(--ease-spring), rotate var(--motion-base) var(--ease-spring); }
+  .ticket-button::after, .ticket-top button { transition: var(--transition-control); }
+  .ticket-button:active { translate: 0 2px; transition-duration: var(--motion-fast); }
+  .reading-ticket[open] { animation: ticket-enter var(--motion-base) var(--ease-spring); }
+  .reading-ticket[open]::backdrop { animation: ticket-dim var(--motion-base) var(--ease-out); }
+  .reading-ticket[open] .ticket-express { animation: ticket-arrive calc(1.6 * var(--motion-scene)) var(--ease-out); }
+  .reading-ticket[open] .book-cover { animation: ticket-cover-enter var(--motion-base) var(--ease-out); }
+  .reading-ticket[open] .ticket-seal { animation: ticket-stamp var(--motion-base) var(--ease-out) var(--motion-fast) backwards; }
+  .reading-ticket[open] .ticket-copy { animation: texere-rise var(--motion-base) var(--ease-out); }
+  .ticket-actions svg { transition: transform var(--motion-base) var(--ease-out); }
+  [data-ticket-redraw]:is(:hover,:focus-visible) svg { transform: rotate(-45deg); }
+  [data-ticket-read]:is(:hover,:focus-visible) svg { transform: translateX(3px); }
+  @keyframes ticket-dim { from { opacity: 0; } }
+  @keyframes ticket-arrive { from { transform: translateX(80px); } }
+  @keyframes ticket-stamp {
+    from { opacity: 0; transform: scale(1.42) rotate(-18deg); }
+    68% { opacity: 1; transform: scale(.9) rotate(2deg); }
+  }
+  @keyframes ticket-enter { from { transform: translateY(14px) rotate(-2deg); opacity: .45; } }
+  @keyframes ticket-cover-enter { from { opacity: .45; transform: translate(-6px, 8px) rotate(-12deg); } }
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .ticket-button:is(:hover,:focus-visible):not(:active) { translate: 0 -3px; rotate: -2deg; }
+}
+@media (forced-colors: active) {
+  .ticket-button { border: 2px solid ButtonText; background: ButtonFace; }
+}

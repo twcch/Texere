@@ -1,20 +1,117 @@
-{# 分類由後台管理，非預設名稱以書籤表示。 #}
-<svg class="ui-icon genre-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-  {% if name == "奇幻" %}
-    <path d="m10 3 2.3 6.7L19 12l-6.7 2.3L10 21l-2.3-6.7L1 12l6.7-2.3Z M19 2v5m-2.5-2.5h5M20 16v4m-2-2h4"/>
-  {% elif name == "科幻" %}
-    <circle cx="12" cy="12" r="7.5"/><path d="M4.6 13c-7 7.4-.7 8.2 9.1 2.4S25.6 4 17.8 6.5"/>
+{# 分類貼紙由旁邊的文字提供名稱，底色由容器決定。 #}
+<svg class="genre-stamp" data-genre="{{ name }}" width="64" height="64" viewBox="0 0 64 64" aria-hidden="true" fill="none" stroke="#20483f" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round">
+  {% if name == "__all__" %}
+    <g transform="rotate(5 32 47)">
+      <path fill="#51c7a9" d="M55 38H14a8 8 0 0 0 0 16h41l-2-8Z"/>
+      <path fill="#fff6d8" d="M54 42H20a4 4 0 0 0 0 8h34q-2-4 0-8Z" stroke-width="2"/>
+      <path fill="#ff806f" d="M39 46v13l4-3 4 3V46Z" stroke-width="2"/>
+    </g>
+    <path fill="#ffc251" d="m10 29 39-6c10-1 13 13 3 15l-40 5 1-7Z"/>
+    <path fill="#fff8de" d="m11 32 33-5a3.5 3.5 0 0 1 1 7l-33 5Z" stroke-width="2"/>
+    <g transform="rotate(6 30 20)">
+      <path fill="#ff8575" d="M50 12H15a7.5 7.5 0 0 0 0 15h35l-2-7Z"/>
+      <path fill="#fff8de" d="M49 16H21a3.5 3.5 0 0 0 0 7h28q-2-3 0-7Z" stroke-width="2"/>
+      <path stroke="#ffd6b8" d="m12 18 2-2"/>
+    </g>
+    <path fill="#ffe26c" d="m40 3 2.6 6.4L49 12l-6.4 2.6L40 21l-2.6-6.4L31 12l6.4-2.6Z" stroke-width="2.2"/>
+    <path d="M56 9v6m-3-3h6" stroke-width="2.2"/>
+  {% elif name == "奇幻" %}
+    <path fill="#826cce" d="M16 37C9 39 3 44 4 48c1 7 19 10 33 8 16-2 26-9 23-15-2-4-8-5-14-5Z"/>
+    <path fill="#bba1ff" d="M12 43c8-10 7-28 23-34 5-2 20-2 20 2 0 3-9 4-12 10-3 7 2 12 8 18-8 8-28 10-39 4Z"/>
+    <path fill="#947be2" stroke="none" d="M49 11C34 15 32 26 39 40l9-1c-11-14-9-22 1-28Z"/>
+    <path fill="#ff9471" d="M17 34q12 4 27-4l5 8q-17 11-36 5Z"/>
+    <path fill="#ffda58" d="m31 30 3 5 6 1-4 5 1 6-6-3-5 3 1-6-5-4 6-2Z" stroke-width="2.3"/>
+    <path stroke="#eedfff" d="M25 26q2-6 7-9M11 48l5 2"/>
+    <path fill="#ffda58" d="m12 9 2.4 6.5L21 18l-6.6 2.5L12 27l-2.5-6.5L3 18l6.5-2.5Z" stroke-width="2.2"/>
+    <path d="M54 22v7m-3.5-3.5h7" stroke-width="2.2"/>
   {% elif name == "冒險" %}
-    <circle cx="12" cy="12" r="9.5"/><path d="m16.5 7.5-2.8 6.2-6.2 2.8 2.8-6.2Z"/>
+    <g transform="rotate(-7 32 32)">
+      <path d="M24 15C24 1 40 1 40 15" stroke-width="4"/>
+      <rect x="5" y="32" width="54" height="20" rx="6" fill="#f29661"/>
+      <rect x="12" y="17" width="40" height="41" rx="10" fill="#52b697"/>
+      <rect x="17" y="36" width="30" height="17" rx="5" fill="#ffca61"/>
+      <path d="M18 42h28m-6 0v4" stroke-width="2.2"/>
+      <path fill="#95e4b8" d="M12 20h40v6c0 6-10 10-20 10s-20-4-20-10Z"/>
+      <path fill="#fff6d7" d="m25 31 7-8 7 8Z" stroke-width="2"/>
+      <rect x="9" y="10" width="46" height="13" rx="6.5" fill="#ff9866"/>
+      <path d="M16 14h29" stroke="#ffdab0"/>
+      <path fill="#ffe283" d="M19 10h5v15h-5zm21 0h5v15h-5Z" stroke-width="2.2"/>
+    </g>
+    <path fill="#ffe26c" d="m55 5 2 5 5 2-5 2-2 5-2-5-5-2 5-2Z" stroke-width="2.2"/>
+    <path d="M6 5v6m-3-3h6" stroke-width="2.2"/>
+  {% elif name == "愛情" or name == "言情" %}
+    <g transform="rotate(-11 32 34)">
+      <rect x="6" y="19" width="52" height="35" rx="6" fill="#ffbcb5"/>
+      <path fill="#fff0cf" d="m8 52 20-18q4-3 8 0l20 18q-2 2-5 2H13q-3 0-5-2Z"/>
+      <path fill="#fff9e7" d="M7 22q2-3 6-3h38q4 0 6 3L36 39q-4 3-8 0Z"/>
+      <path fill="#ff717b" d="M32 27c-8-10-25 1-10 14l10 7 10-7c15-13-2-24-10-14Z"/>
+      <path d="M23 32q0-3 3-3" stroke="#ffdbce" stroke-width="3.3"/>
+    </g>
+    <path fill="#ff93a9" d="M22 8c-3-6-12-1-6 5l8 5 4-8c2-6-5-8-6-2Z" stroke-width="2.2"/>
+    <path fill="#ffdb5d" d="m52 40 2.5 6.5L61 49l-6.5 2.5L52 58l-2.5-6.5L43 49l6.5-2.5Z" stroke-width="2.2"/>
+    <path d="M6 11v6m-3-3h6" stroke-width="2.2"/>
+  {% elif name == "科幻" %}
+    <path d="M23 10C11 9 3 14 5 25c3 16 32 36 47 31 8-2 8-10 5-16" stroke="#50b9b3" stroke-width="2.4"/>
+    <path fill="#ffbd42" d="M23 36Q8 36 5 58q22-3 23-18Z"/>
+    <path stroke="#fff8b8" stroke-width="4" d="m14 49 6-6"/>
+    <path fill="#ff8068" d="M31 21C15 18 9 25 7 34q9-2 15 2l6 6q4 6 2 15 17-5 13-24Z"/>
+    <path fill="#a7dbd1" d="m20 31-4 7 10 10 7-4Z"/>
+    <path fill="#fff8db" d="M18 30C26 11 45 4 58 6c2 14-6 32-24 40q-10-5-16-16Z"/>
+    <path fill="#ff7d6f" d="M39 10q10-5 19-4 1 9-4 19-11-4-15-15Z"/>
+    <circle cx="36" cy="28" r="7.5" fill="#72d6ef"/>
+    <path d="m33 27 2-2m12-14 6-1" stroke="#fff"/>
+    <path fill="#ffdc54" d="m14 4 2 5 5 2-5 2-2 5-2-5-5-2 5-2Z" stroke-width="2.1"/>
+    <path d="M54 42v7m-3.5-3.5h7" stroke-width="2.2"/>
   {% elif name == "武俠" %}
-    <path d="M9 12 18 3l3-1-1 4-9 9M5 10l9 9m-6-5-5 5 2 2 5-5"/>
+    <path fill="#ff816b" d="M13 48c10 10 14-8 27 3l-6 1 3 7c-9-7-16 7-26-6Z" stroke-width="2.3"/>
+    <path fill="#b1e7e5" d="M17 35 44 9l15-4-4 15-26 27Z"/>
+    <path fill="#f4fffb" stroke="none" d="M20 35 45 10l11-3-32 32Z"/>
+    <path d="M25 39 52 12" stroke-width="2"/>
+    <path fill="#6dc9ad" d="m18 35 10 10-14 13-9-9Z"/>
+    <path d="m12 42 2 12m4-15 2 11" stroke-width="2.3"/>
+    <path fill="#ffce59" d="M12 28q3-4 7 0l17 17q4 4 0 7c-4 3-7-5-15-9S8 33 12 28Z"/>
+    <circle cx="22" cy="42" r="5.3" fill="#53cbb0" stroke-width="2.4"/>
+    <circle cx="9" cy="55" r="5.5" fill="#ffc458"/>
+    <path fill="#ffe16a" d="m20 5 2.5 6.5L29 14l-6.5 2.5L20 23l-2.5-6.5L11 14l6.5-2.5Z" stroke-width="2.2"/>
+    <path d="M52 36v8m-4-4h8" stroke-width="2.4"/>
+  {% elif name == "懸疑" or name == "推理" %}
+    <path d="m39 39 9 9" stroke-width="11"/>
+    <g transform="rotate(-45 49 49)">
+      <rect x="42" y="39" width="14" height="24" rx="6" fill="#ff876a"/>
+      <path d="M43 45h12"/>
+      <path d="M47 50v6" stroke="#ffdbb7"/>
+    </g>
+    <circle cx="26" cy="26" r="21.5" fill="#ffcf60"/>
+    <circle cx="26" cy="26" r="16" stroke-width="2.3" fill="#a4e7f1"/>
+    <path d="M15 24q1-7 8-9" stroke="#fff" stroke-width="3.6"/>
+    <g transform="rotate(17 27 28)" fill="#20483f" stroke="none">
+      <path d="M21 33c0-3 4-7 6-7s6 4 6 7c0 4-4 2-6 2s-6 2-6-2Z"/>
+      <ellipse cx="20" cy="26" rx="2.3" ry="3"/>
+      <ellipse cx="27" cy="21" rx="2.5" ry="3.2"/>
+      <ellipse cx="34" cy="26" rx="2.3" ry="3"/>
+    </g>
+    <path fill="#ffe26c" d="m54 7 2 6 6 2-6 2-2 6-2-6-6-2 6-2Z" stroke-width="2.2"/>
+    <path d="M14 49v8m-4-4h8" stroke-width="2.2"/>
   {% elif name == "都市" %}
-    <path d="M2 21h20M4 21V4a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1v17m0-12h5a1 1 0 0 1 1 1v11M8 7h2M8 11h2M8 15h2"/>
-  {% elif name == "推理" or name == "懸疑" %}
-    <circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5.5 5.5M7 10.5A3.5 3.5 0 0 1 10.5 7"/>
-  {% elif name == "言情" or name == "愛情" %}
-    <path d="M12 21 3.8 13C-2 6.8 6.4-.3 12 6.4c5.6-6.7 14 .4 8.2 6.6Z"/>
+    <circle cx="46" cy="19" r="11" fill="#ffcb58"/>
+    <path stroke="#ff9960" d="M58 8 60 6M47 4v-2m12 25 2 1" stroke-width="2.4"/>
+    <path fill="#75d3c5" d="M20 55V16l18-6v45Z"/>
+    <path d="M30 12V5m-4 17 6-2m-6 9 6-2m-6 9 6-2m-6 9 6-2"/>
+    <path fill="#ff937b" d="M6 55V28a3 3 0 0 1 3-3h11q3 0 3 3v27Z"/>
+    <path d="M12 32h5m-5 7h5m-5 7h5" stroke="#fff4bc" stroke-width="3.2"/>
+    <path fill="#baaaed" d="M35 55V31q0-3 3-3h12q3 0 3 3v24Z"/>
+    <path d="M41 35v2m6-2v2m-6 5v2m6-2v2" stroke-width="3"/>
+    <path fill="#8fd984" d="M46 55c-5-5 0-11 4-10 3-9 15-3 10 4 2 4-1 6-4 6Z"/>
+    <path d="M3 55h57M8 10v8m-4-4h8" stroke-width="2.6"/>
   {% else %}
-    <path d="M5.5 4A1.5 1.5 0 0 1 7 2.5h10A1.5 1.5 0 0 1 18.5 4v17l-6.5-4-6.5 4Z"/>
+    <g transform="rotate(10 32 32)">
+      <rect x="12" y="7" width="40" height="50" rx="7" fill="#6bd0b1"/>
+      <path fill="#fff6dc" d="M51 46H18c-8 0-8 11 0 11h33q-3-5 0-11Z"/>
+      <path d="M20 8v37" stroke-width="2.3"/>
+      <path fill="#ff896c" d="M34 8v17l5-4 5 4V8Z" stroke-width="2.3"/>
+      <path d="M26 13v9m0 14v3" stroke="#c4ffe5"/>
+    </g>
+    <path fill="#ffdc58" d="m36 25 3.5 7.5 8.5 1-6 6 1.5 8-7.5-4-7.5 4 1.5-8-6-6 8.5-1Z" stroke-width="2.3"/>
+    <path d="M7 9v6m-3-3h6M59 36v6m-3-3h6" stroke-width="2.2"/>
   {% endif %}
 </svg>

@@ -1,0 +1,53 @@
+.library-banner h1 { margin: 0; }
+.library-sign { display: flex; align-items: center; gap: 7px; margin-bottom: 6px; font-size: 14px; font-weight: 700; color: var(--color-primary); }
+.library-sign svg { width: 17px; height: 17px; }
+.library-banner .page-lede, .library-position { margin: 8px 0 0; overflow-wrap: anywhere; }
+.library-position { display: flex; align-items: baseline; gap: 10px; }
+.library-position > * { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.library-position span { color: var(--color-text-2); font-size: 14px; }
+.library-banner-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 18px; }
+.library-banner-actions .btn { max-width: 100%; min-height: 46px; }
+.library-resume strong {
+  flex: auto; max-width: 12em; padding-left: 10px; border-left: 1px solid #ffffff70;
+  overflow: hidden; text-overflow: ellipsis; line-height: 1.45;
+}
+.library-edited { color: var(--color-muted); font-size: 13px; }
+.author-library .library-book-cover:focus-visible { outline-offset: 5px; }
+.author-library .book-reorder .order-button:not(:disabled):hover { background: var(--color-butter); }
+
+/* 首次使用和搜尋無結果維持相同的閱讀順序，各留一個明確的操作。 */
+.empty-state.shelf-empty {
+  padding: clamp(28px, 4vw, 46px) 20px;
+  background: var(--color-surface); border: 1px solid var(--color-divider);
+  box-shadow: 0 5px 0 var(--color-paper-stack), 0 6px 0 var(--color-paper-border);
+}
+.reading-day .shelf-empty { border: 0; box-shadow: none; padding-inline: 0; }
+.shelf-empty-mark {
+  display: grid; place-items: center; position: relative;
+  width: 74px; height: 74px; margin: 0 auto 18px; border-radius: 50%;
+  background: var(--color-peach); color: var(--color-ink); transform: rotate(-8deg);
+}
+.shelf-empty-mark svg { width: 39px; height: 39px; stroke-width: 1.7; }
+.shelf-empty-mark::before, .shelf-empty-mark::after {
+  content: ""; position: absolute; width: 24px; height: 30px; left: -24px; top: 5px;
+  background: var(--honey); clip-path: polygon(50% 0, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0 50%, 38% 38%);
+}
+.shelf-empty-mark::after { left: auto; right: -22px; top: auto; bottom: 0; transform: scale(.68); }
+.shelf-empty h2 { margin: 0 auto 8px; max-width: 25em; text-wrap: balance; }
+.shelf-empty p { color: var(--color-text-2); text-wrap: pretty; }
+
+@media (max-width: 940px) {
+  .library-resume strong { max-width: 9em; }
+  .library-banner-actions .btn { padding-inline: 12px; }
+}
+@media (max-width: 700px) {
+  .library-banner .page-lede { font-size: 14px; line-height: 1.6; }
+  .library-position { flex-wrap: wrap; gap: 2px 10px; }
+  .library-banner-actions { margin-top: 12px; }
+  .library-banner-actions .btn { padding-inline: 10px; white-space: normal; line-height: 1.4; font-size: 14px; }
+  .library-resume span { flex-shrink: 0; }
+  .library-resume strong { flex: 0 1 auto; max-width: none; padding-left: 7px; }
+}
+@media (max-width: 480px) {
+  .library-banner-actions .library-resume { flex: 1 1 160px; min-width: 0; }
+}

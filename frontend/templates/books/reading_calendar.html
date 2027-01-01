@@ -51,7 +51,8 @@
       {% include "partials/pagination.html" %}
       <p>{% t "reading_calendar.removal" %}</p>
     {% else %}
-      <div class="empty-state reader-library-empty">
+      <div class="empty-state shelf-empty">
+        <div class="shelf-empty-mark" aria-hidden="true">{% include "partials/icon.html" with name="book" %}</div>
         <h2>{% t "reading_calendar.empty" %}</h2>
         <a class="btn btn-primary" href="{% url 'books:shelf' %}">{% t "reader_library.discover" %}</a>
       </div>

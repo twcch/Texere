@@ -1,0 +1,6 @@
+{% load sitetext %}
+{% with base="images/editorial/cat-"|add:scene %}
+<button type="button" data-print="{{ scene }}" data-full="{% static_v base|add:'.webp' %}" aria-label="{% t label_key %}" aria-pressed="false">
+  <img data-src="{% static_v base|add:'-thumb.webp' %}" width="94" height="54" alt="">
+</button>
+{% endwith %}

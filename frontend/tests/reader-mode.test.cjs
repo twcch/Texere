@@ -110,7 +110,7 @@ test('swiping follows available chapter links, ignores scroll, edge gestures, se
 test('shelf preferences are shared, validated, keyboard-operable and work with storage blocked', () => {
   const key = 'texere.shelfLayout.v1', saved = new Map([[key, 'invalid']]);
   const window = element(), results = element(), controls = element();
-  const buttons = ['grid', 'list', 'compact'].map(layout => element({ layout }));
+  const buttons = ['grid', 'list', 'compact', 'shelf'].map(layout => element({ layout }));
   window.matchMedia = () => ({ matches: false });
   controls.querySelectorAll = () => buttons;
   const document = { querySelector: () => controls, getElementById: () => results };
@@ -120,9 +120,18 @@ test('shelf preferences are shared, validated, keyboard-operable and work with s
   assert.equal(results.dataset.layout, 'grid');
   buttons[2].fire('click');
   assert.equal(saved.get(key), 'compact');
+  buttons[2].fire('keydown', { key: 'ArrowRight', preventDefault() {} });
+  assert.equal(results.dataset.layout, 'shelf');
+  assert.equal(saved.get(key), 'shelf');
+  assert.equal(buttons[3].focusOptions.preventScroll, true);
+  assert.deepEqual(buttons.map(b => b.attributes['aria-pressed']), ['false', 'false', 'false', 'true']);
+  buttons[3].fire('keydown', { key: 'ArrowRight', preventDefault() {} });
+  assert.equal(results.dataset.layout, 'grid');
+  buttons[0].fire('keydown', { key: 'ArrowLeft', preventDefault() {} });
+  assert.equal(results.dataset.layout, 'shelf');
   saved.set(key, 'list');
   window.fire('storage', { key });
-  assert.deepEqual(buttons.map(b => b.attributes['aria-pressed']), ['false', 'true', 'false']);
+  assert.deepEqual(buttons.map(b => b.attributes['aria-pressed']), ['false', 'true', 'false', 'false']);
   localStorage.setItem = () => { throw Error('storage blocked'); };
   buttons[0].fire('click');
   assert.equal(results.dataset.layout, 'grid');
@@ -131,7 +140,7 @@ test('shelf preferences are shared, validated, keyboard-operable and work with s
 test('author books default to a list and remember a layout independently of reader shelves', () => {
   const readerKey = 'texere.shelfLayout.v1', saved = new Map([[readerKey, 'compact']]);
   const window = element(), results = element({ shelfScope: 'author' }), controls = element();
-  const buttons = ['grid', 'list', 'compact'].map(layout => element({ layout }));
+  const buttons = ['grid', 'list', 'compact', 'shelf'].map(layout => element({ layout }));
   window.matchMedia = () => ({ matches: false });
   controls.querySelectorAll = () => buttons;
   const document = { querySelector: () => controls, getElementById: () => results };
@@ -140,9 +149,11 @@ test('author books default to a list and remember a layout independently of read
   assert.equal(results.dataset.layout, 'list');
   buttons[0].fire('click');
   assert.equal(results.dataset.layout, 'grid');
+  buttons[3].fire('click');
+  assert.equal(saved.get('texere.authorShelfLayout.v1'), 'shelf');
   assert.equal(saved.get(readerKey), 'compact');
   results.dataset.layout = 'list';
   window.fire('pageshow', { persisted: true });
-  assert.equal(results.dataset.layout, 'grid');
-  assert.deepEqual(buttons.map(b => b.attributes['aria-pressed']), ['true', 'false', 'false']);
+  assert.equal(results.dataset.layout, 'shelf');
+  assert.deepEqual(buttons.map(b => b.attributes['aria-pressed']), ['false', 'false', 'false', 'true']);
 });

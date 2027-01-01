@@ -39,7 +39,7 @@
 .workspace-export-trigger svg { flex: none; }
 .workspace-export[open] .workspace-export-trigger { color: var(--color-primary); border-color: var(--color-primary); background: var(--workspace-surface); }
 .workspace-export[open] .workspace-export-chevron { transform: rotate(180deg); }
-.workspace-export-panel { position: absolute; inset: calc(100% + 10px) 0 auto auto; width: min(320px, calc(100vw - 36px)); max-height: calc(100dvh - 200px); overflow-y: auto; padding: 20px; display: grid; gap: 12px; border: 1px solid var(--workspace-line); border-radius: 12px; background: var(--workspace-surface); box-shadow: var(--shadow-lg); }
+.workspace-export-panel { position: absolute; inset: calc(100% + 10px) 0 auto auto; width: min(320px, calc(100vw - 36px)); max-height: calc(100dvh - 200px); overflow-y: auto; padding: 20px; display: grid; gap: 12px; border: 1px solid var(--color-line-strong); border-radius: var(--radius-panel); background: var(--workspace-surface); box-shadow: var(--shadow-lift); }
 .workspace-export-panel > label { font-size: 12px; font-weight: 600; }
 .workspace-export-panel .input { width: 100%; min-height: 44px; font-size: 14px; }
 .workspace-export-panel .workspace-help, .workspace-export-panel .workspace-error { margin: 0; font-size: 12px; line-height: 1.75; }
@@ -60,12 +60,13 @@
 /* 分頁固定一列，窄螢幕可水平滑動，studio.js 會把目前頁籤帶入可視範圍。 */
 .workspace-navigation { position: sticky; top: var(--nav-height); z-index: 20; background: var(--workspace-surface); border-bottom: 1px solid var(--workspace-line); }
 .workspace-tabs .subnav-inner { flex-wrap: nowrap; max-width: 1440px; padding: 6px var(--workspace-gutter); gap: 6px; overflow-x: auto; scrollbar-width: thin; }
-.workspace-tabs a { flex: none; gap: 7px; padding: 0 14px; min-height: 44px; font-size: var(--text-ui); white-space: nowrap; border-radius: var(--radius-md); }
+.workspace-tabs a { flex: none; gap: 7px; padding: 0 14px; min-height: var(--tap-min); font-size: var(--text-ui); white-space: nowrap; border-radius: var(--radius-control); }
 .workspace-tab-icon { width: 18px; height: 18px; flex: none; stroke-width: 1.8; }
 .workspace-tabs a.is-current {
   color: var(--color-ink); background: var(--color-mint); font-weight: 800;
-  box-shadow: inset 0 0 0 1.5px var(--color-outline);
+  box-shadow: inset 0 -3px var(--color-primary);
 }
+.workspace-tabs a.is-current .workspace-tab-icon { color: var(--color-primary); stroke-width: 2.1; }
 .workspace-tabs a:focus-visible { outline-offset: -4px; }
 .workspace-mobile-controls { display: none; }
 
@@ -80,8 +81,8 @@
 .workspace-shell .studio-grid[data-tab="book"] { grid-template-columns: 250px minmax(0, 1fr); }
 .workspace-shell .workspace-editor, .workspace-shell .studio-settings, .workspace-shell .studio-book {
   min-width: 0; padding: 28px clamp(22px, 2.5vw, 40px); min-height: 65vh;
-  border: 1.5px solid var(--color-line-strong); border-radius: var(--radius-lg);
-  background: var(--color-paper); box-shadow: var(--shadow-sm);
+  border: 1px solid var(--color-line-strong); border-radius: var(--radius-panel);
+  background: var(--color-paper); box-shadow: var(--shadow-panel);
 }
 .workspace-shell .workspace-editor, .workspace-shell .studio-book {
   box-shadow: 0 4px 0 -1px var(--color-paper-stack), 0 5px 0 -1px var(--color-line-strong);
@@ -99,14 +100,15 @@
 .workspace-book-export .workspace-export-trigger { width: 100%; justify-content: center; }
 .workspace-book-export .workspace-export-panel { inset: calc(100% + 8px) auto auto 0; width: 100%; }
 .workspace-shell [data-book-toc] { display: grid; gap: 4px; }
-.workspace-shell .toc-toggle { min-width: 36px; min-height: 36px; }
+.workspace-shell .toc-toggle { min-width: 40px; min-height: 40px; border-color: var(--color-line-strong); border-radius: var(--radius-control); color: var(--color-primary); font-size: 18px; }
+.workspace-shell .toc-toggle:hover { border-color: var(--color-accent-200); background: var(--color-primary-soft); }
 .workspace-book-title { overflow-wrap: anywhere; }
 .workspace-book-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
 .workspace-book-tags .tag, .workspace-chapter-item-head .tag { min-height: 23px; max-width: 100%; padding: 3px 7px; font-size: var(--text-meta); white-space: normal; overflow-wrap: anywhere; line-height: 1.4; }
 .workspace-shell [data-chapter-list], .workspace-shell .entity-list { display: grid; gap: 5px; }
 /* 章節沿路線排列，卷標、折疊項目與最後一章都會截斷連線。 */
 .workspace-shell [data-chapter-item] {
-  position: relative; display: grid; gap: 3px; border-radius: var(--radius-md);
+  position: relative; display: grid; gap: 3px; border-radius: var(--radius-control);
   padding: 11px 12px 11px 34px; cursor: pointer; text-decoration: none; color: inherit;
 }
 .workspace-shell [data-chapter-item]::before {
@@ -119,8 +121,7 @@
 }
 .workspace-chapter-item-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .workspace-chapter-name { font: 700 15px/1.5 var(--font-body); overflow-wrap: anywhere; }
-.workspace-shell [data-chapter-item][aria-current="page"] { background: var(--color-mint); }
-.workspace-shell [data-chapter-item][aria-current="page"]::before { border-color: var(--forest); background: var(--honey); }
+.workspace-shell [data-chapter-item][aria-current="page"]::before { border-color: var(--color-primary); background: var(--honey); }
 .workspace-chapter-header .kicker::before {
   content: ''; display: inline-block; vertical-align: -.14em; width: .74em; height: 1.05em;
   margin-right: .55em; background: currentColor; clip-path: polygon(0 0,100% 0,100% 100%,50% 78%,0 100%);
@@ -129,17 +130,19 @@
 .workspace-shell [data-chapter-item][aria-current="page"] .workspace-chapter-name { color: var(--color-primary); }
 .workspace-shell #add-chapter-btn { margin-top: 12px; border: 1px solid var(--color-line-strong); color: var(--color-primary); font-size: var(--text-ui); }
 .workspace-shell .workspace-list h6 { font: 700 16px/1.6 var(--font-body); margin: 0; }
-.workspace-shell [data-chapter-item]:hover, .workspace-shell .entity-item:hover { background: var(--workspace-surface); }
+.workspace-shell :is([data-chapter-item], .entity-item, .toc-item):hover { background: var(--workspace-surface); }
 .workspace-shell .workspace-list :focus-visible { outline-offset: -3px; }
-.workspace-shell .entity-item { min-height: 54px; padding: 13px 11px; }
-.workspace-shell .entity-item.is-current { background: var(--color-mint); }
+.workspace-shell .entity-item { min-height: 54px; padding: 13px 12px; border-radius: var(--radius-control); }
+.workspace-shell [data-chapter-item][aria-current="page"], .workspace-shell .entity-item.is-current, .workspace-shell .toc-item.is-current {
+  background: var(--color-mint); color: var(--color-ink); box-shadow: inset 4px 0 var(--color-primary);
+}
 .workspace-shell .entity-item.is-current .entity-item-name { color: var(--color-primary); }
 .workspace-shell .entity-item-sub { opacity: 1; color: var(--workspace-muted); font-size: var(--text-meta); }
 .workspace-shell .workspace-models, .workspace-shell .workspace-book-extras, .workspace-shell .studio-settings-aside {
   min-width: 0; padding: 20px 16px; border: 1px solid var(--workspace-line); border-radius: var(--radius-lg); background: var(--workspace-surface);
 }
 .workspace-help { color: var(--workspace-muted, var(--color-muted)); font-size: var(--text-sm); line-height: 1.7; margin: 8px 0 14px; }
-.workspace-model-link { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 44px; padding: 8px 12px; border-radius: var(--radius-md); border: 1.5px solid var(--color-line-strong); background: var(--workspace-surface); font-size: var(--text-ui); font-weight: 700; line-height: 1.6; color: var(--color-primary); margin-bottom: 14px; overflow-wrap: anywhere; text-decoration: none; }
+.workspace-model-link { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 44px; padding: 8px 12px; border-radius: var(--radius-control); border: 1px solid var(--color-line-strong); background: var(--workspace-surface); font-size: var(--text-ui); font-weight: 700; line-height: 1.6; color: var(--color-primary); margin-bottom: 14px; overflow-wrap: anywhere; text-decoration: none; }
 .workspace-model-link::after { content: ""; flex: none; width: 7px; height: 7px; border-top: 1.5px solid; border-right: 1.5px solid; transform: rotate(45deg); }
 .workspace-model-link:hover { border-color: var(--color-primary); }
 .workspace-cost-details { min-width: 0; border-top: 2px dashed var(--color-line-strong); padding-top: 12px; }
@@ -164,7 +167,7 @@
 .workspace-danger-title { margin: 0; font: 600 12px/1.5 var(--font-body); color: var(--workspace-muted); }
 .workspace-shell .field > label, .workspace-shell .field-label { font-size: var(--text-ui); line-height: 1.6; }
 .workspace-shell .input { min-width: 0; background-color: var(--workspace-surface); }
-.workspace-shell .input:focus { border-color: var(--color-primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-primary) 10%, transparent); }
+.workspace-shell .input:focus { border-color: var(--color-primary); box-shadow: var(--focus-halo); }
 .workspace-shell textarea.input:not(.workspace-content-editor) { font-family: var(--font-body); font-size: 16px !important; line-height: 1.8 !important; }
 .workspace-shell .detail-hint, .workspace-shell .entity-note { opacity: 1; color: var(--workspace-muted); font-size: 12px; }
 .workspace-shell .detail-title { opacity: 1; color: var(--color-text); font: 600 14px/1.6 var(--font-body); }
@@ -210,9 +213,34 @@
 .workspace-shell .toc-sticky { top: calc(var(--nav-height, 72px) + 68px); max-height: calc(100vh - var(--nav-height, 72px) - 100px); }
 .workspace-dialog .btn-danger { border-color: var(--color-danger, #a03a2a); color: var(--color-danger, #a03a2a); }
 
-/* 瀏覽全文的字級按鈕。閱讀頁的在 reader-platform.css。 */
-.reading-controls { display: flex; gap: 4px; border: 1px solid var(--color-divider); border-radius: 9px; padding: 3px; background: var(--color-surface); }
-.reading-controls .btn { min-width: 40px; min-height: 36px; padding: 4px 8px; font-family: var(--font-reading, var(--font-heading)); }
+/* 全文預覽和閱讀器的字級增減鍵共用連接式外觀。 */
+.reading-controls { display: flex; }
+.reading-controls .btn {
+  min-width: var(--tap-min); min-height: var(--tap-min); padding: 4px 8px; font-family: var(--font-reading);
+  border: 1px solid var(--color-line-strong); border-radius: var(--radius-control) 0 0 var(--radius-control);
+}
+.reading-controls .btn:last-child { border-left: 0; border-radius: 0 var(--radius-control) var(--radius-control) 0; }
+
+/* 只有控制項與展開的面板參與動態，避免編輯或翻閱時正文位移。 */
+@media (prefers-reduced-motion: no-preference) {
+  .workspace-model-link, .workspace-savebar, .workspace-shell :is([data-chapter-item], .toc-toggle, [data-model-card]) {
+    transition: var(--transition-control);
+  }
+  .workspace-export-chevron, .workspace-tab-icon { transition: transform var(--motion-base) var(--ease-out); }
+  .workspace-tabs a.is-current .workspace-tab-icon { transform: translateY(-1px); }
+  .workspace-export[open] .workspace-export-panel, .workspace-cost-details[open] .workspace-cost-info {
+    animation: texere-unfold var(--motion-base) var(--ease-out);
+  }
+  .workspace-savebar[data-save-state="saved"]::before { animation: workspace-saved var(--motion-scene) var(--ease-out); }
+  @keyframes workspace-saved {
+    0% { transform: scale(.7); }
+    40% { transform: scale(1.45); }
+    100% { transform: scale(1); }
+  }
+}
+@media (max-width: 1024px) and (prefers-reduced-motion: no-preference) {
+  .workspace-nav-open > .workspace-list:not([hidden]) { animation: texere-unfold var(--motion-base) var(--ease-out); }
+}
 
 @media (min-width: 1025px) {
   .workspace-shell .studio-grid.toc-closed[data-tab="book"] { grid-template-columns: 64px minmax(0, 1fr); }
@@ -245,9 +273,10 @@
   .workspace-mobile-controls > label { flex: none; font-size: var(--text-meta); color: var(--workspace-muted); }
   .workspace-mobile-controls select { min-width: 0; flex: 1; width: auto; font-size: 13px; min-height: 38px; padding: 7px 28px 7px 10px; }
   .workspace-mobile-controls .btn { flex: none; min-height: 38px; padding: 6px 10px; font-size: 12px; }
+  .workspace-mobile-controls .btn[aria-expanded="true"] { border-color: var(--color-primary); background: var(--color-mint); color: var(--color-ink); }
   .workspace-shell .studio-grid, .workspace-shell .studio-grid[data-tab] { display: flex; flex-direction: column; gap: 14px; padding: 14px clamp(10px, 3vw, 24px) 32px; }
   .workspace-shell .studio-grid > * { width: 100%; }
-  .workspace-shell .workspace-list { max-height: 48vh; overflow: auto; padding: 12px; background: var(--workspace-surface); border-radius: var(--radius-lg); }
+  .workspace-shell .workspace-list { max-height: 48vh; overflow: auto; padding: 12px; background: var(--workspace-surface); border: 1px solid var(--color-line-strong); border-radius: var(--radius-panel); box-shadow: var(--shadow-panel); }
   .workspace-shell .workspace-list[data-tab-panel="write"] { position: static; max-height: 48vh; }
   .workspace-shell .workspace-list[data-tab-panel="book"] { position: static; max-height: 48vh; }
   .workspace-shell .workspace-list[data-tab-panel="book"] .toc-sticky { max-height: none; }

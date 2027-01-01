@@ -6,19 +6,22 @@
 {% endblock %}
 {% block content %}
 <main class="account-ui account-page">
-  <header class="account-intro">
-    <div class="kicker">{% t "account.kicker" %}</div>
-    <h1>{% t "account.title" %}</h1>
-    <p class="account-lede">{% t "account.lede" %}</p>
+  <header class="account-intro passport">
+    <div class="passport-copy">
+      <div class="kicker">{% t "account.kicker" %}</div>
+      <h1>{% t "account.title" %}</h1>
+      <p class="account-lede">{% t "account.lede" %}</p>
+    </div>
+    {% include "partials/passport_counter.html" only %}
   </header>
   <nav class="account-jump-nav" aria-label="{% t 'ui.account_navigation' %}">
-    <a href="#account-profile">{% t "account.profile_title" %}</a>
-    <a href="#account-avatar">{% t "account.avatar_title" %}</a>
-    <a href="#account-password">{% t "account.password_title" %}</a>
+    <a href="#account-profile">{% include "partials/icon.html" with name="pen" %}{% t "account.profile_title" %}</a>
+    <a href="#account-avatar">{% include "partials/icon.html" with name="user" %}{% t "account.avatar_title" %}</a>
+    <a href="#account-password">{% include "partials/icon.html" with name="settings" %}{% t "account.password_title" %}</a>
     <a href="{% url 'accounts:devices' %}">{% t "security.devices" %}{% include "partials/icon.html" with name="chevron-right" %}</a>
     <a href="{% url 'accounts:recovery_setup' %}">{% t "recovery.title" %}{% include "partials/icon.html" with name="chevron-right" %}</a>
-    <a href="#payment-orders">{% t "account.orders_title" %}</a>
-    <a href="#account-lifecycle">{% t "account.lifecycle_title" %}</a>
+    <a href="#payment-orders">{% include "partials/icon.html" with name="tasks" %}{% t "account.orders_title" %}</a>
+    <a href="#account-lifecycle">{% include "partials/icon.html" with name="notebook" %}{% t "account.lifecycle_title" %}</a>
   </nav>
   <div class="account-layout">
     <aside class="account-surface account-sidebar" aria-labelledby="account-summary-title">

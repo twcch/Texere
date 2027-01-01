@@ -2,7 +2,7 @@
 {% catalog_book_url book overview=True as overview_url %}
 {% catalog_book_url book as read_url %}
 {# 作品卡：compact（首頁書列）是直式封面卡，其他列表是左封面右文字的橫式卡；兩種共用同一份標記。 #}
-<article class="card public-book{% if compact %} public-book-compact{% endif %}">
+<article class="card public-book{% if compact %} public-book-compact{% endif %}"{% if rail_id == 'home-updated' and book.blurb %} data-ticket-blurb="{{ book.blurb|truncatechars:150 }}"{% endif %}>
   <a class="book-cover-stage" href="{{ overview_url }}" aria-label="{{ book.title }}" tabindex="-1">
     {% include "partials/book_cover.html" %}
   </a>

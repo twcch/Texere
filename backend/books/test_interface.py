@@ -1,5 +1,6 @@
 """搜尋、續寫入口與可設定頁尾的畫面契約。"""
 import re
+from datetime import timedelta
 from importlib import import_module
 
 from django.contrib.auth import get_user_model
@@ -42,11 +43,22 @@ class LibraryDiscoveryTests(TestCase):
         response = self.client.get(reverse("books:my_books"), {"q": " 星河 ", "state": "finished"})
         self.assertEqual(list(response.context["books"]), [self.finished])
         self.assertFalse(response.context["ordering_enabled"])
+        self.assertIsNone(response.context["latest_book"])
         self.assertContains(response, 'data-ordering-enabled="false"')
         self.assertContains(response, "data-shelf-layout")
         self.assertNotContains(response, "data-book-move=")
         self.assertContains(response, 'value="星河"')
         self.assertNotContains(response, self.private.title)
+
+    def test_resume_link_uses_latest_update_even_after_custom_reordering(self):
+        Book.objects.filter(pk=self.first.pk).update(
+            sort_order=2, updated_at=self.finished.updated_at + timedelta(minutes=1),
+        )
+        self.client.force_login(self.author)
+        response = self.client.get(reverse("books:my_books"))
+        self.assertEqual(list(response.context["books"]), [self.finished, self.first])
+        self.assertEqual(response.context["latest_book"], self.first)
+        self.assertContains(response, f'library-resume" href="{reverse("books:studio", args=[self.first.pk])}"')
 
     def test_library_card_actions_place_buttons_before_text_links(self):
         publish_chapters(Chapter.objects.create(book=self.first, status=Chapter.Status.DONE, content="已完成正文"))
@@ -78,7 +90,8 @@ class LibraryDiscoveryTests(TestCase):
         self.assertEqual(set(response.context["books"]), {self.first, self.finished})
         self.assertTrue(response.context["ordering_enabled"])
         self.assertContains(response, 'data-shelf-scope="author"')
-        self.assertContains(response, 'aria-controls="shelf-results"', count=3)
+        for mode in ("grid", "list", "compact", "shelf"):
+            self.assertContains(response, f'data-layout="{mode}" aria-controls="shelf-results"', count=1)
         self.assertContains(response, 'id="shelf-results"', count=1)
         self.assertContains(response, 'data-book-item=', count=2)
         self.assertContains(response, 'data-book-grip', count=2)

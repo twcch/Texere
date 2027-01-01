@@ -7,32 +7,96 @@
 
 /* 桌面封面跨兩列，窄畫面只和書名並排。章數連到目錄。 */
 .book-detail-hero {
+  --jacket: #15483e;
+  --jacket-light: #60c89585;
+  position: relative; isolation: isolate; overflow: hidden;
   display: grid; grid-template-columns: 214px minmax(0, 1fr); align-items: center;
   gap: 22px clamp(28px, 5vw, 76px); padding: 36px clamp(32px, 5vw, 72px);
-  border-radius: var(--radius-panel); background: var(--forest); color: var(--ink-on-forest);
-  outline: 1px solid #ffcf5970; outline-offset: -9px; box-shadow: var(--shadow-sm);
+  border-radius: var(--radius-panel); color: var(--ink-on-forest);
+  background:
+    radial-gradient(ellipse 310px 440px at 12% 35%, var(--jacket-light), transparent 76%),
+    linear-gradient(125deg, var(--jacket) 31%, #0a232b 96%);
+  outline: 1px solid #ffdc8aba; outline-offset: -9px;
+  box-shadow: inset 0 0 0 2px #183537, 0 4px 0 #102f34, var(--shadow-md);
+}
+/* 用書封圖庫既有的色系印製票面，自訂封面保留深綠底。 */
+.book-detail-hero:has(.cover-clay:not([data-cover-key="upload"])) { --jacket: #633c48; --jacket-light: #ffb88975; }
+.book-detail-hero:has(.cover-sand:not([data-cover-key="upload"])) { --jacket: #5b4225; --jacket-light: #ffcd7785; }
+.book-detail-hero:has(.cover-ink:not([data-cover-key="upload"])) { --jacket: #283962; --jacket-light: #ae99ff91; }
+/* 封面延伸為票面背景。文字區保留深色底，列車和印章留在右側。 */
+.publication-journey {
+  position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background: radial-gradient(ellipse at 85% 90%,var(--jacket-light),transparent 40%);
+}
+.publication-journey img {
+  position: absolute; right: 0; width: 74%; height: 100%; object-fit: cover; object-position: 50% 42%;
+  mask-image: linear-gradient(90deg,transparent,#0002 35%,#0002 71%,#0009 82%,#000c);
+}
+.publication-journey svg {
+  position: absolute; right: 0; bottom: 0; width: 41%; height: auto;
+  mask-image: linear-gradient(90deg,transparent,#000 33%);
+}
+.book-detail-summary, .book-detail-info { text-shadow: 0 1px 5px #06122199; }
+.book-detail-actions { text-shadow: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .journey-train { animation: journey-arrive 1.7s var(--ease-out); }
+  @keyframes journey-arrive { from { transform: translateX(-164px); } }
 }
 /* 寬螢幕的票根獨立於書名、狀態和操作，長標題仍可換行。 */
 @media (min-width: 1110px) {
-  .book-detail-hero { position: relative; padding-right: 218px; }
+  .book-detail-hero { padding-right: 218px; }
   .book-detail-hero::before {
-    content: ""; position: absolute; inset: 9px 178px 9px auto;
-    border-left: 2px dashed #ffffff47; pointer-events: none;
+    content: ""; position: absolute; inset: 0 0 0 auto; width: 190px; pointer-events: none;
+    mask-image: linear-gradient(#000 44%,transparent 61%,transparent 92%,#000);
+    background:
+      radial-gradient(circle at 11px 0, var(--color-bg) 10px, transparent 11px),
+      radial-gradient(circle at 11px 100%, var(--color-bg) 10px, transparent 11px),
+      repeating-linear-gradient(#ffe5a894 0 6px, transparent 6px 12px) 10px center / 2px 100% no-repeat,
+      repeating-linear-gradient(135deg, #fff2be0c 0 1px, transparent 1px 6px) right / 178px 100% no-repeat;
   }
   .book-detail-hero::after {
-    content: ""; position: absolute; right: 44px; top: 50%; width: 98px; height: 98px;
-    border-radius: 50%; background: #fff3c6 url("../images/mark.svg") center / 78% no-repeat;
-    border: 4px solid var(--forest); box-shadow: 0 0 0 2px var(--honey);
-    outline: 2px dashed var(--honey); outline-offset: 7px;
-    transform: translateY(-50%) rotate(12deg); pointer-events: none;
+    content: ""; position: absolute; right: 44px; top: 26%; width: 96px; height: 96px;
+    border-radius: 50%; background: url("../images/mark.svg") center / 78% no-repeat,
+      linear-gradient(135deg,#ffaa30,#fff3c6 44%,#ffe399 76%,#eca243);
+    border: 4px solid var(--forest); box-shadow: 0 0 0 2px #ffe599, 0 0 0 10px #103b3f, 0 5px 18px 9px #071c2866;
+    outline: 2px dashed var(--honey); outline-offset: 6px;
+    transform: translateY(-50%) rotate(10deg); pointer-events: none;
   }
 }
-.book-detail-cover { grid-row: span 2; width: 100%; overflow: visible; background: none; box-shadow: 6px 12px 26px -4px #031411a6, 1px 2px 4px #0004; }
-.book-detail-cover .book-cover { --cover-title-size: 18px; }
+@media (max-width: 1109px) {
+  /* 窄畫面將橋面排在操作列下方，車窗沿著票底行進。 */
+  .book-detail .book-detail-hero { padding-bottom: 98px; }
+  .publication-journey img { width: 100%; mask-image: linear-gradient(#0003,transparent 50%,#0002 72%,#000a); }
+  .publication-journey svg {
+    width: min(100%, 388px);
+    mask-image: linear-gradient(transparent 32%, #000 53%), linear-gradient(90deg, transparent, #000 20%);
+    mask-composite: intersect;
+  }
+  .publication-journey::after {
+    content: ""; position: absolute; inset: auto 311px 52px 0; height: 7px;
+    background: #102735; border-block: 2px solid #ffd78b;
+  }
+}
+@media (max-width: 434px) {
+  .publication-journey svg { mask-image: linear-gradient(transparent 32%, #000 53%); }
+  .publication-journey::after { display: none; }
+}
+.book-detail-cover { grid-row: span 2; width: 100%; }
+.book-detail-cover .book-cover {
+  --cover-title-size: 18px; --cover-cast: 7px 17px 24px -5px #031411c2;
+  transform: perspective(950px) rotateY(-9deg) rotateZ(-3deg);
+}
+/* 寬畫面才在書封四周印上燙金星軌，避免遮住書名。 */
+@media (min-width: 961px) {
+  .book-detail-cover::before {
+    content: ""; position: absolute; inset: -8% -24%; pointer-events: none;
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 320 375' fill='%23ffdd86'%3E%3Cpath d='M38 30Q38 45 51 47Q38 49 38 64Q36 49 24 47Q36 45 38 30M286 276Q286 296 302 298Q286 300 286 319Q284 300 269 298Q284 296 286 276M305 260Q305 270 313 271Q305 272 305 282Q303 272 296 271Q303 270 305 260'/%3E%3Ccircle cx='23' cy='68' r='3'/%3E%3Ccircle cx='49' cy='20' r='2'/%3E%3Ccircle cx='302' cy='309' r='2'/%3E%3Cellipse cx='160' cy='188' rx='160' ry='116' transform='rotate(-43 160 188)' fill='none' stroke='%23ffebad' stroke-opacity='.6' stroke-dasharray='5 6'/%3E%3C/svg%3E") center / contain no-repeat;
+  }
+}
 .book-detail-summary { display: grid; align-self: end; gap: 10px; min-width: 0; }
 .book-detail-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .book-detail-chips .tag { background: #ffffff1f; color: var(--ink-on-forest); }
-.book-detail-chips .book-detail-genre { background: none; border: 1px solid #f5cd7980; color: var(--honey); white-space: normal; overflow-wrap: anywhere; }
+.book-detail-chips .book-detail-genre { background: #ffe3a0; color: #283c32; text-shadow: none; white-space: normal; overflow-wrap: anywhere; }
 .book-detail-summary h1 { margin: 0; color: var(--ink-on-forest); font: 700 clamp(30px, 3.5vw, 42px)/1.4 var(--font-playful); letter-spacing: .03em; overflow-wrap: anywhere; text-wrap: balance; }
 .book-detail-author { margin: 0; color: #c6ded0; font-size: 16px; overflow-wrap: anywhere; }
 .book-detail-author a, .book-detail-summary .catalog-work-tags a, .book-detail-facts a { color: var(--honey); font-weight: 700; text-decoration: none; }
@@ -52,41 +116,88 @@
 .book-detail-actions .book-detail-start { background: var(--honey); color: var(--forest); border-color: transparent; box-shadow: 0 3px 0 #b27926; }
 .book-detail-actions .book-detail-start:hover { background: #ffdf9e; }
 .book-detail-actions .book-detail-start:active { box-shadow: none; }
-.book-detail-actions .btn-secondary { color: var(--ink-on-forest); border-color: #ffffff80; background: transparent; box-shadow: none; }
-.book-detail-actions .btn-secondary:is(:hover, [aria-pressed="true"]) { background: #ffffff1c; }
+.book-detail-actions .btn-secondary { color: var(--ink-on-forest); border-color: #ffffff80; background: #0a232b88; box-shadow: none; }
+.book-detail-actions .btn-secondary:is(:hover, [aria-pressed="true"]) { background: #184d45; border-color: var(--honey); color: #ffe493; }
 .book-detail-hero :is(a, button):focus-visible { outline: 3px solid var(--honey); outline-offset: 3px; }
 
 /* — 簡介、目錄與右欄 — */
 .book-detail-sections { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 32px; }
 .book-detail-main { display: flex; flex: 999 1 560px; flex-direction: column; gap: 32px; min-width: 0; }
 .book-detail-aside { display: flex; flex: 1 1 300px; flex-direction: column; gap: 20px; min-width: 0; }
-.book-detail-sections h2 { margin: 0; color: var(--color-ink); font: 700 23px/1.45 var(--font-playful); letter-spacing: .03em; }
+.book-detail-sections h2 {
+  display: flex; align-items: center; gap: 10px;
+  margin: 0; color: var(--color-ink); font: 700 23px/1.45 var(--font-playful); letter-spacing: .03em;
+}
+.book-detail-sections h2 .ui-icon {
+  flex: none; width: 36px; height: 36px; padding: 6px; border-radius: 50%;
+  background: var(--color-butter); color: var(--color-ink); box-shadow: var(--edge-sm);
+}
+#book-contents-title .ui-icon { background: var(--color-mint); }
 .book-detail-synopsis { min-width: 0; }
 .book-detail-blurb { max-width: 40em; margin-top: 12px; color: var(--color-text-2); font: 500 18px/2 var(--font-reading); overflow-wrap: anywhere; }
 .book-detail-blurb p { margin: 0; }
 .book-detail-blurb p + p { margin-top: 14px; }
 .book-detail-section-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
 .book-detail-section-heading > span { color: var(--color-muted); font-size: 15px; }
-.book-detail-chapters { margin: 0; padding: 0; border-block: 1px solid var(--color-line-strong); list-style: none; }
-.book-detail-chapters li { min-width: 0; }
-.book-detail-chapters li + li { border-top: 1px solid var(--color-divider); }
-.book-detail-chapters a { display: flex; align-items: center; gap: 14px; min-height: 56px; padding: 6px 12px; color: var(--color-text); text-decoration: none; }
+.book-detail-chapters {
+  margin: 0; padding: 0; list-style: none; background: var(--color-surface);
+  border: 1px solid var(--color-divider); border-radius: var(--radius-lg); box-shadow: var(--edge);
+}
+.book-detail-chapters li {
+  --stop-x: 32px; --track: var(--color-accent-400);
+  position: relative; min-width: 0;
+}
+.book-detail-chapters li + li::before {
+  content: ""; position: absolute; inset: 0 18px auto calc(var(--stop-x) + 32px);
+  border-top: 1px dashed var(--color-divider); pointer-events: none;
+}
+.book-detail-chapters a {
+  display: flex; align-items: center; gap: 16px; min-height: 60px;
+  padding: 8px 16px; color: var(--color-text); text-decoration: none;
+}
+.book-detail-chapters li:first-child a { border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
+.book-detail-chapters li:last-child a { border-bottom-left-radius: var(--radius-lg); border-bottom-right-radius: var(--radius-lg); }
+.book-detail-chapters a::before {
+  content: ""; position: absolute; inset: 0 auto 0 calc(var(--stop-x) - 2px); width: 4px;
+  border-inline: 1px solid var(--track); pointer-events: none;
+}
+.book-detail-chapters li:first-child a::before { top: 50%; }
+.book-detail-chapters li:last-child a::before { bottom: 50%; }
 .book-detail-chapters a:is(:hover, :focus-visible) { color: var(--color-primary); background: var(--color-primary-soft); }
 .book-detail-chapter-number {
-  display: inline-grid; place-items: center; flex: 0 0 auto; min-width: 32px; height: 32px; padding: 0 6px;
-  color: var(--color-ink); background: var(--color-mint); border-radius: var(--radius-pill); font: 800 15px/1 var(--font-display);
+  position: relative; display: inline-grid; place-items: center; flex: none; min-width: 32px; height: 32px; padding: 0 6px;
+  color: var(--color-ink); background: var(--color-mint); border: 2px solid var(--track);
+  border-radius: var(--radius-pill); font: 800 14px/1 var(--font-display);
 }
-.book-detail-chapters li:nth-child(even) .book-detail-chapter-number { background: var(--color-butter); }
+.book-detail-chapters li:is(:first-child,:last-child) .book-detail-chapter-number {
+  color: #1e4039; background: var(--honey); border-color: #99621e; box-shadow: inset 0 0 0 2px #ffebac;
+}
 .book-detail-chapter-title { flex: 1; min-width: 0; font-size: 16px; font-weight: 500; line-height: 1.6; overflow-wrap: anywhere; }
 .book-detail-chapters .tag { flex: none; }
 .book-detail-chapter-arrow { display: grid; flex: none; color: var(--color-muted); }
 .book-detail-chapter-arrow .ui-icon { width: 20px; height: 20px; }
+@media (prefers-reduced-motion: no-preference) {
+  .book-detail-chapters a { transition: var(--transition-control); }
+  .book-detail-chapter-number { transition: scale var(--motion-base) var(--ease-spring); }
+  .book-detail-chapters a:is(:hover, :focus-visible) .book-detail-chapter-number { scale: 1.1; }
+  .book-detail-chapter-arrow, .book-detail-start .ui-icon { transition: transform var(--motion-base) var(--ease-spring); }
+  .book-detail-chapters a:is(:hover, :focus-visible) .book-detail-chapter-arrow,
+  .book-detail-start:is(:hover, :focus-visible) .ui-icon { transform: translateX(4px); }
+}
 
 .book-detail-card { display: flex; flex-direction: column; gap: 6px; padding: 24px; border: 1px solid var(--color-divider); border-radius: var(--radius-lg); background: var(--color-surface); }
-.book-detail-author-card { flex-direction: row; align-items: center; gap: 14px; padding: 18px 20px; color: var(--color-text); text-decoration: none; }
+.book-detail-author-card {
+  flex-direction: row; align-items: center; gap: 14px; padding: 18px 20px; color: var(--color-text); text-decoration: none;
+  background: linear-gradient(115deg, var(--color-peach), transparent 57%),var(--color-surface);
+  box-shadow: var(--edge);
+}
 .book-detail-author-card:hover { border-color: var(--color-accent-200); color: var(--color-text); }
 .book-detail-author-card > .ui-icon { flex: none; color: var(--color-muted); }
-.book-detail-avatar { display: grid; place-items: center; flex: none; width: 52px; height: 52px; border-radius: 50%; background: var(--color-peach); color: var(--color-ink); font: 700 21px/1.4 var(--font-playful); }
+.book-detail-avatar {
+  display: grid; place-items: center; flex: none; width: 52px; height: 52px; border-radius: 50%;
+  background: var(--color-surface); color: var(--color-ink); font: 700 21px/1.4 var(--font-playful);
+  outline: 2px dashed var(--color-accent-2); outline-offset: 2px;
+}
 .book-detail-author-copy { display: flex; flex: 1; flex-direction: column; min-width: 0; }
 .book-detail-author-copy strong { overflow: hidden; font-size: 16px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
 .book-detail-author-copy small { color: var(--color-muted); font-size: 13px; }
@@ -98,7 +209,7 @@
   .book-detail { gap: 22px; }
   .book-detail-hero { grid-template-columns: clamp(92px, 30vw, 156px) minmax(0, 1fr); gap: 22px 18px; padding: 22px; }
   .book-detail-cover { grid-row: auto; }
-  .book-detail-cover .book-cover { --cover-title-size: 12px; }
+  .book-detail-cover .book-cover { --cover-title-size: 12px; transform: rotate(-2deg); }
   .book-detail-summary { align-self: center; }
   .book-detail-summary h1 { font-size: clamp(24px, 5vw, 30px); }
   .book-detail-info { grid-column: 1 / -1; gap: 20px; }
@@ -110,7 +221,8 @@
   .book-detail-actions > * { flex: auto; }
   .book-detail-actions .btn { padding-inline: 12px; font-size: 15px; }
   .book-detail-actions form .btn { width: 100%; height: 100%; }
-  .book-detail-chapters a { gap: 10px; padding-inline: 4px; }
+  .book-detail-chapters li { --stop-x: 26px; }
+  .book-detail-chapters a { gap: 12px; padding-inline: 12px; }
   .book-detail-chapter-number { height: 28px; min-width: 28px; }
   .book-detail-main { gap: 24px; }
   .book-detail-sections h2 { font-size: 21px; }

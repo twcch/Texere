@@ -112,7 +112,22 @@
   </section>
   <section class="workspace-editor" data-tab-panel="write" {% if active_tab != 'write' %}hidden{% endif %}>
     <header class="workspace-chapter-header">
-      <div class="kicker" data-current-ch-no>{{ chapter.studio_no }}</div>
+      <div class="studio-chapter-line">
+        <div class="kicker" data-current-ch-no>{{ chapter.studio_no }}</div>
+        <span id="studio-read-time" class="studio-read-time tnum" hidden
+              data-default-chars="{{ config.default_chapter_chars }}"
+              data-text="{% t 'studio.read_time' %}" data-hint="{% t 'studio.read_time_hint' %}"
+              data-draft-text="{% t 'studio.draft_read_time' %}" data-draft-hint="{% t 'studio.draft_read_time_hint' %}">
+          <svg viewBox="0 0 42 30" width="36" height="26" fill="none" stroke="var(--forest)" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path fill="#89d8b8" d="M2 10q9-2 16 2 6-4 16-5l1 17q-8 0-16 4-7-4-16-2Z"/>
+            <path fill="var(--ink-on-forest)" d="M4 7q8-2 14 3 6-5 14-5l1 16q-8 0-14 4-6-4-14-3ZM18 10l1 15"/>
+            <path d="M8 12q3-1 6 1m-6 3 5 .5" stroke-width="1.3"/>
+            <circle cx="31" cy="11" r="9" fill="var(--honey)"/>
+            <path d="M31 6v5l3 2"/>
+          </svg>
+          <span></span>
+        </span>
+      </div>
       <div class="workspace-chapter-title-row">
         <h1 id="chapter-title">{{ chapter.title }}</h1>
         <button type="button" id="edit-title-btn" aria-controls="title-edit-row" aria-expanded="false" class="btn btn-ghost">{% include "partials/icon.html" with name="pen" %}{% t "studio.edit_title" %}</button>
@@ -144,6 +159,7 @@
     </div>
     <div class="studio-focus-bar" hidden>
       <span class="tnum" id="studio-focus-count"></span>
+      <span class="tnum" id="studio-focus-time" hidden></span>
       <button type="button" class="btn btn-ghost" id="studio-focus-save" title="{% t 'studio.focus_save' %}" aria-keyshortcuts="Control+S Meta+S">
         <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" fill="none" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M4 3h12l5 5v13H3V3z M8 3v6h7V3 M7 21v-7h10v7"/></svg>
         <span></span>
@@ -645,5 +661,6 @@
 <script src="{% static_v 'js/book-duplicate.js' %}" nonce="{{ csp_nonce }}"></script>
 <script src="{% static_v 'js/generation-time.js' %}" nonce="{{ csp_nonce }}"></script>
 <script src="{% static_v 'js/studio.js' %}"></script>
+<script src="{% static_v 'js/studio-read-time.js' %}" nonce="{{ csp_nonce }}"></script>
 <script src="{% static_v 'js/story-tools.js' %}" nonce="{{ csp_nonce }}"></script>
 {% endblock %}

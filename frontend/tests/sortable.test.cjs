@@ -98,9 +98,9 @@ test('library restores the drag-start order for HTTP and network failures and un
       makeSortable(container, selector, callback, opts) { onDrop = callback; options = opts; },
     };
     evaluate('library.js', { window, document, clearTimeout() {}, setTimeout() {} });
-    for (const layout of ['grid', 'list', 'compact']) {
+    for (const layout of ['grid', 'list', 'compact', 'shelf']) {
       list.dataset.layout = layout;
-      assert.equal(options.horizontal(), layout === 'grid');
+      assert.equal(options.horizontal(), layout === 'grid' || layout === 'shelf');
     }
     onDrop(original);
     assert.equal(options.disabled(), true);

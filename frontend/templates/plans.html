@@ -4,11 +4,12 @@
 {% block head %}<link rel="stylesheet" href="{% static_v 'css/account.css' %}">{% endblock %}
 {% block content %}
 <main class="account-ui plans-page">
-  <header class="account-intro">
-    <div class="plans-heading">
+  <header class="account-intro passport">
+    <div class="passport-copy">
       <div class="kicker">{% t "plans.kicker" %}</div>
       <h1>{% t "plans.title" %}</h1>
     </div>
+    {% include "partials/passport_counter.html" with wallet=True only %}
     <div class="credit-wallet-summary">
       {% include "accounts/balance.html" %}
       <a href="#plans-rates-title">{% t "plans.rates_title" %}{% include "partials/icon.html" with name="chevron-right" %}</a>
@@ -30,7 +31,11 @@
             <h3 id="pack-title-{{ pack.pk }}">{{ pack.name }}</h3>
             {% if pack.is_popular %}<span class="tag tag-accent">{% t "plans.popular" %}</span>{% endif %}
           </div>
-          <p class="plan-price"><strong class="tnum">{{ pack.price_display }}</strong><span>{% t "plans.per_month" %}</span></p>
+          <div class="plan-face">
+            <p class="plan-price"><strong class="tnum">{{ pack.price_display }}</strong><span>{% t "plans.per_month" %}</span></p>
+            {% cycle "coin" "gift" "chest" as motif silent %}
+            {% include "partials/credit_emblem.html" with motif=motif only %}
+          </div>
         </div>
         <p class="plan-credits tnum">{% include "partials/icon.html" with name="spark" %}{% t "plans.monthly_line" n=pack.credits|kcomma %}</p>
         <p class="plan-validity">{% t "plans.credit_permanent" %}</p>

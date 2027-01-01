@@ -1,13 +1,18 @@
 {% extends "base.html" %}
 {% load sitetext advertising %}
-{% block head %}<link rel="stylesheet" href="{% static_v 'css/home-platform.css' %}">{% endblock %}
+{% block head %}
+{% include "partials/album_assets.html" %}
+
+<script src="{% static_v 'js/express-routes.js' %}" nonce="{{ csp_nonce }}" defer></script>
+<link rel="stylesheet" href="{% static_v 'css/reading-ticket.css' %}">
+<link rel="stylesheet" href="{% static_v 'css/home-platform.css' %}">
+<link rel="stylesheet" href="{% static_v 'css/express-effects.css' %}">
+{% if featured|length > 1 %}<link rel="stylesheet" href="{% static_v 'css/feature-stage.css' %}">{% endif %}
+{% endblock %}
 {% block content %}
 <main class="home-platform page-width">
   <section class="home-hero" aria-labelledby="home-hero-title">
-    <img class="home-hero-art" src="{% static_v 'images/editorial/cat-express.webp' %}"
-         srcset="{% static_v 'images/editorial/cat-express-medium.webp' %} 1200w, {% static_v 'images/editorial/cat-express.webp' %} 2172w"
-         sizes="(max-width: 700px) 186vw, (max-width: 1264px) 100vw, 1200px"
-         width="2172" height="724" alt="" fetchpriority="high">
+    {% include "partials/express_art.html" with art_class="home-hero-art" only %}
     <div class="home-hero-copy">
       <p class="home-hero-kicker">{% include "partials/icon.html" with name="spark" %}{% t "platform.hero_kicker" %}</p>
       <h1 id="home-hero-title">{% t "platform.hero_title" %}</h1>
@@ -17,14 +22,19 @@
         <a class="btn btn-primary btn-lg" href="{% url 'books:shelf' %}">{% include "partials/icon.html" with name="book" %}{% t "platform.hero_read" %}</a>
         <a class="btn btn-secondary btn-lg" href="{{ creator_entry_url }}">{% include "partials/icon.html" with name="pen" %}{% t "platform.creator" %}</a>
       </div>
+      {% include "partials/express_routes.html" %}
     </div>
+    {% include "partials/album_button.html" with scene="home" only %}
+    {% if featured %}{% include "partials/ticket_button.html" %}{% endif %}
   </section>
+  {% include "partials/travel_album.html" only %}
+  {% if featured %}{% include "partials/reading_ticket.html" with source="home-updated" %}{% endif %}
   {% if user.is_authenticated %}
   <nav class="home-resume" aria-label="{% t 'journey.resume' %}">
     {% if resume_reading %}
       <a class="home-resume-card" href="{{ resume_reading.url }}">
         {% include "partials/home_sticker.html" with name="book" only %}
-        <span class="home-resume-copy"><span>{% t "journey.read" %}</span><strong>{{ resume_reading.title }}</strong><small class="tnum">{% t "journey.reading_progress" number=resume_reading.number ratio=resume_reading.ratio %}</small></span>
+        <span class="home-resume-copy"><span>{% t "journey.read" %}</span><strong>{{ resume_reading.title }}</strong><small class="tnum">{% t "journey.reading_progress" number=resume_reading.number ratio=resume_reading.ratio %}</small><progress class="resume-meter" max="100" value="{{ resume_reading.ratio }}" aria-hidden="true"></progress></span>
         <span class="home-resume-arrow" aria-hidden="true">{% include "partials/icon.html" with name="chevron-right" %}</span>
       </a>
     {% else %}
@@ -53,42 +63,41 @@
       <span class="home-resume-arrow" aria-hidden="true">{% include "partials/icon.html" with name="chevron-right" %}</span>
     </a>
   </nav>
-  <details class="home-preferences" id="home-preferences">
-    <summary>
-      {% include "partials/icon.html" with name="settings" %}
-      <span>{% t "discovery.preferences" %}</span>
-      {% for genre in home_genres %}{% if genre.pk in reading_taste.preferred %}<small>{{ genre.name }}</small>{% endif %}{% endfor %}
-      {% include "partials/icon.html" with name="chevron-right" %}
-    </summary>
-    <form method="post" action="{% url 'books:discovery_preferences' %}">
-      {% csrf_token %}
-      <label class="home-personal-toggle"><input type="checkbox" name="enabled" value="1"{% if reading_taste.enabled %} checked{% endif %}> {% t "discovery.enable" %}</label>
-      {% if home_genres %}
-        <fieldset>
-          <legend>{% t "discovery.genres" %}</legend>
-          {% for genre in home_genres %}
-            <label><input type="checkbox" name="genres" value="{{ genre.pk }}"{% if genre.pk in reading_taste.preferred %} checked{% endif %}>{{ genre.name }}</label>
-          {% endfor %}
-        </fieldset>
-      {% endif %}
-      <p>{% t "discovery.genre_help" %}</p>
-      <button class="btn btn-primary" type="submit">{% t "discovery.save" %}</button>
-    </form>
-  </details>
   {% endif %}
-  {% if recommended_books %}
-    {% if reading_taste.preferred %}
-      {% include "partials/home_rail.html" with works=recommended_books rail_id="home-recommended" title_key="journey.recommendations" note_key="discovery.preferred_note" more_query="sort=personal" %}
-    {% else %}
-      {% include "partials/home_rail.html" with works=recommended_books rail_id="home-recommended" title_key="journey.recommendations" note_key="journey.recommendations_note" more_query="sort=personal" %}
-    {% endif %}
-  {% endif %}
-  {% if featured %}
-  <section class="home-discover" aria-labelledby="home-genres-title">
+  {% if featured or user.is_authenticated %}
+  <section class="home-discover"{% if featured %} aria-labelledby="home-genres-title"{% endif %}>
+    {% if featured %}
     <h2 id="home-genres-title">{% t "platform.choose_story" %}</h2>
     <p class="sr-only" id="home-genres-note">{% t "platform.welcome" %}</p>
+    <a class="home-more" href="{% url 'books:shelf' %}?state=finished">{% t "platform.finished_link" %}{% include "partials/icon.html" with name="arrow" %}</a>
+    {% endif %}
+    {% if user.is_authenticated %}
+    <details class="home-preferences" id="home-preferences">
+      <summary>
+        {% include "partials/icon.html" with name="settings" %}
+        <span>{% t "discovery.preferences" %}</span>
+        {% for genre in home_genres %}{% if genre.pk in reading_taste.preferred %}<small>{{ genre.name }}</small>{% endif %}{% endfor %}
+        {% include "partials/icon.html" with name="chevron-right" %}
+      </summary>
+      <form method="post" action="{% url 'books:discovery_preferences' %}">
+        {% csrf_token %}
+        <label class="home-personal-toggle"><input type="checkbox" name="enabled" value="1"{% if reading_taste.enabled %} checked{% endif %}> {% t "discovery.enable" %}</label>
+        {% if home_genres %}
+          <fieldset>
+            <legend>{% t "discovery.genres" %}</legend>
+            {% for genre in home_genres %}
+              <label><input type="checkbox" name="genres" value="{{ genre.pk }}"{% if genre.pk in reading_taste.preferred %} checked{% endif %}>{{ genre.name }}</label>
+            {% endfor %}
+          </fieldset>
+        {% endif %}
+        <p>{% t "discovery.genre_help" %}</p>
+        <button class="btn btn-primary" type="submit">{% t "discovery.save" %}</button>
+      </form>
+    </details>
+    {% endif %}
+    {% if featured %}
     <nav class="home-genres" aria-label="{% t 'ui.genre_filter' %}" aria-describedby="home-genres-note">
-      <a class="genre-tile" href="{% url 'books:shelf' %}">{% include "partials/icon.html" with name="grid" %}{% t "shelf.filter_all" %}</a>
+      <a class="genre-tile" href="{% url 'books:shelf' %}">{% include "partials/genre_icon.html" with name="__all__" only %}<span>{% t "shelf.filter_all" %}</span></a>
       {% for genre in home_genres %}
         <a class="genre-tile" href="{% url 'books:shelf' %}?genre={{ genre.name|urlencode }}">
           {% include "partials/genre_icon.html" with name=genre.name only %}
@@ -98,8 +107,15 @@
         </a>
       {% endfor %}
     </nav>
-    <a class="home-more" href="{% url 'books:shelf' %}?state=finished">{% t "platform.finished_link" %}{% include "partials/icon.html" with name="arrow" %}</a>
+    {% endif %}
   </section>
+  {% endif %}
+  {% if recommended_books %}
+    {% if reading_taste.preferred %}
+      {% include "partials/home_rail.html" with works=recommended_books rail_id="home-recommended" title_key="journey.recommendations" note_key="discovery.preferred_note" more_query="sort=personal" %}
+    {% else %}
+      {% include "partials/home_rail.html" with works=recommended_books rail_id="home-recommended" title_key="journey.recommendations" note_key="journey.recommendations_note" more_query="sort=personal" %}
+    {% endif %}
   {% endif %}
   {% ad_slot 'home_banner' %}
   {% if reading_taste.active %}
@@ -108,16 +124,7 @@
     {% include "partials/home_rail.html" with works=featured rail_id="home-updated" title_key="platform.updated_title" note_key="platform.updated_note" empty_key="shelf.empty" more_query="sort=updated" %}
   {% endif %}
   {% if featured|length > 1 %}
-  <section class="home-feature" aria-labelledby="home-feature-title">
-    <a class="home-feature-cover" href="{% url 'books:book_detail' featured.0.pk %}" aria-label="{{ featured.0.title }}">{% include "partials/book_cover.html" with book=featured.0 cover_sizes="(max-width: 560px) 90px, 176px" %}</a>
-    <div class="home-feature-copy">
-      <span class="feature-label">{% t "platform.pick_label" %}</span>
-      <h2 id="home-feature-title">{{ featured.0.title }}</h2>
-      <p class="feature-author">{{ featured.0.author_name }} · {% if featured.0.genre %}{{ featured.0.genre.name }}{% else %}{% t "book.uncategorized" %}{% endif %}</p>
-      {% if featured.0.blurb %}<p class="feature-blurb">{{ featured.0.blurb|truncatechars:160 }}</p>{% endif %}
-      <a class="btn btn-primary btn-lg" href="{% url 'books:reader' featured.0.pk %}">{% t "reader_library.start_reading" %}{% include "partials/icon.html" with name="arrow" %}</a>
-    </div>
-  </section>
+    {% include "partials/feature_stage.html" %}
   {% endif %}
   {% ad_slot 'home_feed' %}
   {% if featured %}
@@ -159,4 +166,8 @@
   </section>
 </main>
 {% endblock %}
-{% block scripts %}<script src="{% static_v 'js/home-platform.js' %}" nonce="{{ csp_nonce }}"></script>{% endblock %}
+{% block scripts %}
+{% if featured %}<script src="{% static_v 'js/reading-ticket.js' %}" nonce="{{ csp_nonce }}"></script>{% endif %}
+{% if featured|length > 1 %}<script src="{% static_v 'js/feature-stage.js' %}" nonce="{{ csp_nonce }}"></script>{% endif %}
+<script src="{% static_v 'js/home-platform.js' %}" nonce="{{ csp_nonce }}"></script>
+{% endblock %}

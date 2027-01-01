@@ -1,0 +1,31 @@
+{% load sitetext %}
+<dialog id="travel-album" class="travel-album" aria-labelledby="album-title">
+  <form method="dialog">
+    <img width="40" height="40" src="{% static_v 'images/mark.svg' %}" alt="">
+    <h2 id="album-title">{% t "album.title" %}</h2>
+    <button class="album-key" type="submit" aria-label="{% t 'album.close' %}" autofocus>
+      <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m4 4 12 12M4 16 16 4"/></svg>
+    </button>
+  </form>
+  <div class="album-print"></div>
+  <div class="album-toolbar">
+    <button class="album-key" type="button" data-step="-1" aria-label="{% t 'album.previous' %}">{% include "partials/icon.html" with name="chevron-left" %}</button>
+    <p aria-live="polite" aria-atomic="true"><strong></strong><small class="tnum"></small></p>
+    <button class="album-key" type="button" data-step="1" aria-label="{% t 'album.next' %}">{% include "partials/icon.html" with name="chevron-right" %}</button>
+    <a class="album-download" download>
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>
+      <span>{% t "album.download" %}</span>
+    </a>
+  </div>
+  <div class="album-index" role="group" aria-labelledby="album-title">
+    {% include "partials/album_print.html" with scene="coast" label_key="express.coast" only %}
+    {% include "partials/album_print.html" with scene="festival" label_key="express.festival" only %}
+    {% include "partials/album_print.html" with scene="sakura" label_key="express.sakura" only %}
+    {% include "partials/album_print.html" with scene="express" label_key="express.meadow" only %}
+    {% include "partials/album_print.html" with scene="night" label_key="album.night" only %}
+    {% include "partials/album_print.html" with scene="galaxy" label_key="express.galaxy" only %}
+    {% include "partials/album_print.html" with scene="bookmarket" label_key="album.bookmarket" only %}
+    {% include "partials/album_print.html" with scene="carriage" label_key="album.carriage" only %}
+    {% include "partials/album_print.html" with scene="loft" label_key="album.loft" only %}
+  </div>
+</dialog>

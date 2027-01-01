@@ -88,6 +88,7 @@
   --font-body: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
   --font-display: "Avenir Next", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif;
   --font-playful: ui-rounded, "Hiragino Maru Gothic ProN", "PingFang TC", "Microsoft JhengHei", var(--font-display);
+  --font-page-title: 800 clamp(26px, 2vw + 13px, 34px)/1.4 var(--font-playful);
   --font-heading: var(--font-playful);
   --font-heading-weight: 700;
   --font-reading: "Noto Serif TC", "Songti TC", "PMingLiU", serif;
@@ -109,11 +110,12 @@
   --space-8: 32px;
 
   --radius-sm: 9px;
-  --radius-md: 13px;
+  --radius-control: 12px;
+  --radius-md: var(--radius-control);
   --radius-lg: 18px;
-  --radius-xl: 22px;
-  --radius-btn: 15px;
-  --radius-panel: 22px;
+  --radius-panel: 20px;
+  --radius-xl: var(--radius-panel);
+  --radius-btn: var(--radius-control);
   --radius-hero: 28px;
   --radius-pill: 999px;
 
@@ -123,10 +125,23 @@
   --edge-sm: 0 2px 0 #2b482e17;
   --edge-action: 0 4px 0 var(--color-action-edge);
   --edge-action-sm: 0 2px 0 var(--color-action-edge);
-  --shadow-card: var(--edge);
+  --shadow-panel: var(--edge);
+  --shadow-lift: var(--shadow-md);
+  --shadow-card: var(--shadow-panel);
+  --focus-halo: 0 0 0 3px color-mix(in srgb, var(--color-primary) 22%, transparent);
   --shadow-sm: var(--edge-sm);
   --shadow-md: 0 5px 0 #5549250d, 0 9px 24px #634a2914;
   --shadow-lg: 0 16px 48px #10362724, 0 2px 6px #0a3c2612;
+
+  /* 按下、開合、插畫三種節奏。動態位移僅在允許動態效果時啟用。 */
+  --motion-fast: 140ms;
+  --motion-base: 210ms;
+  --motion-scene: 420ms;
+  --ease-out: cubic-bezier(.2,.75,.25,1);
+  --ease-spring: cubic-bezier(.25,1.4,.45,1);
+  --transition-control: background-color var(--motion-fast) var(--ease-out),
+    color var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out),
+    box-shadow var(--motion-fast) var(--ease-out);
 }
 
 /* 有效色系由 theme.js 在載入樣式前套用；系統偏好變更亦會同步。 */
@@ -206,6 +221,14 @@ html[data-color-scheme="dark"] {
   --shadow-lg: 0 12px 32px #00000073;
 }
 
+/* 個別 translate / scale 保留元件定位用的 transform（例如置中的錯誤訊息）。 */
+@keyframes texere-unfold { from { opacity: .35; translate: 0 -6px; } }
+@keyframes texere-rise { from { opacity: .35; translate: 0 8px; } }
+@keyframes texere-pop { from { opacity: .35; scale: .96; } }
+@media (prefers-reduced-motion: reduce) {
+  :root { --motion-fast: 0ms; --motion-base: 0ms; --motion-scene: 0ms; }
+}
+
 *, *::before, *::after { box-sizing: border-box; }
 [hidden] { display: none !important; } /* 讓 hidden 屬性贏過 inline display 與 class 規則 */
 body {
@@ -247,7 +270,7 @@ img { display: block; max-width: 100%; }
   background: transparent; border: 1px solid transparent;
   padding: 6px 16px;
   border-radius: var(--radius-btn);
-  transition: background .16s, border-color .16s, box-shadow .1s, transform .1s;
+  transition: var(--transition-control), transform var(--motion-fast) var(--ease-out);
 }
 .btn svg { display: block; flex: none; }
 .btn:disabled, .btn[aria-disabled="true"] { opacity: 0.6; cursor: not-allowed; box-shadow: none; transform: none; }
@@ -267,10 +290,10 @@ img { display: block; max-width: 100%; }
 .btn-block { width: 100%; margin-top: var(--space-2); }
 /* 大尺寸：頁首面板與表單的主要動作。 */
 .btn-lg { min-height: 48px; padding-inline: 24px; font-size: 16px; border-radius: var(--radius-btn); }
-.btn-lg.btn-primary { box-shadow: var(--edge-action); }
-.btn-lg.btn-secondary { box-shadow: var(--edge-strong); }
+.btn-lg.btn-primary:where(:not(:disabled, [aria-disabled="true"])) { box-shadow: var(--edge-action); }
+.btn-lg.btn-secondary:where(:not(:disabled, [aria-disabled="true"])) { box-shadow: var(--edge-strong); }
 @media (prefers-reduced-motion: no-preference) {
-  .btn:is(.btn-primary,.btn-secondary):not(:disabled,[aria-disabled="true"]):active {
+  .btn:is(.btn-primary,.btn-secondary,.btn-danger):not(.btn-ghost,:disabled,[aria-disabled="true"]):active {
     transform: translateY(2px); box-shadow: none;
   }
 }
@@ -308,11 +331,11 @@ fieldset.field-group > legend {
   font-size: 16px; line-height: 1.5; color: var(--color-text); caret-color: var(--color-action-bg);
   background: var(--color-surface);
   border: 1px solid var(--color-line-strong); border-radius: var(--radius-md);
-  transition: border-color .16s, box-shadow .16s;
+  transition: var(--transition-control);
 }
 .input::placeholder { color: var(--color-muted); opacity: 1; }
 .input:hover { border-color: var(--color-neutral-500); }
-.input:focus-visible { border-color: var(--color-primary); outline: 2px solid transparent; box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-primary) 18%, transparent); }
+.input:focus-visible { border-color: var(--color-primary); outline: 2px solid transparent; box-shadow: var(--focus-halo); }
 .input[readonly] { background: var(--color-surface-soft); }
 textarea.input { min-height: 96px; line-height: 1.8; resize: vertical; }
 select.input {
@@ -368,6 +391,10 @@ html[data-color-scheme="dark"] select.input {
   background: var(--color-primary-soft);
 }
 .opt:has(input:focus-visible) { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+
+.seg-opt, .opt, .radio .dot, .check .box, .subnav a, .toc-item, .entity-item, .filter-chip {
+  transition: var(--transition-control);
+}
 
 /* — 卡片 — */
 .card {
@@ -472,7 +499,7 @@ html[data-color-scheme="dark"] select.input {
 .dialog {
   width: min(460px, 100%); max-height: calc(100dvh - 32px); overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: var(--space-3);
   padding: var(--space-6); border-radius: var(--radius-xl);
-  background: var(--color-surface); box-shadow: var(--shadow-lg); border: 1px solid var(--color-divider);
+  background: var(--color-surface); box-shadow: var(--shadow-lg); border: 1px solid var(--color-outline);
 }
 .dialog-title {
   font-family: var(--font-heading); font-weight: 900;
@@ -571,7 +598,7 @@ html[data-color-scheme="dark"] select.input {
   border: 1px solid var(--color-line-strong); border-radius: var(--radius-md);
   box-shadow: var(--edge-sm);
   opacity: 0; transform: translateY(6px); pointer-events: none;
-  transition: opacity 0.18s ease, transform 0.18s ease, border-color 0.18s ease;
+  transition: var(--transition-control), opacity var(--motion-base) var(--ease-out), transform var(--motion-base) var(--ease-out);
 }
 .back-to-top.is-visible { opacity: 1; transform: none; pointer-events: auto; }
 .back-to-top:hover {
@@ -592,7 +619,7 @@ html[data-color-scheme="dark"] select.input {
   display: flex; align-items: flex-start; gap: 8px;
   max-width: min(90vw, 480px); padding: 8px 8px 8px 18px; z-index: 120;
   background: var(--color-danger-bg); color: var(--color-danger); border: 1px solid var(--color-danger-border); border-radius: var(--radius-md);
-  font-size: 13px; line-height: 1.6; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+  font-size: 13px; line-height: 1.6; box-shadow: var(--shadow-lg);
 }
 .error-toast-text { flex: 1; min-width: 0; padding-top: 4px; }
 /* 關閉鈕至少 32px，錯誤提示不會自動消失，由使用者讀完再關。 */
@@ -690,9 +717,9 @@ html[data-color-scheme="dark"] select.input {
   background: var(--color-accent-fill); color: var(--color-on-accent);
   border: 2px solid var(--color-ink); border-radius: 50%;
   box-shadow: 0 3px 0 var(--color-ink), 0 7px 12px #0a43351a;
-  transition: transform 0.18s ease, background 0.18s ease;
+  transition: var(--transition-control), transform var(--motion-base) var(--ease-spring);
 }
-.chat-launcher:hover { background: var(--color-accent-600); }
+.chat-launcher:hover { background: var(--color-action-hover); }
 @media (prefers-reduced-motion: no-preference) {
   .site-shell > .chat-launcher:hover { transform: translateY(-3px) rotate(-5deg); }
 }
@@ -719,15 +746,12 @@ body.chat-open .back-to-top { bottom: 88px; }
   border: 1px solid var(--color-divider);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-lg);
-  animation: chat-rise 0.16s ease-out;
 }
-@keyframes chat-rise {
-  from { opacity: 0; transform: translateY(10px); }
-  to { opacity: 1; transform: none; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .chat-panel { animation: none; }
-  .chat-launcher { transition: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .chat-panel, .error-toast, .generation-queue:not([hidden]) { animation: texere-rise var(--motion-base) var(--ease-out); }
+  .messages .msg { animation: texere-unfold var(--motion-base) var(--ease-out); }
+  .dialog-backdrop > .dialog { animation: texere-pop var(--motion-base) var(--ease-out); }
+  .check input:checked + .box::after { animation: texere-pop var(--motion-fast) var(--ease-spring); }
 }
 
 .chat-head {
@@ -884,7 +908,7 @@ body.chat-open .back-to-top { bottom: 88px; }
 
 /* ── 我的書櫃：拖動排序 ────────────────────────────────────────────
    握把才是可拖的元素，卡片本身留給文字選取與按鈕。 */
-.book-row { transition: border-color 0.15s ease; }
+.book-row { transition: var(--transition-control); }
 .book-row.dragging { border-color: var(--color-accent); }
 
 .book-grip:active { cursor: grabbing; }
@@ -912,6 +936,7 @@ body.chat-open .back-to-top { bottom: 88px; }
 fieldset.field { border: 0; padding: 0; margin: 0; min-width: 0; }
 .field-error { color: var(--color-danger); font-size: 13px; margin: 6px 0 0; }
 .input[aria-invalid="true"] { border-color: var(--color-danger); }
+.input[aria-invalid="true"]:focus-visible { box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-danger) 22%, transparent); }
 /* form-assist.js 的字數計數：接近上限轉警告色，超過上限轉危險色；原文不截斷。 */
 .form-counter { margin: 6px 0 0; font-size: var(--text-meta); line-height: 1.6; color: var(--color-muted); text-align: right; font-variant-numeric: tabular-nums; }
 .form-counter.is-near-limit { color: var(--color-warning); }
@@ -1047,9 +1072,9 @@ body:has(.chat-launcher) .back-to-top { bottom: 92px; }
   gap: 1rem;
   background: var(--color-surface);
   color: var(--color-text);
-  border: 2px solid currentColor;
-  border-radius: 1.25rem;
-  box-shadow: 0 5px 0 rgb(48 40 32 / 18%);
+  border: 1px solid var(--color-outline);
+  border-radius: var(--radius-panel);
+  box-shadow: var(--shadow-lg);
 }
 .generation-queue p { margin: .2rem 0 0; font-size: .875rem; }
 .generation-queue button { flex-shrink: 0; }

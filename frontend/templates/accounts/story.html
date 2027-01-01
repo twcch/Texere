@@ -1,9 +1,6 @@
 {% load sitetext %}
 <aside class="auth-story" aria-labelledby="auth-story-title">
-  <picture>
-    <source media="(max-width: 820px)" srcset="{% static_v 'images/editorial/cat-express-medium.webp' %}">
-    <img class="auth-story-art" src="{% static_v 'images/editorial/cat-express.webp' %}" width="2172" height="724" alt="" fetchpriority="high">
-  </picture>
+  {% include "partials/express_art.html" with art_class="auth-story-art" only %}
   <p class="auth-story-brand"><img src="{% static_v 'images/mark.svg' %}" width="40" height="40" alt="">{{ site_config.site_name }} <span>{{ site_config.site_name_latin }}</span></p>
   <div class="auth-story-caption">
     <h2 id="auth-story-title">{% t "ui.auth_story_title" %}</h2>

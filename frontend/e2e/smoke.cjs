@@ -62,6 +62,57 @@ async function smoke() {
     await check('reading-library');
     await page.goto('/');
     await check('home-desktop');
+    const scene = name => el('.home-hero[data-scene="' + name + '"] [data-route="' + name + '"][aria-pressed=true]').waitFor();
+    const artwork = name => page.waitForFunction(file =>
+      getComputedStyle(document.querySelector('.home-hero-art')).backgroundImage.includes(file), name);
+    await scene('coast');
+    await artwork('cat-coast');
+    assert.equal(await page.locator('.album-index img[src]').count(), 0);
+    await click('[data-album-open]');
+    await el('#travel-album[open]').waitFor();
+    await page.keyboard.press('ArrowLeft');
+    await el('[data-print=loft][aria-pressed=true]').waitFor();
+    await el('.album-print img').evaluate(img => img.decode());
+    assert.match(await el('.album-download').getAttribute('href'), /cat-loft\.webp/);
+    const download = page.waitForEvent('download');
+    await click('.album-download');
+    assert.equal(await (await download).failure(), null);
+    await check('travel-album');
+    await page.keyboard.press('Escape');
+    await scene('coast');
+    assert(await el('[data-album-open]').evaluate(button => button === document.activeElement));
+    // 先確認減少動態效果的使用者不會看到閃光或位移，再切回一般設定檢查同一份選單。
+    const motion = selector => el(selector).evaluate(node => getComputedStyle(node).animationName);
+    assert.equal(await motion('.express-lights circle'), 'none');
+    assert.equal(await motion('.express-weather i'), 'none');
+    await click('[data-nav-menu-trigger]');
+    assert.equal(await motion('[data-nav-menu-panel]'), 'none');
+    await page.keyboard.press('Escape');
+    await page.emulateMedia({reducedMotion: 'no-preference'});
+    assert.equal(await motion('.express-lights circle'), 'express-glint');
+    assert.equal(await motion('.express-weather i'), 'coast-glint');
+    await click('[data-route=festival]');
+    await scene('festival');
+    assert.equal(await motion('.express-weather i'), 'festival-bloom');
+    await click('[data-route=sakura]');
+    await scene('sakura');
+    assert.equal(await motion('.express-weather i'), 'petal-flight');
+    await click('[data-nav-menu-trigger]');
+    assert.equal(await motion('[data-nav-menu-panel]'), 'texere-unfold');
+    await page.keyboard.press('Escape');
+    assert(await el('[data-nav-menu-trigger]').evaluate(node => document.activeElement === node));
+    await page.emulateMedia({reducedMotion: 'reduce'});
+    await check('motion-preference');
+    await click('[data-ticket-open]');
+    await el('#reading-ticket[open]').waitFor();
+    assert.equal(await el('[data-ticket-title]').innerText(), '島嶼來信');
+    assert.equal(await el('[data-ticket-redraw]').isVisible(), false);
+    assert.equal(await el('[data-ticket-read]').evaluate(link => link.href),
+      await el('#home-updated .book-card-read').evaluate(link => link.href));
+    await check('home-ticket');
+    await page.keyboard.press('Escape');
+    await el('#reading-ticket').waitFor({state:'hidden'});
+    assert(await el('[data-ticket-open]').evaluate(button => button === document.activeElement));
     await click('[data-chat-launcher]');
     await el('[data-chat-model] option').waitFor({state:'attached'});
     await check('chat');
@@ -74,7 +125,27 @@ async function smoke() {
     await el('[data-chat-panel]').waitFor({state:'hidden'});
     await page.selectOption('.nav [data-theme-select]', 'dark');
     await el('html[data-color-scheme="dark"]').waitFor({state:'attached'});
+    await scene('festival');
+    await artwork('cat-festival');
     await check('home-dark');
+    await click('[data-route=galaxy]');
+    await scene('galaxy');
+    await el('[data-route=galaxy]').press('ArrowRight');
+    await scene('meadow');
+    await artwork('cat-night');
+    await page.reload();
+    await scene('meadow');
+    await page.selectOption('.nav [data-theme-select]', 'light');
+    await scene('sakura');
+    await page.selectOption('.nav [data-theme-select]', 'dark');
+    await scene('meadow');
+    // 先前選取的插圖即使較晚解碼完成，也不能搶回顯示權。
+    await page.evaluate(() => {
+      for (const route of ['sakura', 'meadow', 'galaxy']) document.querySelector('[data-route=' + route + ']').click();
+    });
+    await scene('galaxy');
+    await artwork('cat-galaxy');
+    await check('home-route');
     await page.goto('/books/');
     await check('catalog-dark');
     await page.selectOption('.nav [data-theme-select]', 'light');
@@ -248,9 +319,15 @@ async function smoke() {
     await page.press('#nav-search', 'Enter');
     await el('.book-card-title-link').waitFor();
     assert.equal(await el('.book-card-title-link').innerText(), '島嶼來信');
-    for (const mode of ['grid', 'list', 'compact']) {
+    for (const mode of ['grid', 'shelf', 'list', 'compact']) {
       await click('button[data-layout="' + mode + '"]');
       assert.equal(await el('#shelf-results').getAttribute('data-layout'), mode);
+      // 滑塊必須和選中按鈕等寬，避免移到最右一格時把手機版面撐開。
+      assert(await el('.shelf-layout').evaluate(control => {
+        const marker = getComputedStyle(control, '::before');
+        const selected = control.querySelector('[aria-pressed="true"]');
+        return Math.abs(parseFloat(marker.width) - selected.offsetWidth) <= 1 && marker.transitionDuration === '0s';
+      }));
       await check('shelf-' + mode);
     }
     await page.reload();

@@ -2,13 +2,15 @@
 {% load sitetext %}
 {% block title %}{% t "following.title" %} — {{ site_config.site_name }}{% endblock %}
 {% block head %}
+{% include "partials/album_assets.html" %}
+
 <link rel="stylesheet" href="{% static_v 'css/reader-library.css' %}">
+<link rel="stylesheet" href="{% static_v 'css/member-shelves.css' %}">
 <link rel="stylesheet" href="{% static_v 'css/following.css' %}">
 {% endblock %}
 {% block content %}
 <main class="page-width page-pad following-page">
-  <header class="page-heading following-heading"><div><p class="kicker">{{ user.author_name }}</p><h1>{% t "following.title" %}</h1><p class="page-lede">{% t "following.lede" %}</p></div><a class="btn btn-secondary" href="{% url 'books:shelf' %}">{% t "following.discover" %}</a></header>
-  {% include "books/follow_nav.html" %}
+  {% include "books/reading_heading.html" with heading="following.title" lede="following.lede" discover="following.discover" %}
   <section class="following-author-grid" aria-label="{% t 'following.title' %}">
     {% for card in author_cards %}
     <article class="following-author-card card">
@@ -21,7 +23,7 @@
       </form>
     </article>
     {% empty %}
-    <div class="empty-state following-empty"><h2>{% t "following.empty" %}</h2><p>{% t "following.empty_body" %}</p><a class="btn btn-primary" href="{% url 'books:shelf' %}">{% t "following.discover" %}</a></div>
+    <div class="empty-state shelf-empty following-empty"><div class="shelf-empty-mark" aria-hidden="true">{% include "partials/icon.html" with name="authors" %}</div><h2>{% t "following.empty" %}</h2><p>{% t "following.empty_body" %}</p><a class="btn btn-primary" href="{% url 'books:shelf' %}">{% t "following.discover" %}</a></div>
     {% endfor %}
   </section>
   {% include "partials/pagination.html" %}

@@ -6,25 +6,43 @@
   {{ site_config.site_name }}
 {% endblock %}
 {% block head %}
+{% include "partials/album_assets.html" %}
+
   <link rel="stylesheet" href="{% static_v 'css/studio-platform.css' %}">
   <link rel="stylesheet" href="{% static_v 'css/shelf-layout.css' %}">
+  <link rel="stylesheet" href="{% static_v 'css/member-shelves.css' %}">
 {% endblock %}
 {% block content %}
   <main class="page-width page-pad library-page author-library">
-    <header class="page-heading section-heading library-platform-heading">
+    <header class="postcard library-banner library-platform-heading">
       <div class="library-heading-copy">
-        <div class="kicker">{% t "library.kicker" %}</div>
+        <div class="library-sign">{% include "partials/icon.html" with name="pen" %}{% t "library.kicker" %}</div>
         <h1>{% t "library.title" %}</h1>
-        <p class="page-lede">{% t "ui.library_lede" %}</p>
-        <div class="discovery-heading-actions page-hero-actions"><a class="btn btn-primary btn-lg" href="{% url 'books:new_book' %}">{% t "library.new_book" %}</a></div>
+        {% if latest_book %}
+          <div class="library-banner-actions">
+            <a class="btn btn-primary library-resume" href="{% url 'books:studio' latest_book.pk %}">
+              {% include "partials/icon.html" with name="pen" %}
+              <span>{% t "library.continue" %}</span>
+              <strong title="{{ latest_book.title }}">{{ latest_book.title }}</strong>
+            </a>
+            <a class="btn btn-secondary" href="{% url 'books:new_book' %}">{% t "library.new_book" %}</a>
+          </div>
+        {% else %}
+          <p class="page-lede">{% t "ui.library_lede" %}</p>
+          {% if search_query or current_state %}
+            <div class="library-banner-actions"><a class="btn btn-primary" href="{% url 'books:new_book' %}">{% t "library.new_book" %}</a></div>
+          {% endif %}
+        {% endif %}
       </div>
-      <img class="page-hero-mascot" src="{% static_v 'images/editorial/woodland.svg' %}" width="600" height="200" alt="">
+      {% include "partials/postcard.html" with scene="loft" only %}
     </header>
+    {% include "partials/travel_album.html" only %}
     <form hidden>
       {% csrf_token %}
     </form>
     <div class="library-layout">
       <section class="library-works" aria-label="{% t 'library.title' %}">
+        {% if books or search_query or current_state %}
         <form method="get" class="search-form" role="search">
           <label class="sr-only" for="library-search">{% t "ui.search_label" %}</label>
           <input class="input" type="search" id="library-search" name="q" value="{{ search_query }}" maxlength="200" placeholder="{% t 'ui.search_placeholder' %}">
@@ -47,6 +65,7 @@
           <span class="tnum">{% t "ui.library_work_count" n=books|length %}</span>
           {% if books %}{% include "partials/shelf_layout.html" %}{% endif %}
         </div>
+        {% endif %}
         <div class="book-list" data-book-list id="shelf-results" data-shelf-scope="author" data-ordering-enabled="{{ ordering_enabled|yesno:'true,false' }}" data-saving-text="{% t 'library.order_saving' %}" data-saved-text="{% t 'library.order_saved' %}" data-error-text="{% t 'library.order_error' %}">
           {% for book in books %}
             <article class="card book-row author-book-card" data-book-item="{{ book.pk }}">
@@ -83,6 +102,7 @@
                   </span>
                   <span class="tnum">{% t "library.book_meta" done=book.done_count words=book.total_words|kcomma %}</span>
                 </div>
+                <time class="library-edited tnum" datetime="{{ book.updated_at|date:'c' }}">{% t "publication.updated" %} {{ book.updated_at|date:"Y/m/d" }}</time>
               </div>
               <div class="book-row-actions">
                 <a class="btn btn-primary" href="{% url 'books:studio' book.pk %}">{% include "partials/icon.html" with name="pen" %}{% t "library.continue" %}</a>
@@ -95,7 +115,8 @@
               </div>
             </article>
           {% empty %}
-            <div class="empty-state">
+            <div class="empty-state shelf-empty">
+              {% include "partials/library_scene.html" with writing=True only %}
               <h2>
                 {% if search_query or current_state %}
                   {% t "ui.library_empty_results" %}

@@ -2486,6 +2486,10 @@
   /* ── 內文撰寫的兩個視圖：本章提示詞／瀏覽內文；全文是獨立分頁 ── */
   var bookLoaded = false, bookLoads = 0;
   var jump = { id: '', at: 0 };   // 最近一次從目錄跳章；平滑捲動要一兩秒，途中重抓的話畫完要接著捲到那一章
+  function scrollToChapter(heading) {
+    var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    heading.scrollIntoView({ behavior: reduce ? 'instant' : 'smooth', block: 'start' });
+  }
 
   /* 匯出稿件的面板與下載由 book-export.js 處理；工作台在下載前先完成所有欄位儲存，
      並只採信此分頁正在執行的串流（其他分頁的章節狀態由下載端點即時檢查）。 */
@@ -2540,7 +2544,7 @@
       });
     });
     var target = Date.now() - jump.at < 2000 && $(jump.id);
-    if (target) { target.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+    if (target) { scrollToChapter(target); return; }
     var head = reading && $(reading.id);
     var moved = head ? head.getBoundingClientRect().top - reading.top : 0;
     if (Math.abs(moved) >= 1) window.scrollBy({ top: moved, behavior: 'instant' });
@@ -2586,7 +2590,7 @@
       closeWorkspaceNavigation();
       if (!head) return;
       jump = { id: head.id, at: Date.now() };
-      head.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      scrollToChapter(head);
     });
     // 停下來了，或使用者自己開始捲：之後的重抓不再幫忙跳章。
     ['scrollend', 'wheel', 'touchstart'].forEach(function (type) {

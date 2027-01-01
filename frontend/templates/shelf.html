@@ -5,23 +5,32 @@
   —
   {{ site_config.site_name }}
 {% endblock %}
-{% block head %}<link rel="stylesheet" href="{% static_v 'css/discovery.css' %}"><link rel="stylesheet" href="{% static_v 'css/catalog-features.css' %}"><link rel="stylesheet" href="{% static_v 'css/shelf-layout.css' %}">{% endblock %}
+{% block head %}
+{% include "partials/album_assets.html" %}
+<link rel="stylesheet" href="{% static_v 'css/reading-ticket.css' %}"><link rel="stylesheet" href="{% static_v 'css/discovery.css' %}"><link rel="stylesheet" href="{% static_v 'css/catalog-features.css' %}"><link rel="stylesheet" href="{% static_v 'css/shelf-layout.css' %}">{% endblock %}
 {% block content %}
   <main class="page-width page-pad shelf-page">
-    <header class="page-heading discovery-heading">
+    <header class="postcard page-heading discovery-heading">
       <div class="discovery-heading-copy">
         <h1>{% t "shelf.kicker" %}</h1>
         <p class="page-lede"><strong>{% t "shelf.title" %}</strong> {% t "shelf.lede" %}</p>
-        {% if user.is_authenticated %}
+        {% if books or user.is_authenticated %}
+        <div class="discovery-jumps">
+          {% if books %}{% include "partials/ticket_button.html" %}{% endif %}
+          {% if user.is_authenticated %}
           <a class="discovery-library" href="{% url 'books:reading_library' %}">{% include "partials/icon.html" with name="book" %}{% t "reader_library.title" %}{% include "partials/icon.html" with name="arrow" %}</a>
+          {% endif %}
+        </div>
         {% endif %}
       </div>
-      <img class="page-hero-mascot" src="{% static_v 'images/editorial/woodland.svg' %}" width="600" height="200" alt="">
+      {% include "partials/postcard.html" with scene="bookmarket" only %}
     </header>
+    {% include "partials/travel_album.html" only %}
+    {% if books %}{% include "partials/reading_ticket.html" with source="shelf-results" %}{% endif %}
     <section class="discovery-category" aria-labelledby="discovery-category-title">
       <h2 class="sr-only" id="discovery-category-title">{% t "ui.genre_filter" %}</h2>
       <nav class="filter-chips" aria-label="{% t 'ui.genre_filter' %}">
-        <a class="filter-chip" {% if not current_genre %}aria-current="true"{% endif %} href="{% url 'books:shelf' %}?{{ genre_base_query }}">{% include "partials/icon.html" with name="grid" %}{% t "shelf.filter_all" %}</a>
+        <a class="filter-chip" {% if not current_genre %}aria-current="true"{% endif %} href="{% url 'books:shelf' %}?{{ genre_base_query }}">{% include "partials/genre_icon.html" with name="__all__" only %}{% t "shelf.filter_all" %}</a>
         {% for genre in genres %}
           <a class="filter-chip" {% if current_genre == genre.name %}aria-current="true"{% endif %} href="{% url 'books:shelf' %}?genre={{ genre.name|urlencode }}&amp;{{ genre_base_query }}">{% include "partials/genre_icon.html" with name=genre.name only %}{{ genre.name }}</a>
         {% endfor %}
@@ -110,6 +119,7 @@
             {% include "partials/book_card.html" with cover_sizes="(max-width: 700px) 44vw, 220px" %}
           {% empty %}
             <div class="empty-state">
+              {% include "partials/station_scene.html" only %}
               <h2>
                 {% if search_query or current_genre or current_state or current_tag or current_exclude_tag %}
                   {% t "ui.library_empty_results" %}
@@ -131,6 +141,7 @@
   </main>
 {% endblock %}
 {% block scripts %}
+{% if books %}<script src="{% static_v 'js/reading-ticket.js' %}" nonce="{{ csp_nonce }}"></script>{% endif %}
 <script src="{% static_v 'js/discovery.js' %}" nonce="{{ csp_nonce }}"></script>
 <script src="{% static_v 'js/shelf-layout.js' %}" nonce="{{ csp_nonce }}"></script>
 {% endblock %}

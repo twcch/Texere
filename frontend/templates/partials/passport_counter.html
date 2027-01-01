@@ -1,0 +1,99 @@
+{% load sitetext %}
+<svg class="passport-counter" viewBox="0 0 460 208" width="460" height="208" aria-hidden="true" focusable="false" fill="none" stroke="#153b3a" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">
+  <defs>
+    <path id="counter-window" d="M91 179V96a73 73 0 0 1 73-73h166a73 73 0 0 1 73 73v83Z"/>
+    <clipPath id="counter-arch"><use href="#counter-window"/></clipPath>
+    <linearGradient id="counter-sky" x2="0" y2="1">
+      <stop stop-color="{% if wallet %}#463782{% else %}#23549b{% endif %}"/>
+      <stop offset=".5" stop-color="{% if wallet %}#ad628d{% else %}#399bc6{% endif %}"/>
+      <stop offset=".88" stop-color="#ffc578"/>
+    </linearGradient>
+    <linearGradient id="counter-gold" x2=".35" y2="1">
+      <stop stop-color="#e29a38"/><stop offset=".4" stop-color="#fff6ad"/><stop offset=".7" stop-color="#ffca57"/><stop offset="1" stop-color="#cf732c"/>
+    </linearGradient>
+    <path id="counter-flare" d="M0-12Q1-2 9 0 1 1 0 12-1 1-9 0-1-2 0-12Z" fill="#fff4a9" stroke="none"/>
+    <g id="counter-coin" stroke-width="2.6">
+      <circle cy="3" r="18" fill="#cf732c"/><circle r="18" fill="url(#counter-gold)"/>
+      <circle r="13" fill="#ffbf39" stroke="#bd6828" stroke-width="1.6"/>
+      <path d="m0-10 3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1z" fill="#fffbb8" stroke="#a65a25" stroke-width="1.6"/>
+    </g>
+  </defs>
+  <use href="#counter-window" stroke="#113233" stroke-width="20"/>
+  <use href="#counter-window" stroke="url(#counter-gold)" stroke-width="14"/>
+  <g clip-path="url(#counter-arch)" stroke="none">
+    <path fill="url(#counter-sky)" d="M88 22h318v160H88z"/>
+    <circle cx="149" cy="76" r="37" fill="#ffec9b" opacity=".14"/>
+    <circle cx="149" cy="76" r="24" fill="#fff4b3"/>
+    <path fill="#ffe8c7" d="M90 93q3-13 20-9 13-12 29 1l38 8Zm221-15 25-8q12-15 28-3 23-10 34 11Z" opacity=".87"/>
+    <path fill="#616295" d="m81 136 57-38 16 11 26-8 45 30 77 4 58-52 50 38v60H81Z"/>
+    <path fill="#244b67" d="M78 131q20-20 48-9t97 8h82q56-30 107-24v77H78Z"/>
+    <path fill="#153d47" d="M86 170v-33h29v-10h19v16h7v-13l10-9 10 9v17h9v-10h29v32h107v-37h12v-19l8-13 8 13v27h11v-12h13v-9l9-10 10 10v13h34v48H86Z"/>
+    <path stroke="#ffe590" stroke-dasharray="2 8" stroke-width="5" d="M93 146h34m20-10h9m19 8h23m114-2h39m-29-17h9m33-4h12"/>
+    <path stroke="#ffdf7e" stroke-width="3" d="M189 20v160M312 20v160"/>
+    <path stroke="#fffaeb" stroke-width="2" opacity=".55" d="m160 55 16-20m-3 16 9-11m162 23 16-20"/>
+    <g fill="#fff9da"><circle cx="123" cy="62" r="2"/><circle cx="164" cy="41" r="2"/><circle cx="346" cy="49" r="2"/><circle cx="371" cy="57" r="2"/></g>
+  </g>
+  <use href="#counter-window"/>
+  <g stroke="#ffdc80" stroke-width="1.6"><path d="M59 7v41m364-41v68"/><circle cx="59" cy="37" r="3"/><circle cx="423" cy="57" r="3"/></g>
+  <g class="counter-spark">
+    <use href="#counter-flare" x="59" y="60"/><use href="#counter-flare" x="423" y="87"/>
+    <use href="#counter-flare" x="333" y="47"/><use href="#counter-flare" x="32" y="116"/>
+    <path fill="#ffda66" stroke="none" d="m404 22 3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1Z"/>
+  </g>
+  <path fill="#087864" d="M164 189q-2-59 77-59 74 0 79 59Z"/>
+  <path d="M194 147q41 39 91-1l-3 19q-39 32-84 2Z" fill="#fe7655"/>
+  <image href="{% static_v 'images/mark.svg' %}" x="161" y="12" width="158" height="148" transform="rotate(-7 240 87)"/>
+  <path d="M24 208l29-32h381l26 32" fill="#d88c54" stroke="none"/>
+  <path d="M43 187h399M27 203h427" stroke="#ffde8b" stroke-width="4"/>
+  <path d="M52 176h381" stroke-width="4"/>
+  {% if wallet %}
+    <g transform="translate(62 119)">
+      <rect x="3" y="11" width="88" height="54" rx="5" fill="#e45f52"/>
+      <rect width="94" height="19" rx="4" fill="#ff8667"/>
+      <path fill="#ffdb65" d="M37 0h20v65H37zM47 0Q14-41 8-20C2-1 27 0 47 0Q84-39 86-18 88 2 47 0Z"/>
+      <circle cx="47" cy="-3" r="9" fill="#ffb54d"/>
+    </g>
+    <use class="counter-token" href="#counter-coin" x="89" y="84"/>
+    <use href="#counter-coin" x="145" y="162"/>
+    <g transform="translate(372 169)">
+      <path d="M-35 10V-26h70v36Z" fill="#f29738"/>
+      <path d="M-35-12h70M-35-1h70"/><path stroke="#ffe687" stroke-width="5" d="M-19-26V8M16-26V8"/>
+      <use href="#counter-coin" transform="translate(0 -31) scale(1.4)"/>
+      <use href="#counter-coin" transform="translate(24 -75) rotate(20)"/>
+    </g>
+    <g transform="translate(239 170) rotate(-5)">
+      <path d="M-60-22H60v13a9 9 0 0 0 0 18v13H-60V9a9 9 0 0 0 0-18Z" fill="url(#counter-gold)"/>
+      <path d="M25-20v40" stroke-dasharray="3 5" stroke-width="2"/>
+      <path d="m-11-15 5 10 11 1-8 8 2 10-10-5-10 5 2-10-8-8 11-1Z" fill="#fff9bc" stroke="#94562a" stroke-width="2"/>
+    </g>
+  {% else %}
+    <g class="counter-token">
+      <g transform="rotate(-16 85 99)">
+        <rect x="53" y="76" width="68" height="46" rx="6" fill="#fff8da"/>
+        <path d="m55 119 31-24 32 24m-64-39 32 25 33-25"/>
+        <circle cx="86" cy="103" r="8" fill="#ed7156" stroke-width="2"/>
+      </g>
+    </g>
+    <g transform="translate(61 126)">
+      <rect x="9" y="33" width="90" height="22" rx="7" fill="#fb9860"/>
+      <rect y="12" width="94" height="21" rx="6" fill="#50bbac"/>
+      <path d="M9 19h72v8H9ZM23 40h69v8H23Z" fill="#fffad2" stroke-width="1.5"/>
+      <path d="M27 22v20l7-5 7 5V22Z" fill="#ff7561" stroke-width="2"/>
+    </g>
+    <path fill="#96efda" d="M365 148q-15-38 12-59l4 13q2-26 39-41 6 32-19 51l12-1q-6 27-48 37Z"/>
+    <path d="M361 155q13-37 45-73m-21 27 12-3m-22 20 19-4" stroke-width="2.4"/>
+    <path d="M348 147h29v10q15 9 8 25h-45q-7-16 8-25Z" fill="#354369"/>
+    <rect x="343" y="144" width="39" height="12" rx="4" fill="#ffce65"/>
+    <g transform="translate(240 165) rotate(-5)">
+      <rect x="-50" y="-29" width="100" height="58" rx="8" fill="#124a47"/>
+      <rect x="-44" y="-23" width="88" height="46" rx="6" stroke="#f6ca73" stroke-width="2"/>
+      <circle r="18" fill="#ffdf88" stroke="none"/>
+      <g fill="#9d5132" stroke="none">
+        <circle cx="-9" cy="-4" r="3"/><circle cx="0" cy="-8" r="3.6"/><circle cx="9" cy="-4" r="3"/>
+        <path d="M-8 7Q0-9 8 7q2 5-8 3-10 2-8-3Z"/>
+      </g>
+    </g>
+  {% endif %}
+  <path d="M172 182q-2-26 19-24 21 1 13 20-6 11-32 4Zm136 0q2-26-19-24-21 1-13 20 6 11 32 4Z" fill="#fff3cb"/>
+  <path d="M184 184v-8m9 7v-7m103 8v-8m-9 7v-7" stroke="#bb8152" stroke-width="2"/>
+</svg>

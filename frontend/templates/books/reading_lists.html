@@ -1,14 +1,13 @@
 {% extends "base.html" %}
 {% load sitetext %}
 {% block title %}{% t "lists.title" %} — {{ site_config.site_name }}{% endblock %}
-{% block head %}<link rel="stylesheet" href="{% static_v 'css/reader-library.css' %}"><link rel="stylesheet" href="{% static_v 'css/reading-lists.css' %}">{% endblock %}
+{% block head %}
+{% include "partials/album_assets.html" %}
+<link rel="stylesheet" href="{% static_v 'css/reader-library.css' %}">
+<link rel="stylesheet" href="{% static_v 'css/member-shelves.css' %}"><link rel="stylesheet" href="{% static_v 'css/reading-lists.css' %}">{% endblock %}
 {% block content %}
 <main class="page-width page-pad list-page">
-  <header class="page-heading">
-    <div><h1>{% t "lists.title" %}</h1><p class="page-lede">{% t "lists.lede" %}</p></div>
-    {% if reading_lists %}<a class="btn btn-primary list-create-link" href="#list-create-title">{% include "partials/icon.html" with name="pen" %}{% t "lists.create" %}</a>{% endif %}
-  </header>
-  {% include "books/follow_nav.html" %}
+  {% include "books/reading_heading.html" with heading="lists.title" lede="lists.lede" %}
   <section class="list-grid" aria-label="{% t 'lists.title' %}">
     {% for entry in reading_lists %}
     <article class="card list-card">

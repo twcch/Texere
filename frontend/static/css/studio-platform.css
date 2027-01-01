@@ -22,9 +22,10 @@
 .workspace-chapter-header .ui-icon { width: 16px; height: 16px; }
 .workspace-chapter-header [aria-expanded="true"] { background: var(--color-primary-soft); }
 #title-edit-row { margin-block: 10px; }
-.workspace-platform .workspace-view-switch { display: flex; margin-bottom: 20px; background: transparent; border-radius: var(--radius-md); }
-.workspace-view-switch .seg-opt { flex: 1 1 0; justify-content: center; padding-inline: 8px; font-size: var(--text-ui); }
-.workspace-view-switch .seg-opt:has(input:checked) { background: var(--color-action-bg); color: var(--color-on-action); box-shadow: none; }
+.workspace-platform .workspace-view-switch { display: flex; margin-bottom: 20px; background: transparent; border-radius: var(--radius-control); }
+.workspace-view-switch .seg-opt { flex: 1 1 0; justify-content: center; padding-inline: 8px; font-size: var(--text-ui); border-radius: var(--radius-control); }
+.workspace-view-switch .seg-opt:not(:has(input:checked)):hover { background: var(--color-surface); }
+.workspace-view-switch .seg-opt:has(input:checked) { background: var(--color-action-bg); color: var(--color-on-action); box-shadow: var(--edge-action-sm); }
 
 .workspace-manuscript-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
 .workspace-manuscript-toolbar .btn { min-height: 44px; padding-inline: 12px; font-size: var(--text-ui); box-shadow: none; }
@@ -48,8 +49,8 @@
 /* 費用與預扣明細共用票券底色，虛線下方為明細與操作。 */
 .workspace-platform .workspace-generation {
   --workspace-muted: var(--color-text-2);
-  min-width: 0; border: 2px solid var(--color-outline); border-radius: var(--radius-lg);
-  padding: clamp(16px, 1.5vw, 22px); box-shadow: var(--shadow-card);
+  min-width: 0; border: 2px solid var(--color-outline); border-radius: var(--radius-panel);
+  padding: clamp(16px, 1.5vw, 22px); box-shadow: var(--shadow-panel);
   color: var(--color-ink); background: var(--color-butter);
 }
 .workspace-generation-heading { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
@@ -66,8 +67,9 @@
 }
 .workspace-platform [data-model-card]:has(input:focus-visible) { outline: 2px solid var(--color-primary); outline-offset: 2px; }
 .workspace-platform .studio-book-heading > .kicker { min-height: 0; padding: 0; background: none; color: var(--color-text); font: 800 22px/1.4 var(--font-playful); }
-.workspace-platform .toc-title { font-family: var(--font-body); font-weight: 500; }
-.workspace-platform .toc-item.is-current { color: var(--color-primary); background: var(--color-mint); }
+.workspace-platform .toc-item { min-height: var(--tap-min); padding: 9px 12px; border-radius: var(--radius-control); }
+.workspace-platform .toc-item.is-current .toc-no { color: inherit; }
+.workspace-platform .toc-item.is-current .toc-title { font-weight: 700; }
 .workspace-platform .studio-book .reader-para { font-family: var(--font-reading); }
 
 /* 作者書櫃。封面與移動控制項分別跨兩列，手機上的按鈕改用整列寬度。 */
@@ -80,7 +82,7 @@
 .author-library .book-list { gap: 16px; }
 .author-library .author-book-card {
   display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 14px 20px;
-  padding: 20px; transition: border-color .18s;
+  padding: 20px;
 }
 .author-library .author-book-card:has(.book-reorder) { grid-template-columns: auto auto minmax(0, 1fr); }
 .author-library .author-book-card:hover, .author-library .author-book-card:focus-within { border-color: var(--color-accent-200); }
@@ -221,8 +223,8 @@
   /* 錯誤提示疊在固定的存檔指示上方，不互相遮擋；右側留給對話與回到頂部按鈕。 */
   body:has(.workspace-savebar) .error-toast { bottom: calc(80px + env(safe-area-inset-bottom)); max-width: calc(100vw - 96px); left: 14px; transform: none; }
 }
-@media (prefers-reduced-motion: reduce) {
-  .author-library .author-book-card { transition: none; }
+@media (prefers-reduced-motion: no-preference) {
+  #chapter-publication-state[data-publication="done"]::before { animation: texere-pop var(--motion-base) var(--ease-spring); }
 }
 
 /* 窄螢幕保留每個工作台入口，讓長篇工具也能直接點選。 */

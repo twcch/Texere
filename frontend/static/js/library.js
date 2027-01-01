@@ -113,6 +113,6 @@
   if (window.makeSortable) window.makeSortable(list, ITEM, saveOrder, {
     handle: '[data-book-grip]',
     disabled: function () { return saving; },
-    horizontal: function () { return list.dataset.layout === 'grid'; },
+    horizontal: function () { return ['grid', 'shelf'].includes(list.dataset.layout); },
   });
 })();
