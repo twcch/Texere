@@ -7,7 +7,8 @@ permissions:
 jobs:
   checks:
     name: Django, Ruff, Node and browser smoke tests
-    runs-on: ubuntu-latest
+    # Playwright 1.56.1 無法在 Ubuntu 26.04 安裝瀏覽器依賴，升級時再評估 runner。
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
