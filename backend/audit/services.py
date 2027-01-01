@@ -126,7 +126,7 @@ def _is_sensitive_key(key: str) -> bool:
 
 
 def storable_text(value, limit: int | None = None) -> str:
-    """資料庫收得下的文字：PostgreSQL 不收空字元與落單的 surrogate，夾帶一個就整筆寫不進去，等於可以躲掉稽核。
+    """移除會讓 SQLite 文字函式提早截斷的空字元，以及無法編碼成 UTF-8 的落單 surrogate。
 
     直接拿掉而不換成「?」：欄位名稱要拼回原樣，敏感欄位的遮罩才對得上。
     """

@@ -76,14 +76,14 @@ def _require_author_reservation(user, book, chapter, characters, reserved_credit
 
 
 def _append_proposed_notes(book, chapter, proposed: dict) -> list[_Addition]:
-    """鎖住被點名的角色後逐一增補；呼叫端負責交易。"""
-    locked = {
+    """重讀被點名的角色後逐一增補；呼叫端負責交易。"""
+    characters = {
         character.pk: character
-        for character in Character.objects.select_for_update().filter(book=book, pk__in=proposed)
+        for character in Character.objects.filter(book=book, pk__in=proposed)
     }
     additions = []
     for character_id, note in proposed.items():
-        character = locked.get(character_id)
+        character = characters.get(character_id)
         if character is None:
             continue
         before = character.ai_notes

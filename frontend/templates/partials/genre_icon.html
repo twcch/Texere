@@ -1,0 +1,14 @@
+{# 分類由後台管理，非預設名稱以書籤表示。 #}
+<svg class="ui-icon genre-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+  {% if name == "奇幻" %}
+    <path d="m10 3 2.3 6.7L19 12l-6.7 2.3L10 21l-2.3-6.7L1 12l6.7-2.3Z M19 2v5m-2.5-2.5h5M20 16v4m-2-2h4"/>
+  {% elif name == "科幻" %}
+    <circle cx="12" cy="12" r="7.5"/><path d="M4.6 13c-7 7.4-.7 8.2 9.1 2.4S25.6 4 17.8 6.5"/>
+  {% elif name == "推理" %}
+    <circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5.5 5.5M7 10.5A3.5 3.5 0 0 1 10.5 7"/>
+  {% elif name == "言情" %}
+    <path d="M12 21 3.8 13C-2 6.8 6.4-.3 12 6.4c5.6-6.7 14 .4 8.2 6.6Z"/>
+  {% else %}
+    <path d="M5.5 4A1.5 1.5 0 0 1 7 2.5h10A1.5 1.5 0 0 1 18.5 4v17l-6.5-4-6.5 4Z"/>
+  {% endif %}
+</svg>

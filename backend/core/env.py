@@ -1,8 +1,9 @@
 """讀取環境變數的小工具；settings 在 Django 載入前就要用，所以不能依賴 ORM。"""
 import os
 import re
+import sqlite3
+from contextlib import closing
 from pathlib import Path
-from urllib.parse import unquote, urlsplit
 
 from django.core.exceptions import ImproperlyConfigured
 
@@ -72,38 +73,29 @@ def parse_admins(raw: str) -> list[tuple[str, str]]:
     return admins
 
 
-def parse_database_url(raw: str) -> dict:
-    """把 `TEXERE_DATABASE_URL="postgres://帳號:密碼@主機:5432/資料庫"` 轉成 DATABASES 的一筆設定。
+def sqlite_path(raw: str, data_dir: Path) -> Path:
+    """固定使用絕對路徑，避免服務與管理指令因工作目錄不同連到不同的檔案。"""
+    raw = raw.strip()
+    path = Path(raw) if raw else data_dir / "db.sqlite3"
+    if not path.is_absolute() or path.is_dir():
+        raise ImproperlyConfigured("TEXERE_SQLITE_PATH 必須是檔案的絕對路徑。")
+    public_dirs = (data_dir / "media", data_dir / "staticfiles", data_dir.parent / "frontend/static")
+    for public in public_dirs:
+        if path.resolve().is_relative_to(public.resolve()):
+            raise ImproperlyConfigured("TEXERE_SQLITE_PATH 不可放在公開的媒體或靜態檔案目錄。")
+    return path
 
-    和 parse_admins 相反，沒設定或看不懂就拒絕啟動：猜一個預設值，資料會寫進錯的資料庫。
-    錯誤訊息只說明原因、不帶網址，密碼才不會跟著進日誌。
-    """
-    raw = (raw or "").strip()
-    if not raw:
-        raise ImproperlyConfigured(
-            "必須設定 TEXERE_DATABASE_URL，例如 postgres://帳號:密碼@127.0.0.1:5432/texere；"
-            "可以放在環境變數或專案根目錄的 .env。"
-        )
+
+def has_texere_data(path: Path) -> bool:
+    """舊終端可能仍帶著已移除的連線網址。唯讀檢查本機綴章資料，避免誤建空庫。"""
     try:
-        parts = urlsplit(raw)
-        port = parts.port
-    except ValueError:
-        raise ImproperlyConfigured(
-            "TEXERE_DATABASE_URL 的主機或連接埠格式不正確"
-            "（帳號或密碼含 @ : / # ? 等字元時要用百分號編碼）。"
-        ) from None
-    if parts.scheme not in ("postgres", "postgresql"):
-        raise ImproperlyConfigured("TEXERE_DATABASE_URL 只支援 postgres:// 或 postgresql:// 開頭的網址。")
-    name = unquote(parts.path.removeprefix("/"))
-    if not name:
-        raise ImproperlyConfigured("TEXERE_DATABASE_URL 必須在主機後面寫明資料庫名稱。")
-    if parts.query or parts.fragment:
-        raise ImproperlyConfigured("TEXERE_DATABASE_URL 不支援查詢參數，寫了也不會生效。")
-    return {
-        "ENGINE": "django.db.backends.postgresql",
-        "NAME": name,
-        "USER": unquote(parts.username or ""),
-        "PASSWORD": unquote(parts.password or ""),
-        "HOST": parts.hostname or "",
-        "PORT": str(port or ""),
-    }
+        with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
+            return db.execute("""
+                SELECT 1 FROM accounts_user
+                WHERE EXISTS (SELECT 1 FROM django_migrations WHERE app = 'accounts')
+                  AND EXISTS (SELECT 1 FROM django_migrations WHERE app = 'books')
+                  AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'books_book')
+                LIMIT 1
+            """).fetchone() is not None
+    except sqlite3.Error:
+        return False

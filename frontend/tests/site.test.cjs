@@ -49,9 +49,11 @@ test('mobile navigation exposes its state and closes on Escape, outside clicks a
   const document = {}, window = {}, timers = [];
   Object.assign(document, node(document));
   const nav = node(document), trigger = node(document), links = node(document), outside = node(document);
+  const firstLink = node(document);
+  links.querySelector = () => firstLink;
   trigger.closest = () => nav;
   nav.querySelector = () => links;
-  nav.contains = target => [nav, trigger, links].includes(target);
+  nav.contains = target => [nav, trigger, links, firstLink].includes(target);
   document.getElementById = () => null;
   document.querySelector = selector => selector === '[data-nav-toggle]' ? trigger : null;
   vm.runInNewContext(source, { window, document, setTimeout: callback => timers.push(callback) });
@@ -59,6 +61,7 @@ test('mobile navigation exposes its state and closes on Escape, outside clicks a
   assert.equal(nav.dataset.enhanced, 'true');
   trigger.dispatch('click');
   assert.equal(trigger.attributes['aria-expanded'], 'true');
+  assert.equal(document.activeElement, firstLink);
   nav.dispatch('keydown', { key: 'Escape' });
   assert.equal(trigger.attributes['aria-expanded'], 'false');
   assert.equal(document.activeElement, trigger);

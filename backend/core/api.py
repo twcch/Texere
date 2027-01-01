@@ -18,7 +18,7 @@ def json_body(request) -> dict:
 
     本文大小由 DATA_UPLOAD_MAX_MEMORY_SIZE 擋（超過回 400）；巢狀太深或整數超過
     Python 位數限制時一樣當成不合法，不讓解析器的錯誤變成 500。空字元直接去掉：
-    PostgreSQL 的文字與 JSON 欄位都不接受它，留著會在寫入時變成 500。
+    SQLite 的 length() 遇到空字元會提前停止計數。
     """
     try:
         text = request.body.decode("utf-8")

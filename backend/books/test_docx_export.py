@@ -57,7 +57,7 @@ class DocxExportTests(TestCase):
             self.assertEqual({node.attrib[f"{{{WORD_NS}}}styleId"] for node in styles}, {"Normal", "Title", "Heading1"})
 
     def test_nul_and_lone_surrogates_are_replaced_instead_of_corrupting_the_package(self):
-        # PostgreSQL 的文字欄位存不進 NUL，不經資料庫直接驗封裝函式。
+        # 孤立的代理碼無法編成 UTF-8，不經資料庫直接驗封裝函式。
         book = Book(title="含\x00書名")
         chapter = Chapter(book=book, order=1, title="章", status=Chapter.Status.DONE, content="正文\x00結尾\ud800")
         with ZipFile(BytesIO(docx_manuscript(book, [chapter]))) as package:

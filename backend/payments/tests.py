@@ -635,8 +635,8 @@ class NotificationTests(PaymentTestCase):
         self.assertEqual(SupportPackPurchase.objects.count(), 1)
         self.assertEqual(CreditTransaction.objects.count(), 1)
 
-    def test_a_deadlock_asks_ecpay_to_retry_and_then_credits_once(self):
-        """寫入帳本時遇到死結：整筆回滾、回 503 讓綠界重送；下一次重送照常入帳一次。"""
+    def test_a_busy_database_asks_ecpay_to_retry_and_then_credits_once(self):
+        """帳本寫入遇到鎖定衝突：整筆回滾、回 503 讓綠界重送；下一次重送照常入帳一次。"""
         order = self.order()
         with patch(
             "accounts.services.CreditTransaction.objects.create",
@@ -1089,6 +1089,17 @@ class OrderPageTests(PaymentTestCase):
         post.assert_not_called()
         self.assertContains(response, "付款成功，已入帳")
 
+    def test_an_outdated_order_is_checked_again_before_claiming_a_slot(self):
+        order = self.order()
+        recent = self.order(self.pack())
+        apply_payment_result(order, notice(order), config=CONFIG)
+        PaymentOrder.objects.filter(pk=recent.pk).update(last_queried_at=timezone.now())
+        with patch("payments.ecpay.requests.post") as post:
+            self.assertIsNone(reconcile_order(order, config=CONFIG, force=True))
+            self.assertIsNone(reconcile_order(recent, config=CONFIG))
+        post.assert_not_called()
+        self.assertIsNone(caches["payments"].get(QUERY_GLOBAL_KEY))
+
     def test_network_errors_are_reported_softly(self):
         """連不上綠界：頁面照常顯示，提示稍後再試。"""
         import requests
@@ -1462,11 +1473,17 @@ class SettingsGuardTests(TestCase):
 
         environment = {
             key: value for key, value in os.environ.items()
-            if not key.startswith(("TEXERE_ECPAY_", "DJANGO_"))
+            if not key.startswith(("TEXERE_", "DJANGO_"))
         }
         environment.update({"DJANGO_DEBUG": "0", "DJANGO_SECRET_KEY": "x" * 60, **env})
         result = subprocess.run(
-            [sys.executable, "-c", "import config.settings as s; print(s.ECPAY_ENABLED, s.ECPAY_ENVIRONMENT)"],
+            # 本機 .env 不得改變測試指定的金流環境與金鑰。
+            [sys.executable, "-c", (
+                "from unittest.mock import patch\n"
+                "with patch('core.env.load_env_file'):\n"
+                "    import config.settings as s\n"
+                "print(s.ECPAY_ENABLED, s.ECPAY_ENVIRONMENT)"
+            )],
             cwd=settings.BASE_DIR,
             env=environment,
             capture_output=True,

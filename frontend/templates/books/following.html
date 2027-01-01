@@ -2,11 +2,12 @@
 {% load sitetext %}
 {% block title %}{% t "following.title" %} — {{ site_config.site_name }}{% endblock %}
 {% block head %}
+<link rel="stylesheet" href="{% static_v 'css/reader-library.css' %}">
 <link rel="stylesheet" href="{% static_v 'css/following.css' %}">
 {% endblock %}
 {% block content %}
 <main class="page-width page-pad following-page">
-  <header class="following-heading"><div><p class="kicker">{{ user.author_name }}</p><h1>{% t "following.title" %}</h1><p class="page-lede">{% t "following.lede" %}</p></div><a class="btn btn-secondary" href="{% url 'books:shelf' %}">{% t "following.discover" %}</a></header>
+  <header class="page-heading following-heading"><div><p class="kicker">{{ user.author_name }}</p><h1>{% t "following.title" %}</h1><p class="page-lede">{% t "following.lede" %}</p></div><a class="btn btn-secondary" href="{% url 'books:shelf' %}">{% t "following.discover" %}</a></header>
   {% include "books/follow_nav.html" %}
   <section class="following-author-grid" aria-label="{% t 'following.title' %}">
     {% for card in author_cards %}

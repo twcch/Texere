@@ -121,7 +121,7 @@ def grant_registration_credits(user, amount=None, action=None, at=None) -> int:
     UserModel = get_user_model()
 
     with transaction.atomic():
-        locked_user = UserModel.objects.select_for_update().get(pk=user.pk)
+        locked_user = UserModel.objects.get(pk=user.pk)
         if locked_user.registration_credits_granted_at is not None:
             _copy_grant_state(locked_user, to=user)
             return 0
@@ -178,28 +178,11 @@ def _parse_request_key(request_key) -> UUID | None:
         raise SupportPackPurchaseError.for_code("request_key_conflict") from exc
 
 
-def _locked_purchase_state(user, support_pack) -> SupportPackPurchaseState:
-    """取得（必要時建立）這個人對這個禮包的購買狀態，並鎖住那一列。
-
-    先 get_or_create 再 select_for_update：兩個併發請求同時進來時，
-    第一步靠唯一約束收斂成同一列，第二步再序列化對那一列的存取。
-    """
-    # get_or_create 內建唯一鍵衝突重查；接著鎖定同一列，供支援列鎖的資料庫使用。
-    SupportPackPurchaseState.objects.get_or_create(
-        user=user,
-        support_pack=support_pack,
-    )
-    return SupportPackPurchaseState.objects.select_for_update().get(
-        user=user,
-        support_pack=support_pack,
-    )
-
-
 def _claim_purchase_state(state, support_pack, at) -> _PurchaseClaim | None:
     """以 CAS 佔下這一次購買：條件是「狀態仍停在我讀到的樣子」；沒搶到回 None。
 
-    呼叫端已經鎖住狀態列；條件式 UPDATE 是第二道守門，就算日後有路徑漏了鎖，
-    搶輸的人也只會更新到 0 列，呼叫端據此回報「重複送出」而不是重複入帳。
+    呼叫端在 BEGIN IMMEDIATE 之後讀取狀態。條件式 UPDATE 再檢查一次購買次數與冷卻時間，
+    讓持有過期狀態的呼叫端只會更新到 0 列。
     """
     claim = _PurchaseClaim(
         sequence=state.purchase_count + 1,
@@ -293,13 +276,13 @@ def _record_purchase(locked_user, support_pack, claim, terms, request_key) -> Su
 
 
 def _complete_purchase(locked_user, pack_id, *, at, terms, request_key) -> SupportPackPurchase:
-    """在已鎖住會員列的交易裡完成一次新的購買：確認資格、佔下這一次、入帳。"""
+    """在同一筆寫入交易裡確認資格、佔下這一次購買並入帳。"""
     try:
-        support_pack = SupportPack.objects.select_for_update().get(pk=pack_id)
+        support_pack = SupportPack.objects.get(pk=pack_id)
     except SupportPack.DoesNotExist as exc:
         raise SupportPackPurchaseError.for_code("not_found") from exc
 
-    state = _locked_purchase_state(locked_user, support_pack)
+    state, _ = SupportPackPurchaseState.objects.get_or_create(user=locked_user, support_pack=support_pack)
     status = support_pack.purchase_status(locked_user, at, check_sale_window=terms is None)
     if not status["can_purchase"]:
         raise purchase_error(status)
@@ -336,7 +319,7 @@ def purchase_support_pack(
 
     try:
         with transaction.atomic():
-            locked_user = get_user_model().objects.select_for_update().get(pk=user.pk)
+            locked_user = get_user_model().objects.get(pk=user.pk)
             replay = _replayed_purchase(user, pack_id, request_key)
             if replay is not None:
                 return replay
@@ -352,8 +335,7 @@ def purchase_support_pack(
             user, pack_id, at, check_sale_window=terms is None,
         ) from exc
     except OperationalError as exc:
-        # 兩筆購買同時寫入而死結時，PostgreSQL 會中止其中一筆。
-        # atomic 已完整回滾，轉成可重試的業務錯誤，絕不留下半筆點數或 500。
+        # SQLite 寫入權等待逾時或交易因鎖定衝突回滾，轉成可重試的業務錯誤。
         if not is_lock_conflict(exc):
             raise
         raise SupportPackPurchaseError.for_code("purchase_conflict") from exc

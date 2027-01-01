@@ -23,8 +23,8 @@ die() { printf '!!! %s\n' "$*" >&2; exit 1; }
 
 [[ $EUID -eq 0 ]] || die "請用 sudo 執行。"
 [[ -r $ENV_FILE ]] || die "找不到 $ENV_FILE；請先執行 setup-server.sh。"
-grep -q '^TEXERE_DATABASE_URL=.' "$ENV_FILE" ||
-  die "$ENV_FILE 沒有設定 TEXERE_DATABASE_URL；請重新執行 setup-server.sh。"
+DATABASE=$("$PYTHON" -I /usr/local/sbin/texere-sqlite.py "$ROOT" "$ENV_FILE")
+[[ $KEEP_BACKUPS =~ ^[1-9][0-9]*$ ]] || die "TEXERE_KEEP_BACKUPS 必須是正整數。"
 # 從 hook 呼叫時工作目錄是 bare repo，服務帳號進不去；改在根目錄執行。
 cd /
 
@@ -86,14 +86,18 @@ step "Django 系統檢查"
 manage 027 check
 
 # 3. 遷移前備份資料庫，遷移失敗或需要退版時可以還原。
-# 一個 migration 都沒套用過就是全新資料庫，沒有東西要備份，改為在遷移後初始化內容。
+# 即使沒有套用過 migration，只要檔案已有內容也要先備份。
 MIGRATIONS=$(manage 027 showmigrations --plan)
 FIRST_RUN=1
 if grep -q '^\[X\]' <<<"$MIGRATIONS"; then
   FIRST_RUN=0
-  BACKUP="$ROOT/shared/backups/db-$(date -u +%Y%m%dT%H%M%SZ)-${SHA:0:7}.dump"
+elif [[ -e $ROOT/current || -L $ROOT/current ]]; then
+  die "已有上線版本，卻找不到任何已套用的 migration。請確認 SQLite 路徑與資料移轉結果。"
+fi
+if ((FIRST_RUN == 0)) || [[ -s $DATABASE ]]; then
+  BACKUP="$ROOT/shared/backups/db-$(date -u +%Y%m%dT%H%M%SZ)-${SHA:0:7}.sqlite3"
   step "備份資料庫到 $BACKUP"
-  /usr/local/sbin/texere-backup --to "$BACKUP"
+  TEXERE_BACKUP_PYTHON="$VENV/bin/python" /usr/local/sbin/texere-backup --to "$BACKUP"
 fi
 
 step "套用 migration"
@@ -166,7 +170,10 @@ for ((i = 0; i < ${#RELEASES[@]} - KEEP_RELEASES; i++)); do
   dir=${RELEASES[i]%/}
   [[ $dir == "$RELEASE" || $dir == "$PREVIOUS" ]] || rm -rf "$dir"
 done
-BACKUPS=("$ROOT"/shared/backups/db-*.dump)
+BACKUPS=()
+for path in "$ROOT"/shared/backups/db-*.sqlite3; do
+  [[ ${path##*/} =~ ^db-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{7}\.sqlite3$ ]] && BACKUPS+=("$path")
+done
 for ((i = 0; i < ${#BACKUPS[@]} - KEEP_BACKUPS; i++)); do
   rm -f "${BACKUPS[i]}"
 done

@@ -31,7 +31,7 @@ class LoadEnvFileTests(SimpleTestCase):
         loaded = self.load(
             "# 本機設定\n"
             "\n"
-            "TEXERE_DATABASE_URL=postgres://u:p@127.0.0.1:5432/texere\n"
+            "TEXERE_SQLITE_PATH=/tmp/texere.sqlite3\n"
             "  SPACED = padded value  \n"
             'QUOTED="double quoted"\n'
             "SINGLE='single quoted'\n"
@@ -39,7 +39,7 @@ class LoadEnvFileTests(SimpleTestCase):
             "EMPTY=\n"
         )
         self.assertEqual(loaded, {
-            "TEXERE_DATABASE_URL": "postgres://u:p@127.0.0.1:5432/texere",
+            "TEXERE_SQLITE_PATH": "/tmp/texere.sqlite3",
             "SPACED": "padded value",
             "QUOTED": "double quoted",
             "SINGLE": "single quoted",
@@ -76,17 +76,17 @@ class SettingsEnvFileTests(SimpleTestCase):
 
         def from_file(path, environ=None):
             seen.append(path)
-            os.environ.setdefault("TEXERE_DATABASE_URL", "postgres://u:p@db.example:6543/from_env_file")
+            os.environ.setdefault("TEXERE_SQLITE_PATH", "/tmp/from_env_file.sqlite3")
 
         try:
             with mock.patch.dict(os.environ), mock.patch.object(env, "load_env_file", from_file):
-                os.environ.pop("TEXERE_DATABASE_URL", None)
+                os.environ.pop("TEXERE_SQLITE_PATH", None)
                 importlib.reload(module)
                 database = dict(module.DATABASES["default"])
         finally:
             importlib.reload(module)  # 以真正的環境重新執行一次，模組不留下測試用的值
         self.assertEqual(seen, [settings.PROJECT_ROOT / ".env"])
         self.assertEqual(
-            (database["ENGINE"], database["NAME"], database["HOST"], database["PORT"]),
-            ("django.db.backends.postgresql", "from_env_file", "db.example", "6543"),
+            (database["ENGINE"], database["NAME"]),
+            ("django.db.backends.sqlite3", Path("/tmp/from_env_file.sqlite3")),
         )

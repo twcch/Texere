@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from django.core.cache import caches
-from django.db import OperationalError, connection, transaction
+from django.db import OperationalError, transaction
 from django.utils import timezone
 
 from accounts.models import SupportPack
@@ -49,7 +49,6 @@ QUERY_GLOBAL_INTERVAL_SECONDS = 2
 QUERY_BLOCKED_SECONDS = 30 * 60
 QUERY_GLOBAL_KEY = "payments.ecpay.last_query"
 QUERY_BLOCKED_KEY = "payments.ecpay.blocked_until"
-QUERY_SLOT_LOCK = 0x45435041   # 資料庫諮詢鎖的編號（ECPA），只要全站不重複
 # 舊制儲值單付款成功時的待人工處理原因。
 RETIRED_TOPUP_CODE = "coin_topup_retired"
 
@@ -267,7 +266,7 @@ def _hold_amount_mismatch(order: PaymentOrder, fields: dict) -> PaymentOutcome:
 def _apply_to_open_order(
     order: PaymentOrder, fields: dict, *, config: ecpay.EcpayConfig, at,
 ) -> PaymentOutcome:
-    """訂單已鎖住、還沒定案：依結果代碼入帳、記為付款未完成，或保持等待。"""
+    """在寫入交易內依結果代碼入帳、記為付款未完成，或保持等待。"""
     code = str(fields.get("RtnCode", fields.get("TradeStatus", "")) or "").strip()
     if code != ecpay.RTN_CODE_PAID:
         return _record_unpaid(order, fields, code)
@@ -304,13 +303,13 @@ def apply_payment_result(
 
     try:
         with transaction.atomic():
-            order = PaymentOrder.objects.select_for_update().select_related("user").get(pk=order.pk)
+            # SQLite 以 BEGIN IMMEDIATE 取得寫入權後才重讀，重送通知會看到前一筆的結果。
+            order = PaymentOrder.objects.select_related("user").get(pk=order.pk)
             if not order.is_open:
                 return PaymentOutcome(order, order.status, changed=False)
             return _apply_to_open_order(order, fields, config=config, at=at)
     except OperationalError as exc:
-        # 兩條通知同時寫入而死結時，PostgreSQL 會中止其中一筆；
-        # atomic 已經整個回滾，讓呼叫端請綠界晚點重送。
+        # 等待寫入逾時或交易因鎖定衝突回滾，讓綠界稍後重送。
         if not is_lock_conflict(exc):
             raise
         raise PaymentRetryLater("database_locked") from exc
@@ -350,18 +349,32 @@ def query_blocked(at=None) -> bool:
     return bool(blocked_until and current_time(at).timestamp() < blocked_until)
 
 
-def _claim_query_slot(at) -> bool:
-    """佔下全站的查詢時段：距離上一次查詢不到間隔就不給。
+def _claim_query_slot(at, *, order=None, force=False) -> bool:
+    """佔下全站的查詢時段，指定訂單時在同一筆交易內複查狀態並記下查詢時間。
 
-    cache.add（鍵不存在才寫入、間隔到了自動過期）一次完成判斷與佔位，但檔案快取的 add 是
-    先看再寫、不是原子操作；用跨行程的資料庫諮詢鎖包起來，兩個請求同時搶才真的只有一個拿得到。
+    檔案快取的 add 先查再寫，網站與排程可能同時拿到名額。SQLite 在進入
+    atomic 時就執行 BEGIN IMMEDIATE，讓各行程依序佔位。
+    送出網路查詢前先結束交易，避免等待綠界期間擋住其他寫入。
     """
-    with transaction.atomic(), connection.cursor() as cursor:
-        cursor.execute("SELECT pg_advisory_xact_lock(%s)", [QUERY_SLOT_LOCK])
-        return _throttle().add(QUERY_GLOBAL_KEY, at.timestamp(), QUERY_GLOBAL_INTERVAL_SECONDS)
+    try:
+        with transaction.atomic():
+            if order is not None:
+                # 等待寫入權時，另一條回呼可能已經將此訂單入帳，或已由別人查過。
+                order.refresh_from_db(fields=["status", "last_queried_at"])
+                if not query_allowed(order, at=at, force=force):
+                    return False
+            if not _throttle().add(QUERY_GLOBAL_KEY, at.timestamp(), QUERY_GLOBAL_INTERVAL_SECONDS):
+                return False
+            if order is not None:
+                PaymentOrder.objects.filter(pk=order.pk).update(last_queried_at=at)
+            return True
+    except OperationalError as exc:
+        if not is_lock_conflict(exc):
+            raise
+        return False
 
 
-def query_allowed(order: PaymentOrder, *, at=None) -> bool:
+def query_allowed(order: PaymentOrder, *, at=None, force=False) -> bool:
     """這張單現在適不適合查：還開著、距上次查詢夠久、沒有在限流暫停期。
 
     全站間隔不在這裡看——它要在真正查詢前以 _claim_query_slot 原子佔位。
@@ -369,7 +382,7 @@ def query_allowed(order: PaymentOrder, *, at=None) -> bool:
     at = current_time(at)
     if not order.is_open:
         return False
-    if order.last_queried_at and at - order.last_queried_at < QUERY_MIN_INTERVAL:
+    if not force and order.last_queried_at and at - order.last_queried_at < QUERY_MIN_INTERVAL:
         return False
     return not query_blocked(at)
 
@@ -381,19 +394,13 @@ def reconcile_order(order: PaymentOrder, *, config: ecpay.EcpayConfig, at=None, 
     沒有查就回 None。查詢失敗擲 ecpay.EcpayError，被綠界限流時整站暫停查詢 30 分鐘。
     """
     at = current_time(at)
-    if not order.is_open:
-        return None
-    if force:
-        if query_blocked(at):
-            return None
-    elif not query_allowed(order, at=at):
+    if not query_allowed(order, at=at, force=force):
         return None
     if order.merchant_id != config.merchant_id or order.environment != config.environment:
         # 換過特店或環境之後，舊單要用當時的特店才查得到；不拿錯的金鑰去問
         return None
-    if not _claim_query_slot(at):
+    if not _claim_query_slot(at, order=order, force=force):
         return None
-    PaymentOrder.objects.filter(pk=order.pk).update(last_queried_at=at)
     order.last_queried_at = at
     try:
         fields = ecpay.query_trade_info(config, order.merchant_trade_no)

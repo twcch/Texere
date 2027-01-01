@@ -16,6 +16,7 @@
      data-reading-resume-requested="{% if request.GET.resume == '1' %}true{% else %}false{% endif %}"
      data-reading-explicit="{% if request.resolver_match.url_name == 'reader_chapter' %}true{% else %}false{% endif %}">
   {% if reading_sync_enabled %}<form hidden data-reading-sync-token>{% csrf_token %}</form>{% endif %}
+  {% if chapter %}<a class="skip-link" href="#reader-prose">{% t "reader_library.start_reading" %} {{ chapter.display_no }}</a>{% endif %}
   {% if chapters %}
   <aside class="reader-toc" data-toc>
     <div class="toc-sticky">
@@ -25,8 +26,8 @@
         <span>{{ book.author_name }}</span>
       </div>
       <div class="toc-head">
-        <h2 class="reading-toc-title">{% t "reader.toc_title" %}</h2>
-        <span class="reading-toc-count tnum">{% t "book.chapter_count" n=chapters|length %}</span>
+        <h2 class="reading-toc-title">{% include "partials/icon.html" with name="book" %}{% t "reader.toc_title" %}</h2>
+        <span class="reading-toc-count tnum">{% t "ui.reader_progress" current=current total=chapters|length %}</span>
         <button type="button" class="toc-toggle" data-toc-toggle aria-expanded="true" aria-controls="reader-chapters"
                 aria-label="{% t 'reader.toc_collapse' %}"
                 data-label-close="{% t 'reader.toc_collapse' %}"
@@ -63,19 +64,6 @@
       {% endwith %}
       {% if book.is_public and chapters %}<a class="reading-overview-link" href="{% journey_link 'books:author_detail' book.owner_id %}">{% t "following.author_title" %}</a>{% endif %}
       </div>
-      <div class="reading-toolbar-actions">
-      {% if user.is_authenticated %}
-      <form method="post" action="{% url 'books:bookmark' book.pk %}" class="reader-bookmark-form">
-        {% csrf_token %}
-        <input type="hidden" name="bookmarked" value="{% if is_bookmarked %}0{% else %}1{% endif %}">
-        <input type="hidden" name="next" value="{{ request.get_full_path }}">
-        <button type="submit" class="btn btn-ghost reader-bookmark{% if is_bookmarked %} is-saved{% endif %}" aria-pressed="{{ is_bookmarked|yesno:'true,false' }}">
-          {% include "partials/icon.html" with name="book" %}{% if is_bookmarked %}{% t "reader_library.remove_bookmark" %}{% else %}{% t "reader_library.add_bookmark" %}{% endif %}
-        </button>
-      </form>
-      {% else %}
-      <a class="reader-bookmark-login" href="{% url 'accounts:login' %}?next={{ request.get_full_path|urlencode }}">{% include "partials/icon.html" with name="book" %}{% t "reader_library.save_login" %}</a>
-      {% endif %}
       {% if chapter %}
       <div class="reading-controls" role="group" aria-label="{% t 'ui.reader_controls' %}" hidden data-reader-settings-controls>
         <button type="button" class="btn btn-ghost" data-reader-font-step="-1" aria-controls="reader-prose"
@@ -84,30 +72,29 @@
         <button type="button" class="btn btn-ghost" data-reader-font-step="1" aria-controls="reader-prose"
                 title="{% t 'ui.reader_font_larger' %}" aria-label="{% t 'ui.reader_font_larger' %}">A+</button>
         <button type="button" class="btn btn-ghost reader-settings-toggle" data-reader-settings-toggle
-                aria-expanded="false" aria-controls="reader-settings-panel">{% t "reader.settings_title" %}</button>
+                aria-expanded="false" aria-controls="reader-settings-panel">{% include "partials/icon.html" with name="settings" %}{% t "reader.settings_title" %}</button>
       </div>
       {% endif %}
-      </div>
     </div>
     {% if chapter %}
     <section id="reader-settings-panel" class="reader-settings-panel" data-reader-settings-panel hidden
              aria-label="{% t 'reader.settings_title' %}">
       <div class="reader-settings-fields">
         <label for="reader-typeface">{% t "reader.settings_font" %}
-          <select id="reader-typeface" data-reader-preference="font" aria-controls="reader-prose">
+          <select class="input" id="reader-typeface" data-reader-preference="font" aria-controls="reader-prose">
             <option value="serif">{% t "reader.settings_font_serif" %}</option>
             <option value="sans">{% t "reader.settings_font_sans" %}</option>
           </select>
         </label>
         <label for="reader-line-height">{% t "reader.settings_line_height" %}
-          <select id="reader-line-height" data-reader-preference="line" aria-controls="reader-prose">
+          <select class="input" id="reader-line-height" data-reader-preference="line" aria-controls="reader-prose">
             <option value="compact">{% t "reader.settings_line_compact" %}</option>
             <option value="comfortable" selected>{% t "reader.settings_line_comfortable" %}</option>
             <option value="spacious">{% t "reader.settings_line_spacious" %}</option>
           </select>
         </label>
         <label for="reader-measure">{% t "reader.settings_width" %}
-          <select id="reader-measure" data-reader-preference="width" aria-controls="reader-prose">
+          <select class="input" id="reader-measure" data-reader-preference="width" aria-controls="reader-prose">
             <option value="standard" selected>{% t "reader.settings_width_standard" %}</option>
             <option value="focused">{% t "reader.settings_width_focused" %}</option>
             <option value="wide">{% t "reader.settings_width_wide" %}</option>
@@ -119,7 +106,7 @@
     </section>
     {% endif %}
     <header class="reading-book-header reading-book-overview">
-      <div class="reading-cover-stage">{% include "partials/book_cover.html" with cover_sizes="(max-width: 600px) 78px, 114px" %}</div>
+      <div class="reading-cover-stage">{% include "partials/book_cover.html" with cover_sizes="(max-width: 600px) 68px, 84px" %}</div>
       <div class="reading-book-copy">
         <div class="reading-book-badges">
           <span class="tag reading-genre-tag">{% if book.genre %}{{ book.genre.name }}{% else %}{% t "book.uncategorized" %}{% endif %}</span>
@@ -127,7 +114,26 @@
         </div>
         <h1>{{ book.title }}</h1>
         <p class="reading-book-meta"><span class="reading-author-mark" aria-hidden="true">{% include "partials/icon.html" with name="pen" %}</span>{{ book.author_name }} {% t "reader.by" %}<span class="reading-book-count tnum">{% t "book.chapter_count" n=chapters|length %}</span></p>
-        {% if book.blurb %}<p class="reading-book-blurb">{{ book.blurb }}</p>{% endif %}
+      </div>
+      <div class="reading-book-actions">
+        {% if user.is_authenticated %}
+        <form method="post" action="{% url 'books:bookmark' book.pk %}" class="reader-bookmark-form">
+          {% csrf_token %}
+          <input type="hidden" name="bookmarked" value="{% if is_bookmarked %}0{% else %}1{% endif %}">
+          <input type="hidden" name="next" value="{{ request.get_full_path }}">
+          <button type="submit" class="btn btn-ghost reader-bookmark{% if is_bookmarked %} is-saved{% endif %}" aria-pressed="{{ is_bookmarked|yesno:'true,false' }}">
+            {% include "partials/icon.html" with name="book" %}{% if is_bookmarked %}{% t "reader_library.remove_bookmark" %}{% else %}{% t "reader_library.add_bookmark" %}{% endif %}
+          </button>
+        </form>
+        {% else %}
+        <a class="reader-bookmark-login" href="{% url 'accounts:login' %}?next={{ request.get_full_path|urlencode }}">{% include "partials/icon.html" with name="book" %}{% t "reader_library.save_login" %}</a>
+        {% endif %}
+        {% if book.blurb %}
+        <details class="reading-synopsis">
+          <summary>{% t "publication.synopsis" %}{% include "partials/icon.html" with name="chevron-right" %}</summary>
+          <p class="reading-book-blurb">{{ book.blurb }}</p>
+        </details>
+        {% endif %}
       </div>
     </header>
     {% if chapter %}
@@ -149,8 +155,8 @@
     {% endif %}
     <div class="reading-paper">
       {% if chapter %}
-      <article id="reader-prose" class="reading-prose">
-        {# 章次已在標題上方；「第 n / N 章」只留在章末導覽，避免同頁重複。 #}
+      <article id="reader-prose" class="reading-prose" tabindex="-1">
+        {# 章次放在標題上方，目錄列與章末導覽各有目前進度。 #}
         <header class="reading-chapter-header">
           <h2><span>{{ chapter.display_no }}</span>{{ chapter.title }}</h2>
           {% if chapter.model_used %}<p class="reading-model">{% t "reader.generated_by" %} {{ chapter.model_used.name }} {% t "reader.generated_suffix" %}</p>{% endif %}
@@ -168,7 +174,7 @@
           <span class="reading-progress tnum">{% t "ui.reader_progress" current=current total=chapters|length %}</span>
           <div class="reader-chapter-jump" data-reader-chapter-jump hidden>
             <label class="reader-jump-label" for="reader-chapter-jump">{% t "reader.jump_label" %}</label>
-            <select id="reader-chapter-jump" data-reader-jump-select>
+            <select class="input" id="reader-chapter-jump" data-reader-jump-select>
               {% for ch, chapter_url in links.chapters %}
               <option value="{{ chapter_url }}"
                       {% if forloop.counter == current %}selected{% endif %}>{{ ch.display_no }}〈{{ ch.title }}〉</option>

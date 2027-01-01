@@ -6,7 +6,7 @@ AI 逐章小說工坊。作者寫下世界觀、角色與每章提示，選一�
 - **閱讀**：公開書櫃、搜尋與標籤篩選、收藏、續讀、書單、追蹤作者與更新通知
 - **營運**：Django 後台管理文案、系統提示詞、模型費率、credit 禮包、邀請碼、廣告與稽核紀錄
 
-技術組成：Django 5.2、PostgreSQL、Django 模板與原生 JavaScript（沒有前端建置流程）。模型一律經由 [OpenRouter](https://openrouter.ai) 呼叫，收款使用綠界 ECPay。
+技術組成：Django 5.2、SQLite、Django 模板與原生 JavaScript（沒有前端建置流程）。模型一律經由 [OpenRouter](https://openrouter.ai) 呼叫，收款使用綠界 ECPay。
 
 ## 目錄
 
@@ -44,23 +44,16 @@ AI 逐章小說工坊。作者寫下世界觀、角色與每章提示，選一�
     - [排程](#排程)
     - [備份與還原](#備份與還原)
     - [注意事項](#注意事項)
+  - [從 PostgreSQL 轉移到 SQLite](#從-postgresql-轉移到-sqlite)
   - [升級既有資料庫](#升級既有資料庫)
 
 ## 快速開始
 
-需要 Python 3.13 與 PostgreSQL 14 以上。只有跑前端測試時才需要 Node.js。
+需要 Python 3.13 和內建的 SQLite（含 JSON 支援）。只有跑前端測試時才需要 Node.js。
 
-**1. 設定資料庫**
+新站執行 `migrate` 時會建立 `data/db.sqlite3`，資料庫與上傳檔都不進版控。已有 PostgreSQL 資料請先按[轉移步驟](#從-postgresql-轉移到-sqlite)操作。
 
-在 PostgreSQL 建立資料庫 `texere`，再於專案根目錄新增 `.env`（不進版控）：
-
-```bash
-TEXERE_DATABASE_URL=postgres://帳號:密碼@127.0.0.1:5432/texere
-```
-
-帳號或密碼含 `@ : / # ?` 等字元時要用百分號編碼。網址格式寫錯會直接拒絕啟動。
-
-**2. 安裝與啟動**
+若轉移前開啟的終端機仍帶有 `TEXERE_DATABASE_URL`，可在該終端執行 `unset TEXERE_DATABASE_URL`。開發模式確認 SQLite 已有綴章的遷移紀錄、會員及作品資料表後，會提示並忽略舊網址。正式環境仍須移除舊設定才能啟動。
 
 ```bash
 # 在專案根目錄，先啟用 Python 3.13 環境（例如 conda activate py313）
@@ -115,7 +108,7 @@ python manage.py runserver
 
 | 變數 | 說明 |
 | --- | --- |
-| `TEXERE_DATABASE_URL` | PostgreSQL 連線網址，**必填**，漏設或寫錯時拒絕啟動。帳號密碼含特殊字元時要用百分號編碼 |
+| `TEXERE_SQLITE_PATH` | SQLite 檔案的絕對路徑，預設 `data/db.sqlite3`。目錄必須可寫，禁止放入公開的 `media/` 或 `staticfiles/` |
 | `TEXERE_AI_MAX_CONCURRENT` | 全站同時進行的模型呼叫上限，預設 `12`，`0` 為不限 |
 | `TEXERE_AI_MAX_CONCURRENT_PER_USER` | 每位會員的上限，預設 `2`，`0` 為不限 |
 | `TEXERE_PUBLIC_BASE_URL` | 正式網站來源，用於 canonical、sitemap 與信件連結，不含路徑 |
@@ -394,7 +387,7 @@ node --test frontend/tests/*.test.cjs
 ```
 
 - Django 指令要在 `backend/` 內執行，從根目錄會找不到測試
-- 測試會在同一台 PostgreSQL 建立 `test_texere`，跑完刪除，不會動到原本的資料。連線帳號需要建立資料庫的權限
+- 每次 `manage.py test` 都會使用獨立暫存目錄裡的 SQLite 檔與付款快取，結束時清除
 - 只跑部分測試：`python manage.py test books.test_generation_lifecycle`
 
 開發時的幾個約定：
@@ -405,7 +398,7 @@ node --test frontend/tests/*.test.cjs
 
 ## 部署
 
-`deploy/` 提供單台 Ubuntu VM 的部署方式：PostgreSQL、nginx、gunicorn 與 Let's Encrypt IP 憑證，以推送 `main` 觸發上線。
+`deploy/` 使用單台 Ubuntu VM、SQLite、nginx、gunicorn 與 Let's Encrypt IP 憑證，推送 `main` 就會觸發上線。
 
 ### 首次佈建
 
@@ -418,7 +411,7 @@ sudo texere-deploy
 texere-manage createsuperuser
 ```
 
-`setup-server.sh` 會安裝 PostgreSQL，建立 `texere` 帳號與資料庫，並把連線網址寫進 `texere.env`。檔案裡已經有 `TEXERE_DATABASE_URL` 時沿用原本的資料庫。
+`setup-server.sh` 會安裝 SQLite 命令列工具並設定共用資料路徑。第一次部署建立資料庫。若舊站仍設定 `TEXERE_DATABASE_URL`，請先[轉移資料](#從-postgresql-轉移到-sqlite)。
 
 `setup-server.sh` 可以重複執行，不會覆寫既有的環境變數檔、資料庫與憑證。部署腳本不會更新系統裡的 systemd、nginx 設定與部署指令，修改 `deploy/` 後要重新執行一次。
 
@@ -435,7 +428,7 @@ texere-manage createsuperuser
 | `/etc/texere/texere.env` | 環境變數，範本見 [texere.env.example](deploy/texere.env.example) |
 | `/etc/texere/deploy.conf` | 部署設定 |
 | `/srv/texere/current` | 目前上線的版本 |
-| `/srv/texere/shared/data/` | 上傳檔與靜態檔 |
+| `/srv/texere/shared/data/` | 各版本共用的 `db.sqlite3`、上傳檔與靜態檔 |
 | `/srv/texere/shared/backups/` | 部署前的資料庫備份，保留最近 10 份 |
 | `/srv/texere/shared/backups/daily/` | 每日資料庫備份，保留最近 14 份 |
 
@@ -458,25 +451,50 @@ journalctl -u texere -f           # 查看日誌
 
 ### 備份與還原
 
-備份是 `pg_dump` 的自訂格式（`.dump`）。在 `/etc/texere/deploy.conf` 設定 `TEXERE_BACKUP_BUCKET` 後，每日備份會再上傳一份到 GCS。`shared/data/media/` 的封面與頭像不在備份範圍，要另外處理。
+部署與每日備份都用 SQLite 線上備份 API 產生獨立的 `.sqlite3` 檔案，通過 `PRAGMA integrity_check` 才保留。設定 `/etc/texere/deploy.conf` 的 `TEXERE_BACKUP_BUCKET` 後，每日備份另上傳 GCS。請分開備份 `shared/data/media/` 的封面與頭像，限制所有備份的存取權。舊版 `.dump` 檔需用 PostgreSQL 的 `pg_restore` 還原。
 
-還原會覆蓋目前的資料：
+還原時先暫停所有寫入與排程，另外保留目前資料。以下使用預設路徑，先將 `snapshot` 換成要還原的檔案，逐步確認無誤再啟動。
 
 ```bash
-sudo systemctl stop texere
-sudo sh -c 'pg_restore --clean --if-exists --no-owner --single-transaction \
-  --dbname="$(sed -n "s/^TEXERE_DATABASE_URL=//p" /etc/texere/texere.env)" \
-  /srv/texere/shared/backups/檔名.dump'
+snapshot=/srv/texere/shared/backups/daily/檔名.sqlite3
+db=/srv/texere/shared/data/db.sqlite3
+sudo sqlite3 -readonly "$snapshot" 'PRAGMA integrity_check; PRAGMA foreign_key_check;'
+# 應只印出 ok
+sudo systemctl stop texere-{purge-ai-logs,backup,digest,publish-scheduled}.timer
+sudo systemctl stop texere texere-{purge-ai-logs,backup,digest,publish-scheduled}.service
+sudo texere-backup --to "/srv/texere/shared/backups/before-restore-$(date +%s).sqlite3"
+sudo sqlite3 "$db" ".restore '$snapshot'"
+sudo chown texere:texere "$db"
+sudo chmod 600 "$db"
+texere-manage migrate --noinput
+texere-manage check
 sudo systemctl start texere
+sudo systemctl start texere-{purge-ai-logs,backup,digest,publish-scheduled}.timer
 ```
 
 ### 注意事項
 
 - gunicorn 固定使用 1 個程序、16 條執行緒。AI 並行名額、登入節流與設定快取都存在程序記憶體，增加程序數前要先改成共用後端
+- SQLite 每次只允許一筆寫入交易。程式使用 `BEGIN IMMEDIATE`，最多等候 20 秒取得寫入權。外部 API 請求應在交易外進行。
+- 資料庫放在本機磁碟，避免多台機器同時寫入或透過同步軟體合併資料庫。正式站若移到 `shared/data/` 之外，須調整服務帳號權限與 systemd 的 `ReadWritePaths`。
+
+## 從 PostgreSQL 轉移到 SQLite
+
+1. 停止網站和會寫入的背景工作。保留舊環境設定，用 `pg_dump -Fc` 備份並驗證可還原。每個來源庫都要使用獨立的目的檔。
+2. 安裝一般套件後，在轉移用的 Python 環境另裝 `python -m pip install 'psycopg[binary]>=3.3.8,<4'`。保留原有的 `TEXERE_DATABASE_URL` 在環境變數或專案 `.env`。從根目錄執行下列指令，目標檔必須尚不存在。
+
+   ```bash
+   mkdir -p data
+   python backend/postgres_to_sqlite.py data/db.sqlite3
+   ```
+
+   [轉移工具](backend/postgres_to_sqlite.py)以唯讀快照讀取原站 `public` 資料表，依原站的 Django 遷移紀錄建表，核對每一筆資料、流水號、外鍵與檔案完整性。工具不會刪除來源庫。
+3. 備份核對通過的 SQLite 檔案。移除終端機、IDE 與 `.env` 中的 `TEXERE_DATABASE_URL`，如存放位置不同則指定 `TEXERE_SQLITE_PATH`。接著執行 `python backend/manage.py migrate --noinput` 和 `python backend/manage.py check`。核對會員、作品、章節、點數與訂單，測試登入與工作台後再恢復服務。
+4. 正式站須先停止上方還原流程中的服務和計時器。以 `texere` 帳號執行轉移，使用正式環境變數和目的檔 `/srv/texere/shared/data/db.sqlite3`，在 `/etc/texere/texere.env` 切換設定。從新版工作目錄重新執行 `setup-server.sh` 與 `sudo texere-deploy`，確認服務正常後執行 `sudo systemctl start texere-{purge-ai-logs,backup,digest,publish-scheduled}.timer`。如需退回舊版，程式、環境設定與資料庫要一起還原。
 
 ## 升級既有資料庫
 
-升級前先用 `pg_dump` 備份，再執行 `python manage.py migrate`。下列 migration 會刪除資料，執行後只能從備份還原：
+升級前先用 `sudo texere-backup` 或 SQLite 的 `.backup` 備份，再執行 `python manage.py migrate`。下列 migration 會刪除資料，執行後只能從備份還原：
 
 | Migration | 刪除內容 |
 | --- | --- |

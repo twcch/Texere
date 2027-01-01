@@ -13,7 +13,7 @@
         <div class="field account-field"><label><input type="checkbox" name="confirm" value="on"{% if form.confirm.value %} checked{% endif %}> {{ form.confirm.label }}</label>{{ form.confirm.errors }}</div>
       </div>
       <div class="account-form-actions">
-        <button class="btn btn-primary" type="submit">{% t "account.deactivate_submit" %}</button>
+        <button class="btn btn-danger" type="submit">{% t "account.deactivate_submit" %}</button>
         <a class="btn btn-secondary" href="{% url 'accounts:account' %}">{% t "account.deactivate_cancel" %}</a>
       </div>
     </form>

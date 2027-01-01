@@ -151,7 +151,7 @@ def _write_columns(chapter, values: dict) -> bool:
 
 
 def _apply_edit(chapter, edit: ChapterEdit) -> bool:
-    """把修改寫進已鎖住的章節，改之前與改之後各留一筆版本；章節正忙時回 False。
+    """把修改寫進章節，改之前與改之後各留一筆版本；章節正忙時回 False。
 
     呼叫端負責交易。版本存不下來會擲出 RevisionStorageError，整筆修改應隨之回滾。
     """
@@ -193,7 +193,7 @@ def _update_chapter(request, chapter):
     try:
         with transaction.atomic():
             # 不讓交易外的 ORM instance 把另一分頁的新稿寫回，更不能在刪除後 save() 復活。
-            chapter = get_object_or_404(Chapter.objects.select_for_update(), pk=chapter.pk)
+            chapter = get_object_or_404(Chapter, pk=chapter.pk)
             if not _apply_edit(chapter, edit):
                 return chapter_busy()
     except RevisionStorageError:
@@ -217,7 +217,7 @@ def _close_order_gap(book, deleted_order: int) -> None:
 
     只改章次，不載入其他章節的長正文，也不逐章寫入。
     先移到既有最大章次之外，再一起往前一格；兩次 UPDATE 的來源與目的區間
-    都不重疊，PostgreSQL 逐列檢查唯一約束時也不會撞號。
+    都不重疊，SQLite 逐列檢查唯一約束時也不會撞號。
     """
     followers = book.chapters.filter(order__gt=deleted_order)
     last_order = followers.aggregate(m=Max("order"))["m"]
@@ -245,13 +245,7 @@ def _delete_chapter(request, chapter):
     book = chapter.book
     with transaction.atomic():
         # 擁有權查核後可能已有另一個請求重排章次，補洞必須依交易內的最新位置。
-        # 同時鎖住此章，讓生成或排序不能在本次刪除途中換掉它的狀態／位置。
-        chapter = (
-            book.chapters.select_for_update()
-            .only("book", "order", "status")
-            .filter(pk=chapter.pk)
-            .first()
-        )
+        chapter = book.chapters.only("book", "order", "status").filter(pk=chapter.pk).first()
         if chapter is None or chapter.status == Chapter.Status.GENERATING:
             return chapter_busy()
         deleted_id = chapter.pk
@@ -284,7 +278,7 @@ def chapter_order(request, book_id):
         if ids is None or set(ids) != existing.keys():
             return api_error("invalid_order", site_text("errors.invalid_order"), 400)
         # 兩段式換序：先整批位移到不會相撞的區間，再依新順序落回 1..n，
-        # 避免踩到 (book, order) 的唯一約束（PostgreSQL 逐列檢查）。
+        # 避免踩到 (book, order) 的唯一約束（SQLite 逐列檢查）。
         # 位移量須超過現有最大章次及新章次上界，稀疏章次也不能撞到舊位置。
         if ids:
             offset = max(max(existing.values()), len(ids)) + 1

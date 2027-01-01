@@ -13,19 +13,8 @@ def content_fingerprint(text: str) -> str:
     return hashlib.sha256((text or "").encode("utf-8")).hexdigest()
 
 
-class ContentFingerprint(SHA256):
-    """資料庫端的 content_fingerprint：比對指紋時不必把正文載入 Python。
-
-    Django 的 SHA256 在 PostgreSQL 靠 pgcrypto 擴充的 digest()；這裡改用內建的 sha256()，
-    換資料庫時不必另外安裝擴充，結果與 content_fingerprint 相同。
-    """
-
-    def as_postgresql(self, compiler, connection, **extra_context):
-        return self.as_sql(
-            compiler, connection,
-            template="ENCODE(SHA256(CONVERT_TO(%(expressions)s, 'UTF8')), 'hex')",
-            **extra_context,
-        )
+# Django 會為每條 SQLite 連線註冊 SHA256，查詢可直接比對正文指紋。
+ContentFingerprint = SHA256
 
 
 class ChapterRecap(models.Model):

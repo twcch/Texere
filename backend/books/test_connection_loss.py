@@ -1,4 +1,4 @@
-"""等模型寫字的幾分鐘裡資料庫重啟過：連線斷了，正文、扣點與退款仍要收得回來。"""
+"""等模型寫字的幾分鐘裡資料庫連線斷了，正文、扣點與退款仍要收得回來。"""
 import json
 from datetime import timedelta
 from unittest.mock import Mock, patch
@@ -20,16 +20,9 @@ from core.models import SiteConfiguration
 
 
 def lose_connection():
-    """由另一條連線切斷目前這一條，和資料庫重啟時相同：用戶端要到下一次查詢才會發現。"""
-    with connection.cursor() as cursor:
-        cursor.execute("SELECT pg_backend_pid()")
-        pid = cursor.fetchone()[0]
-    other = connection.copy()
-    try:
-        with other.cursor() as cursor:
-            cursor.execute("SELECT pg_terminate_backend(%s, 5000)", [pid])
-    finally:
-        other.close()
+    """只關閉底層 SQLite 連線，讓 Django 在下一次存取時才發現斷線。"""
+    connection.ensure_connection()
+    connection.connection.close()
 
 
 class ConnectionLossTests(TransactionTestCase):

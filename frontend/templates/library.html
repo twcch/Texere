@@ -31,7 +31,7 @@
             <option value="serial" {% if current_state == 'serial' %}selected{% endif %}>{% t "book.serial" %}</option>
             <option value="finished" {% if current_state == 'finished' %}selected{% endif %}>{% t "book.finished" %}</option>
           </select>
-          <button class="btn btn-secondary" type="submit">{% t "ui.search_submit" %}</button>
+          <button class="btn btn-secondary" type="submit">{% include "partials/icon.html" with name="search" %}{% t "ui.search_submit" %}</button>
         </form>
         {% if search_query or current_state %}
           <div class="search-summary">
@@ -50,18 +50,18 @@
                   <button class="order-button" type="button" data-book-move="down" aria-label="{% t 'ui.order_down' title=book.title %}" title="{% t 'ui.order_down' title=book.title %}" {% if forloop.last %}disabled{% endif %}>↓</button>
                 </div>
               {% endif %}
-              <div class="library-book-cover">{% include "partials/book_cover.html" with cover_sizes="(max-width: 640px) 76px, 104px" %}</div>
+              <a class="library-book-cover" href="{% url 'books:studio' book.pk %}" aria-label="{{ book.title }}" tabindex="-1">{% include "partials/book_cover.html" with cover_sizes="(max-width: 640px) 76px, 104px" %}</a>
               <div class="book-row-content">
-                <div class="card-kicker">
-                  {% if book.genre %}
-                    {{ book.genre.name }}
-                  {% else %}
-                    {% t "book.uncategorized" %}
-                  {% endif %}
-                </div>
                 <h2 class="card-title"><a href="{% url 'books:studio' book.pk %}">{{ book.title }}</a></h2>
                 {% if book.blurb %}<p class="library-book-blurb">{{ book.blurb|truncatechars:140 }}</p>{% endif %}
                 <div class="card-meta">
+                  <span class="card-kicker">
+                    {% if book.genre %}
+                      {{ book.genre.name }}
+                    {% else %}
+                      {% t "book.uncategorized" %}
+                    {% endif %}
+                  </span>
                   {% if book.is_public %}
                     <span class="tag tag-accent">{% t "book.public" %}</span>
                   {% else %}
@@ -76,15 +76,15 @@
                   </span>
                   <span class="tnum">{% t "library.book_meta" done=book.done_count words=book.total_words|kcomma %}</span>
                 </div>
-                <div class="book-row-actions">
-                  <a class="btn btn-primary" href="{% url 'books:studio' book.pk %}">{% t "library.continue" %}</a>
-                  {% if book.has_published_chapter %}
-                    <a class="btn btn-secondary" href="{% url 'books:reader' book.pk %}?from=mine">{% t "library.read" %}</a>
-                  {% elif not book.done_count %}
-                    <span class="book-read-hint">{% t "ui.read_ready_hint" %}</span>
-                  {% endif %}
-                  <button type="button" class="btn btn-ghost" data-book-duplicate data-duplicate-url="{% url 'api:book_duplicate' book.pk %}" data-book-title="{{ book.title }}">{% t "book.duplicate" %}</button>
-                </div>
+              </div>
+              <div class="book-row-actions">
+                <a class="btn btn-primary" href="{% url 'books:studio' book.pk %}">{% include "partials/icon.html" with name="pen" %}{% t "library.continue" %}</a>
+                {% if book.has_published_chapter %}
+                  <a class="btn btn-secondary" href="{% url 'books:reader' book.pk %}?from=mine">{% include "partials/icon.html" with name="book" %}{% t "library.read" %}</a>
+                {% elif not book.done_count %}
+                  <span class="book-read-hint">{% t "ui.read_ready_hint" %}</span>
+                {% endif %}
+                <button type="button" class="btn btn-ghost" data-book-duplicate data-duplicate-url="{% url 'api:book_duplicate' book.pk %}" data-book-title="{{ book.title }}">{% t "book.duplicate" %}</button>
               </div>
             </article>
           {% empty %}
@@ -110,7 +110,7 @@
         {% endif %}
       </section>
       <aside class="card library-balance">
-        <h2>{% t "library.balance_title" %}</h2>
+        <h2>{% include "partials/wallet_icon.html" with kind="credit" %}{% t "library.balance_title" %}</h2>
         <div class="balance-number tnum" data-credit-balance>
           {{ user.credits|kcomma }}
         </div>

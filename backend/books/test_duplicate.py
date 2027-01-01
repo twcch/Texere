@@ -337,7 +337,7 @@ class BookDuplicateTests(TestCase):
             self.assertEqual(list(model.objects.order_by("pk").values()), rows, model.__name__)
 
     def test_lock_conflict_asks_the_author_to_retry_and_leaves_no_copy(self):
-        """複製到一半和別的交易互搶列鎖、被資料庫中止時，回「稍後再試」而不是 500。"""
+        """複製期間發生鎖定衝突，回「稍後再試」而不是 500。"""
         books_before = Book.objects.count()
         self.client.raise_request_exception = False   # 沒接住的例外照正式環境回 500，不要在測試裡直接炸開
 

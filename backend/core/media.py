@@ -105,7 +105,7 @@ def replace_image(instance, field_name, content, *, queryset):
         new_name = storage.save(field.generate_filename(instance, content.name), content)
     try:
         with transaction.atomic(using=queryset.db, durable=True):
-            current = queryset.select_for_update().only(field_name).get(pk=instance.pk)
+            current = queryset.only(field_name).get(pk=instance.pk)
             old_file = getattr(current, field_name)
             if not queryset.filter(pk=instance.pk, **{field_name: old_file.name}).update(**{field_name: new_name}):
                 raise DatabaseError("圖片已更新，請重新操作。")

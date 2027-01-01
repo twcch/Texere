@@ -158,7 +158,7 @@ def _update_unchanged_draft(chapter, values: dict) -> None:
 def _publication_transaction():
     """發布與排程的寫入各自包成一筆交易，資料庫錯誤翻成作者看得懂的結果。
 
-    搶不到列鎖代表另一個請求正在處理這一章，和草稿已變動同樣請作者重新預覽；
+    取得寫入權逾時，和草稿已變動同樣請作者重新預覽；
     其餘錯誤一律回滾，草稿與原發布版本都不動。
     """
     try:
@@ -172,10 +172,10 @@ def _publication_transaction():
         raise PublicationError("publication_failed", 503) from error
 
 
-def _locked_own_chapter(user, book_id, chapter_id):
+def _own_chapter(user, book_id, chapter_id):
+    """在發布交易內重新核對章節與年齡分級。"""
     chapter = get_object_or_404(
-        # 只鎖章節列：PostgreSQL 不允許 FOR UPDATE 套用在可為空的分類這一側的外連接。
-        Chapter.objects.select_related("book__genre").select_for_update(of=("self",)),
+        Chapter.objects.select_related("book__genre"),
         pk=chapter_id, book_id=book_id, book__owner=user, book__owner__is_active=True,
     )
     enforce_book_access(chapter.book, user)
@@ -203,7 +203,7 @@ def _check_publishable(chapter, expected_token):
 def publish_chapter(*, user, book_id, chapter_id, expected_token):
     """核對擁有者、年齡與預覽 token 後原子發布；相同稿件重送不改發布時間。立即發布會清掉排程。"""
     with _publication_transaction():
-        chapter = _locked_own_chapter(user, book_id, chapter_id)
+        chapter = _own_chapter(user, book_id, chapter_id)
         _check_publishable(chapter, expected_token)
         if draft_matches_publication(chapter):
             if chapter.scheduled_publish_at is not None:
@@ -221,7 +221,7 @@ def schedule_publication(*, user, book_id, chapter_id, expected_token, publish_a
     if publish_at is None or not earliest <= publish_at <= latest:
         raise PublicationError("schedule_time_invalid", 400)
     with _publication_transaction():
-        chapter = _locked_own_chapter(user, book_id, chapter_id)
+        chapter = _own_chapter(user, book_id, chapter_id)
         _check_publishable(chapter, expected_token)
         _update_unchanged_draft(chapter, {
             "scheduled_publish_at": publish_at,
@@ -233,20 +233,19 @@ def schedule_publication(*, user, book_id, chapter_id, expected_token, publish_a
 
 def cancel_schedule(*, user, book_id, chapter_id):
     with _publication_transaction():
-        chapter = _locked_own_chapter(user, book_id, chapter_id)
+        chapter = _own_chapter(user, book_id, chapter_id)
         if chapter.scheduled_publish_at is None:
             raise PublicationError("schedule_missing")
         _clear_schedule(chapter)
         return chapter
 
 
-def _lock_if_due(chapter_id, now):
-    """鎖住一筆到期的排程；已經不必處理時回 None。
+def _chapter_if_due(chapter_id, now):
+    """重查一筆到期的排程；已經不必處理時回 None。
 
     到期清單是沒上鎖時列的，輪到這一章時排程可能已經取消、改期，或整章被刪。
     """
-    locked = Chapter.objects.select_related("book").select_for_update()
-    chapter = locked.filter(pk=chapter_id).first()
+    chapter = Chapter.objects.select_related("book").filter(pk=chapter_id).first()
     if chapter is None:
         return None
     if chapter.scheduled_publish_at is None or chapter.scheduled_publish_at > now:
@@ -266,7 +265,7 @@ def _skip_reason(chapter) -> str:
 
 
 def _run_schedule(chapter, now) -> bool:
-    """執行一筆到期的排程並留下活動紀錄，回傳有沒有發布。章節已由呼叫端鎖住。"""
+    """執行一筆到期的排程並留下活動紀錄，回傳有沒有發布。呼叫端負責交易。"""
     reason = _skip_reason(chapter)
     published = not reason and bool(
         _draft_filter(chapter).update(**_publication_values(chapter, published_at=now))
@@ -297,7 +296,7 @@ def publish_due_chapters(now=None) -> dict:
     )
     for chapter_id in due_ids:
         with transaction.atomic():
-            chapter = _lock_if_due(chapter_id, now)
+            chapter = _chapter_if_due(chapter_id, now)
             if chapter is not None:
                 counts["published" if _run_schedule(chapter, now) else "skipped"] += 1
     return counts

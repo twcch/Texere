@@ -1,0 +1,23 @@
+{% load sitetext %}
+<section class="home-section home-book-section" aria-labelledby="{{ rail_id }}-heading" data-home-rail>
+  <header class="home-section-head">
+    <div><h2 id="{{ rail_id }}-heading">{% t title_key %}</h2><p>{% t note_key %}</p></div>
+    <div class="section-actions">
+      <a class="home-more" aria-describedby="{{ rail_id }}-heading" href="{% url 'books:shelf' %}?{{ more_query }}">{% t "platform.more" %}{% include "partials/icon.html" with name="arrow" %}</a>
+      <div class="rail-buttons" data-rail-controls hidden>
+        <button type="button" data-rail-prev aria-controls="{{ rail_id }}" aria-label="{% t 'platform.previous' %}">{% include "partials/icon.html" with name="chevron-left" %}</button>
+        <button type="button" data-rail-next aria-controls="{{ rail_id }}" aria-label="{% t 'platform.next' %}">{% include "partials/icon.html" with name="chevron-right" %}</button>
+      </div>
+    </div>
+  </header>
+  <div class="home-book-rail{% if works|length <= 3 %} home-short-rail{% endif %}" id="{{ rail_id }}" data-rail-track>
+    {% for book in works %}
+      {% include "partials/book_card.html" with compact=True cover_sizes="(max-width: 560px) 44vw, (max-width: 760px) 33vw, (max-width: 1080px) 25vw, 208px" %}
+    {% empty %}
+      <div class="empty-state">
+        <p>{% t empty_key %}</p>
+        {% if featured %}<a href="{% url 'books:shelf' %}">{% t "platform.nav_discover" %}</a>{% endif %}
+      </div>
+    {% endfor %}
+  </div>
+</section>

@@ -66,7 +66,7 @@
     sync();   // 重整後停在半途時也要正確顯示
   })();
 
-  /* 搜尋平時只留 icon；展開後聚焦，離開或 Escape 即收合。 */
+  /* 展開搜尋後聚焦，離開或 Escape 即收合。 */
   (function () {
     var search = document.querySelector('[data-nav-search-disclosure]');
     if (!search) return;
@@ -147,7 +147,12 @@
     nav.dataset.enhanced = 'true';
     trigger.hidden = false;
     setOpen(false);
-    trigger.addEventListener('click', function () { setOpen(nav.dataset.expanded !== 'true'); });
+    trigger.addEventListener('click', function () {
+      var open = nav.dataset.expanded !== 'true';
+      setOpen(open);
+      // 連結在按鈕之前。鍵盤開啟選單後，從第一個目的地開始導覽。
+      if (open) links.querySelector('a[href]').focus({preventScroll: true});
+    });
     nav.addEventListener('click', function (event) {
       if (event.target.closest('[data-nav-search-disclosure], [data-nav-menu], [data-theme-control]')) setOpen(false);
     });

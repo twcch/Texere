@@ -1,7 +1,6 @@
 # 發布到期的排程章節；沒有到期章節時幾乎不花資源。
 [Unit]
 Description=Texere: publish scheduled chapters
-After=postgresql.service
 
 [Service]
 Type=oneshot

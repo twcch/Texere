@@ -209,7 +209,7 @@ def anonymize_user(request, actor, user) -> bool:
     """
     placeholder = f"deleted-{user.pk}"
     with transaction.atomic():
-        if not User.objects.select_for_update().filter(
+        if not User.objects.filter(
             pk=getattr(actor, "pk", None), is_active=True, is_superuser=True,
         ).exists():
             raise PermissionDenied

@@ -556,8 +556,7 @@ class GenreStyleSampleForm(forms.ModelForm):
             return cleaned
         if genre is None or not cleaned.get("is_active"):
             return cleaned
-        # 後台的新增／修改頁整段在交易裡：先鎖住分類列，兩個分頁同時儲存也不會一起越過上限。
-        Genre.objects.select_for_update().filter(pk=genre.pk).first()
+        # 後台新增／修改時已進入寫入交易，兩個分頁同時儲存也不會一起越過上限。
         others = GenreStyleSample.objects.filter(genre=genre, is_active=True)
         if self.instance.pk is not None:
             others = others.exclude(pk=self.instance.pk)

@@ -7,6 +7,8 @@ from uuid import uuid4
 from django.db import DatabaseError, transaction
 from django.utils import timezone
 
+from core.db_errors import drop_lost_connection
+
 from ...models import Chapter, LlmModel
 from ...revision_models import ChapterRevision
 from ...revisions import save_revision, write_generated_chapter
@@ -117,10 +119,9 @@ class ChapterClaim:
             return
         self._refreshed_at = now
         try:
-            # 包在交易裡，連線斷了（例如資料庫重啟）Django 才會丟掉它；死連線留著，之後每分鐘的更新都會失敗，
-            # 寫超過十分鐘又會被別的分頁當成中斷收回。
             with transaction.atomic():
                 self._held().update(updated_at=now)
         except DatabaseError:
-            # 只是延長佔用；這一次沒更新到，下一分鐘再試，不該打斷還在寫的正文。
+            # SQLite 連線在進入交易前就失效時，主動清理，下一分鐘才能繼續延長佔用。
+            drop_lost_connection()
             logger.warning("Unable to refresh the claim of chapter %s", self.chapter.pk, exc_info=True)

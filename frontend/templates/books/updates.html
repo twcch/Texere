@@ -2,11 +2,12 @@
 {% load sitetext %}
 {% block title %}{% t "following.updates_title" %} — {{ site_config.site_name }}{% endblock %}
 {% block head %}
+<link rel="stylesheet" href="{% static_v 'css/reader-library.css' %}">
 <link rel="stylesheet" href="{% static_v 'css/following.css' %}">
 {% endblock %}
 {% block content %}
 <main class="page-width page-pad following-page">
-  <header class="following-heading"><div><h1>{% t "following.updates_title" %}</h1><p class="page-lede">{% t "following.updates_lede" %}</p></div><a class="btn btn-secondary" href="{% url 'books:shelf' %}">{% t "following.discover" %}</a></header>
+  <header class="page-heading following-heading"><div><h1>{% t "following.updates_title" %}</h1><p class="page-lede">{% t "following.updates_lede" %}</p></div><a class="btn btn-secondary" href="{% url 'books:shelf' %}">{% t "following.discover" %}</a></header>
   {% include "books/follow_nav.html" %}
   <nav class="following-update-filters" aria-label="{% t 'following.updates_title' %}">
     <a class="filter-chip" href="{% url 'books:book_updates' %}"{% if updates_tab == 'new' %} aria-current="page"{% endif %}>{% t "following.new_tab" %}</a>
@@ -15,8 +16,9 @@
   <section class="following-update-list" aria-label="{% t 'following.updates_title' %}">
     {% for book in update_books %}
     <article class="following-update-card card">
+      <div class="following-update-cover">{% include "partials/book_cover.html" with cover_sizes="(max-width: 640px) 70px, 88px" %}</div>
       <div class="following-update-copy">
-        <div class="following-update-title"><h2><a href="{{ book.latest_chapter_url }}?return_to={{ request.get_full_path|urlencode }}">{{ book.title }}</a></h2><span class="tag{% if book.has_unseen_update %} tag-accent{% endif %}">{% if book.has_unseen_update %}{% t "following.new" %}{% elif book.checked_at %}{% t "following.seen" %}{% else %}{% t "following.no_new" %}{% endif %}</span></div>
+        <div class="following-update-title"><h2><a href="{{ book.latest_chapter_url }}?return_to={{ request.get_full_path|urlencode }}">{{ book.title }}</a></h2><span class="tag{% if book.has_unseen_update %} tag-accent{% else %} tag-neutral{% endif %}">{% if book.has_unseen_update %}{% t "following.new" %}{% elif book.checked_at %}{% t "following.seen" %}{% else %}{% t "following.no_new" %}{% endif %}</span></div>
         <p><a href="{% url 'books:author_detail' book.owner_id %}">{{ book.author_name }}</a></p>
         <p class="following-chapter-title"><a href="{{ book.latest_chapter_url }}?return_to={{ request.get_full_path|urlencode }}">{% t "following.latest_chapter" title=book.latest_chapter_title %}</a></p>
         <time datetime="{{ book.latest_done_at|date:'c' }}">{{ book.latest_done_at|date:"Y/m/d H:i" }}</time>

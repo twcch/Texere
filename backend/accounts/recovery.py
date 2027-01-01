@@ -33,7 +33,7 @@ def _new_code():
 @transaction.atomic
 def replace_codes(user, password):
     """只在目前密碼仍一致時換碼；只保存雜湊，一次顯示原碼。"""
-    current = User.objects.select_for_update().filter(pk=user.pk, is_active=True).first()
+    current = User.objects.filter(pk=user.pk, is_active=True).first()
     if current is None or not check_password(password, current.password):
         return None
     codes = [_new_code() for _ in range(CODE_COUNT)]

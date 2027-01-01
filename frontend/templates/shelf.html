@@ -10,27 +10,25 @@
   <main class="page-width page-pad shelf-page">
     <header class="page-heading discovery-heading">
       <div class="discovery-heading-copy">
-        <p class="kicker">{% t "shelf.kicker" %}</p>
-        <h1>{% t "shelf.title" %}</h1>
-        <p class="page-lede">{% t "shelf.lede" %}</p>
-        <div class="discovery-heading-actions page-hero-actions">
-          <span class="discovery-total">{% include "partials/icon.html" with name="book" %}{% t "ui.work_count" n=page_obj.paginator.count %}</span>
-          {% if user.is_authenticated %}<a class="btn btn-secondary" href="{% url 'books:reading_library' %}">{% t "reader_library.title" %}{% include "partials/icon.html" with name="arrow" %}</a>{% endif %}
-        </div>
+        <h1>{% t "shelf.kicker" %}</h1>
+        <p class="page-lede"><strong>{% t "shelf.title" %}</strong> {% t "shelf.lede" %}</p>
+        {% if user.is_authenticated %}
+          <a class="discovery-library" href="{% url 'books:reading_library' %}">{% include "partials/icon.html" with name="book" %}{% t "reader_library.title" %}{% include "partials/icon.html" with name="arrow" %}</a>
+        {% endif %}
       </div>
       <img class="page-hero-mascot" src="{% static_v 'images/mascot/search.svg' %}" width="260" height="250" alt="">
     </header>
     <section class="discovery-category" aria-labelledby="discovery-category-title">
       <h2 class="sr-only" id="discovery-category-title">{% t "ui.genre_filter" %}</h2>
       <nav class="filter-chips" aria-label="{% t 'ui.genre_filter' %}">
-        <a class="filter-chip" {% if not current_genre %}aria-current="true"{% endif %} href="{% url 'books:shelf' %}?q={{ search_query|urlencode }}&amp;state={{ current_state }}&amp;sort={{ current_sort }}{% if current_tag %}&amp;tag={{ current_tag|urlencode }}{% endif %}{% if current_exclude_tag %}&amp;exclude_tag={{ current_exclude_tag|urlencode }}{% endif %}">{% t "shelf.filter_all" %}</a>
+        <a class="filter-chip" {% if not current_genre %}aria-current="true"{% endif %} href="{% url 'books:shelf' %}?q={{ search_query|urlencode }}&amp;state={{ current_state }}&amp;sort={{ current_sort }}{% if current_tag %}&amp;tag={{ current_tag|urlencode }}{% endif %}{% if current_exclude_tag %}&amp;exclude_tag={{ current_exclude_tag|urlencode }}{% endif %}">{% include "partials/icon.html" with name="grid" %}{% t "shelf.filter_all" %}</a>
         {% for genre in genres %}
-          <a class="filter-chip" {% if current_genre == genre.name %}aria-current="true"{% endif %} href="{% url 'books:shelf' %}?genre={{ genre.name|urlencode }}&amp;q={{ search_query|urlencode }}&amp;state={{ current_state }}&amp;sort={{ current_sort }}{% if current_tag %}&amp;tag={{ current_tag|urlencode }}{% endif %}{% if current_exclude_tag %}&amp;exclude_tag={{ current_exclude_tag|urlencode }}{% endif %}">{{ genre.name }}</a>
+          <a class="filter-chip" {% if current_genre == genre.name %}aria-current="true"{% endif %} href="{% url 'books:shelf' %}?genre={{ genre.name|urlencode }}&amp;q={{ search_query|urlencode }}&amp;state={{ current_state }}&amp;sort={{ current_sort }}{% if current_tag %}&amp;tag={{ current_tag|urlencode }}{% endif %}{% if current_exclude_tag %}&amp;exclude_tag={{ current_exclude_tag|urlencode }}{% endif %}">{% include "partials/genre_icon.html" with name=genre.name only %}{{ genre.name }}</a>
         {% endfor %}
       </nav>
     </section>
     <div class="discovery-toolbar">
-    <form method="get" class="discovery-form" role="search">
+    <form method="get" class="discovery-form" role="search" aria-label="{% t 'ui.search_label' %}">
       <div class="search-form">
       <span class="discovery-search-icon" aria-hidden="true">{% include "partials/icon.html" with name="search" %}</span>
       <label class="sr-only" for="shelf-search">{% t "ui.search_label" %}</label>
@@ -44,7 +42,7 @@
       {% endif %}
       </div>
       <details class="discovery-filter-panel" data-discovery-filters open>
-      <summary>{% include "partials/icon.html" with name="grid" %}<span>{% t "discovery.filters_title" %}</span><span class="discovery-filter-chevron" aria-hidden="true">{% include "partials/icon.html" with name="chevron-right" %}</span></summary>
+      <summary>{% include "partials/icon.html" with name="settings" %}<span>{% t "discovery.filters_title" %}</span><span class="discovery-filter-chevron" aria-hidden="true">{% include "partials/icon.html" with name="chevron-right" %}</span></summary>
       <div class="discovery-options">
         <label for="discovery-state">{% t "discovery.state" %}
           <select class="input" id="discovery-state" name="state">
@@ -74,7 +72,7 @@
         <h2>{% if current_genre %}{{ current_genre }}{% else %}{% t "ui.shelf_collection" %}{% endif %}</h2>
         <p>{% t "ui.work_count" n=page_obj.paginator.count %}</p>
       </div>
-      <span class="discovery-current-sort">{% if current_sort == 'newest' %}{% t "discovery.newest" %}{% elif current_sort == 'length' %}{% t "discovery.length" %}{% else %}{% t "discovery.updated" %}{% endif %}</span>
+      <span class="discovery-current-sort"><svg width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" fill="none" aria-hidden="true"><path d="M3 5h11M3 10h8M3 15h5M18 4v16m-4-4 4 4 4-4"/></svg>{% if current_sort == 'newest' %}{% t "discovery.newest" %}{% elif current_sort == 'length' %}{% t "discovery.length" %}{% else %}{% t "discovery.updated" %}{% endif %}</span>
     </div>
     {% if search_query or current_genre or current_state or current_tag or current_exclude_tag %}
     <div class="discovery-applied">

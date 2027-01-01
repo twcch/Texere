@@ -83,8 +83,8 @@ def edit_tags(request, book_id):
     if request.method == "POST" and form.is_valid():
         try:
             with transaction.atomic():
-                # 先鎖住作品列再替換標籤，避免兩筆替換交錯。
-                book = own_book(request, book_id, lock=True)
+                # 取得寫入權後再確認作品歸屬與年齡分級。
+                book = own_book(request, book_id)
                 tags = [BookTag.objects.get_or_create(name=name)[0] for name in form.cleaned_data["tags"]]
                 book.tag_links.all().delete()
                 BookTagLink.objects.bulk_create([BookTagLink(book=book, tag=tag) for tag in tags])

@@ -20,8 +20,7 @@ from django.db.models import (
     Value,
     When,
 )
-from django.db.models.functions import Greatest, Least
-from django.http import Http404
+from django.db.models.functions import Coalesce, Greatest, Least
 from django.shortcuts import get_object_or_404, render
 from django.urls import reverse
 from django.views.decorators.cache import never_cache
@@ -46,7 +45,7 @@ BOOK_CARD_FIELDS = (
     "owner__id", "owner__username", "owner__pen_name",
     "genre__id", "genre__name", "genre__is_age_restricted",
 )
-# 會員列被同一會員的另一個請求鎖住時，重試前各等幾秒。
+# 寫入交易逾時時，重試前各等幾秒。
 _LOCK_RETRY_DELAYS = (0.03, 0.06, 0.1)
 
 
@@ -152,10 +151,10 @@ def _update_books(user):
         followed_at=Subquery(follows.values("created_at")[:1], output_field=DateTimeField()),
         checked_at=Subquery(seen.values("checked_at")[:1], output_field=DateTimeField()),
     ).annotate(
-        # PostgreSQL 的 LEAST／GREATEST 會略過 NULL：只收藏、只追蹤或還沒查閱過都不必另外補值。
-        tracking_started_at=Least("bookmarked_at", "followed_at"),
+        # SQLite 的 MIN/MAX 遇到 NULL 也會回傳 NULL。只有一種追蹤來源時直接用它的時間。
+        tracking_started_at=Coalesce(Least("bookmarked_at", "followed_at"), "bookmarked_at", "followed_at"),
     ).annotate(
-        update_threshold=Greatest("tracking_started_at", "checked_at"),
+        update_threshold=Coalesce(Greatest("tracking_started_at", "checked_at"), "tracking_started_at"),
     ).annotate(
         has_unseen_update=Case(When(latest_done_at__gt=F("update_threshold"), then=Value(True)),
                               default=Value(False), output_field=BooleanField()),
@@ -203,6 +202,11 @@ def _linked_to_latest_chapter(books):
     return available
 
 
+def _current_reader(user):
+    """取得寫入權後再確認帳號與年齡，避免沿用等候或重試前的資格。"""
+    return get_object_or_404(get_user_model().objects.only("pk", "birth_date"), pk=user.pk, is_active=True)
+
+
 def _advance_seen(user, book_id, checked_at):
     """條件更新防止延遲送達的舊快照，把較新的查閱時間退回。"""
     seen, _ = BookUpdateSeen.objects.get_or_create(user=user, book_id=book_id, defaults={"checked_at": checked_at})
@@ -211,12 +215,7 @@ def _advance_seen(user, book_id, checked_at):
 
 @transaction.atomic
 def _record_seen(user, book_id):
-    # 先以不改值的 UPDATE 鎖住會員列，再讀授權快照；同一會員的請求會依序處理。
-    # 不改登入時間，也不觸發會員 save。
-    member = get_user_model().objects.filter(pk=user.pk, is_active=True)
-    if not member.update(last_login=F("last_login")):
-        raise Http404
-    # 每次新交易都重查授權與完成時間；不沿用鎖定失敗前的快照。
+    user = _current_reader(user)
     book = get_object_or_404(_update_books(user).only("pk"), pk=book_id)
     _advance_seen(user, book.pk, book.latest_done_at)
 

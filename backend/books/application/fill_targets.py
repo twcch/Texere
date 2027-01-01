@@ -71,9 +71,9 @@ class PromptFillTarget(ABC):
     def messages(self, fill: FillRequest) -> list[dict]:
         """依各資源允許的上下文建立提示。"""
 
-    def lock_resource(self) -> None:
+    def refresh_resource(self) -> None:
         """模型等待期間不持鎖；套用前讀取最新欄位，保留作者剛補上的命名。"""
-        self.resource = type(self.resource).objects.select_for_update().get(pk=self.resource.pk)
+        self.resource = type(self.resource).objects.get(pk=self.resource.pk)
 
     def usable_extras(self, extras: dict) -> dict:
         """只將此資源實際接受的命名輸出納入有效性判斷與計費。"""
@@ -93,7 +93,7 @@ class PromptFillTarget(ABC):
         return rows
 
     def apply_extras(self, extras: dict) -> list[str]:
-        """extras 已由 usable_extras 在同一次鎖定後篩選並截斷，這裡只負責寫入。"""
+        """extras 已由 usable_extras 在同一筆交易內篩選並截斷，這裡只負責寫入。"""
         for field, value in extras.items():
             setattr(self.resource, field, value)
         return list(extras)
@@ -125,8 +125,8 @@ class BookPromptFill(PromptFillTarget):
     def __init__(self, resource):
         self.resource = self.book = resource
 
-    def lock_resource(self) -> None:
-        super().lock_resource()
+    def refresh_resource(self) -> None:
+        super().refresh_resource()
         self.book = self.resource
 
     @property

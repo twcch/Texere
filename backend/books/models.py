@@ -246,10 +246,12 @@ class BookQuerySet(models.QuerySet):
         return self.filter(models.Q(is_public=True) | models.Q(owner_id=user.pk), owner__is_active=True)
 
     def with_discovery_date(self):
-        """作品卡的「最近更新」：作品資料與最新發布章節取較晚者（GREATEST 會略過 NULL）。"""
+        """作品資料與最新發布章節取較晚者；尚未發布時只能用作品本身的時間。"""
         latest = Chapter.objects.published().filter(book_id=models.OuterRef("pk")).order_by("-published_at")
         return self.annotate(
-            discovery_updated_at=Greatest("updated_at", models.Subquery(latest.values("published_at")[:1])),
+            discovery_updated_at=Greatest(
+                "updated_at", Coalesce(models.Subquery(latest.values("published_at")[:1]), "updated_at"),
+            ),
         )
 
     def with_chapter_stats(self):

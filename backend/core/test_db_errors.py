@@ -1,52 +1,41 @@
-"""鎖定衝突的辨認：只認 PostgreSQL 的 SQLSTATE，其他資料庫錯誤照常往外丟。"""
+"""以真實的 SQLite 鎖定與錯誤碼驗證重試判斷。"""
+import sqlite3
 from concurrent.futures import ThreadPoolExecutor
-from threading import Barrier
 
 from django.db import OperationalError, connection, transaction
 from django.test import SimpleTestCase, TransactionTestCase
-from psycopg import errors
-
-from accounts.models import User
 
 from .db_errors import is_lock_conflict
 from .testing import lock_conflict
 
 
 class LockConflictTests(SimpleTestCase):
-    def test_deadlock_serialization_and_lock_timeout_are_conflicts(self):
-        for cause in (errors.DeadlockDetected, errors.SerializationFailure, errors.LockNotAvailable):
-            with self.subTest(cause=cause.__name__):
-                self.assertTrue(is_lock_conflict(lock_conflict(cause)))
+    def test_primary_and_extended_lock_codes(self):
+        for code in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED,
+                     sqlite3.SQLITE_BUSY_SNAPSHOT, sqlite3.SQLITE_LOCKED_SHAREDCACHE):
+            with self.subTest(code=code):
+                self.assertTrue(is_lock_conflict(lock_conflict(code)))
 
     def test_other_failures_are_not_conflicts_even_when_the_message_mentions_locks(self):
-        for cause in (errors.DiskFull, errors.AdminShutdown, errors.OperationalError):
-            with self.subTest(cause=cause.__name__):
-                self.assertFalse(is_lock_conflict(lock_conflict(cause)))
+        for code in (sqlite3.SQLITE_FULL, sqlite3.SQLITE_READONLY, sqlite3.SQLITE_IOERR):
+            with self.subTest(code=code):
+                self.assertFalse(is_lock_conflict(lock_conflict(code)))
         self.assertFalse(is_lock_conflict(OperationalError("database is locked")))
 
 
-class RealDeadlockTests(TransactionTestCase):
-    def test_the_transaction_postgresql_aborts_is_recognised(self):
-        first, second = (
-            User.objects.create_user(username=f"deadlock-{index}", birth_date="1990-01-01") for index in range(2)
-        )
-        both_locked = Barrier(2, timeout=10)
-
-        def worker(own, other):
+class RealLockTests(TransactionTestCase):
+    def test_other_writer_waits_at_transaction_start(self):
+        def worker():
             try:
+                with connection.cursor() as cursor:
+                    cursor.execute("PRAGMA busy_timeout=50")
                 with transaction.atomic():
-                    User.objects.select_for_update().get(pk=own.pk)
-                    both_locked.wait()
-                    User.objects.select_for_update().get(pk=other.pk)
-                return None
-            except OperationalError as error:
-                return error
+                    pass
             finally:
                 connection.close()
 
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            jobs = [pool.submit(worker, first, second), pool.submit(worker, second, first)]
-            outcomes = [job.result(timeout=30) for job in jobs]
-        aborted = [error for error in outcomes if error is not None]
-        self.assertEqual(len(aborted), 1, outcomes)
-        self.assertTrue(is_lock_conflict(aborted[0]))
+        with ThreadPoolExecutor(1) as pool:
+            with transaction.atomic(), self.assertRaises(OperationalError) as raised:
+                pool.submit(worker).result(timeout=5)
+            self.assertTrue(is_lock_conflict(raised.exception))
+            pool.submit(worker).result(timeout=5)

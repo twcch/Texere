@@ -15,7 +15,7 @@
   gap: 0;
   padding: 0;
   overflow: hidden;
-  border-radius: 20px;
+  border-radius: var(--radius-xl);
   color: var(--color-text);
 }
 
@@ -40,7 +40,7 @@
 
 .prompt-composer-mark svg { width: 23px; height: 23px; }
 .prompt-composer-heading { flex: 1 1 auto; min-width: 0; }
-.prompt-composer-heading h2 { margin: 0; font-size: 22px; font-weight: 650; line-height: 1.4; }
+.prompt-composer-heading h2 { margin: 0; font: 700 22px/1.4 var(--font-reading); }
 .prompt-composer-context {
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -139,14 +139,14 @@
   border-color: color-mix(in srgb, var(--color-text) 23%, transparent);
   color: var(--color-text);
   background: var(--color-surface);
-  font-size: 13.5px;
+  font-size: 16px;
   line-height: 1.8;
   resize: none;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
 }
-.prompt-composer textarea.input::placeholder { color: var(--color-muted); opacity: .75; }
+.prompt-composer textarea.input::placeholder { color: var(--color-muted); opacity: 1; }
 .prompt-composer textarea.input:focus-visible {
   border-color: var(--color-primary);
   outline: 2px solid color-mix(in srgb, var(--color-primary) 22%, transparent);
@@ -219,7 +219,7 @@
 .prompt-ideas-summary::-webkit-details-marker { display: none; }
 .prompt-ideas-summary-text { display: flex; flex-direction: column; min-width: 0; gap: 5px; }
 .prompt-ideas-heading { font-size: 14px; line-height: 1.5; font-weight: 600; color: var(--color-text); }
-#ai-fill-ideas-state { font-size: 11px; line-height: 1.5; color: var(--color-muted); overflow-wrap: anywhere; }
+#ai-fill-ideas-state { font-size: var(--text-meta); line-height: 1.5; color: var(--color-muted); overflow-wrap: anywhere; }
 .prompt-ideas-chevron { flex: 0 0 auto; color: var(--color-muted); }
 .prompt-ideas[open] .prompt-ideas-chevron { transform: rotate(180deg); }
 .prompt-ideas-summary:focus-visible { outline: 2px solid var(--color-primary); outline-offset: -4px; }
@@ -227,7 +227,7 @@
 .prompt-ideas-intro { margin: 0 0 12px; font-size: 12px; line-height: 1.7; color: var(--color-muted); }
 .prompt-ideas-controls { display: flex; flex-direction: column; align-items: flex-start; gap: 7px; margin-bottom: 14px; }
 .prompt-ideas-controls .btn { min-height: 36px; padding: 6px 11px; font-size: 12px; }
-.prompt-ideas-cost { margin: 0; font-size: 11px; line-height: 1.6; color: var(--color-muted); }
+.prompt-ideas-cost { margin: 0; font-size: var(--text-meta); line-height: 1.6; color: var(--color-muted); }
 .prompt-ideas-error {
   margin: 0 0 12px;
   padding: 10px 12px;
@@ -262,12 +262,12 @@
   border-radius: 6px;
   color: var(--color-primary);
   background: var(--color-primary-soft);
-  font-size: 11px;
+  font-size: var(--text-meta);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 .prompt-idea-body { margin: 10px 0 0; font-size: 13px; line-height: 1.8; color: var(--color-text); white-space: pre-wrap; overflow-wrap: anywhere; }
-.prompt-idea-reason { margin: 10px 0 0; padding-top: 9px; border-top: 1px solid var(--color-divider); font-size: 11px; line-height: 1.7; color: var(--color-muted); overflow-wrap: anywhere; }
+.prompt-idea-reason { margin: 10px 0 0; padding-top: 9px; border-top: 1px solid var(--color-divider); font-size: var(--text-meta); line-height: 1.7; color: var(--color-muted); overflow-wrap: anywhere; }
 .prompt-idea-insert {
   display: inline-flex;
   align-items: center;
@@ -294,7 +294,7 @@
 
 @media (max-width: 960px) {
   .prompt-composer-body { display: flex; flex-direction: column; gap: 16px; overflow-y: auto; overscroll-behavior: contain; }
-  .prompt-composer-main { flex: 1 0 300px; overflow: visible; }
+  .prompt-composer-main { flex: 1 0 auto; overflow: visible; }
   .prompt-ideas { order: -1; flex: 0 0 auto; overflow: hidden; scrollbar-gutter: auto; }
   .prompt-ideas-summary { position: static; padding: 12px 14px; }
   .prompt-ideas-summary-text { flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
@@ -302,7 +302,7 @@
   .prompt-ideas-content { max-height: 32vh; max-height: 32dvh; padding: 0 14px 14px; overflow-y: auto; overscroll-behavior: contain; }
   .prompt-ideas-controls { flex-direction: row; align-items: center; gap: 12px; }
   .prompt-ideas-controls .btn { flex: 0 0 auto; }
-  .prompt-idea-insert { min-height: 40px; }
+  .prompt-idea-insert, .prompt-ideas-controls .btn { min-height: var(--tap-min); }
 }
 
 @media (max-width: 700px) {
@@ -323,11 +323,11 @@
   .prompt-composer-body { gap: 14px; padding: 16px; }
   .prompt-composer-intro > p { font-size: 13px; line-height: 1.7; }
   .prompt-composer-editor { flex-basis: 230px; gap: 9px; }
-  .prompt-composer-expand { min-height: 40px; }
+  .prompt-composer-expand { min-height: var(--tap-min); }
   .prompt-composer textarea.input { min-height: 120px; padding: 14px; border-radius: 10px; }
-  .prompt-composer-meta { align-items: flex-start; font-size: 11px; gap: 8px; }
+  .prompt-composer-meta { align-items: flex-start; font-size: var(--text-meta); gap: 8px; }
   .prompt-composer-footer { flex-direction: column; align-items: stretch; gap: 10px; padding: 12px 16px max(12px, env(safe-area-inset-bottom)); }
-  .prompt-composer-cost { max-width: none; font-size: 11px; }
+  .prompt-composer-cost { max-width: none; font-size: var(--text-meta); }
   .prompt-composer-actions { gap: 8px; }
   .prompt-composer-actions .btn { flex: 1 1 0; min-width: 0; padding-inline: 9px; white-space: normal; }
 }

@@ -1,4 +1,5 @@
 """測試共用工具；正式程式不匯入這個模組。"""
+import sqlite3
 from contextlib import ExitStack, contextmanager
 from html.parser import HTMLParser
 from unittest import mock
@@ -6,7 +7,6 @@ from unittest import mock
 from django.contrib import admin
 from django.db import OperationalError, connections
 from django.urls import reverse
-from psycopg import errors
 
 
 @contextmanager
@@ -25,10 +25,12 @@ def keep_database_connection():
         yield
 
 
-def lock_conflict(cause=errors.DeadlockDetected) -> OperationalError:
-    """和 Django 包裝 psycopg 例外的結果相同：外層是 OperationalError，原始例外（含 sqlstate）在 __cause__。"""
+def lock_conflict(code=sqlite3.SQLITE_BUSY) -> OperationalError:
+    """模擬 Django 包裝原生 SQLite 例外的方式，保留驅動程式的錯誤碼。"""
     error = OperationalError("lock conflict")
-    error.__cause__ = cause("lock conflict")
+    cause = sqlite3.OperationalError("database is locked")
+    cause.sqlite_errorcode = code
+    error.__cause__ = cause
     return error
 
 

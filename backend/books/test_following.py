@@ -187,6 +187,14 @@ class FollowingTests(TestCase):
         self.assertContains(self.updates(), self.book.title)
         self.assertEqual(_update_books(self.reader).get(pk=self.book.pk).tracking_started_at, self.t0)
 
+    def test_old_seen_time_does_not_revive_updates_when_tracking_starts_again(self):
+        self.bookmark(at=self.t2)
+        BookUpdateSeen.objects.create(user=self.reader, book=self.book, checked_at=self.t0)
+        book = _update_books(self.reader).get(pk=self.book.pk)
+        self.assertEqual(book.tracking_started_at, self.t2)
+        self.assertEqual(book.update_threshold, self.t2)
+        self.assertFalse(book.has_unseen_update)
+
     def test_book_settings_and_draft_updates_do_not_create_completed_chapter_notice(self):
         self.follow(at=self.t2)
         Book.objects.filter(pk=self.book.pk).update(updated_at=self.t2 + timedelta(days=3), blurb="只改作品設定")
@@ -348,7 +356,7 @@ class FollowingTransactionTests(TransactionTestCase):
         def worker(_index):
             close_old_connections()
             try:
-                # 同步在交易入口，不能在已取得列鎖後等待另一個 writer。
+                # 同步在交易入口，不能在已取得寫入權後等待另一個 writer。
                 barrier.wait(timeout=5)
                 return mark_update_seen(self.request(), self.book.pk).status_code
             finally:
@@ -395,9 +403,9 @@ class FollowingTransactionTests(TransactionTestCase):
             close_old_connections()
             try:
                 self.assertTrue(writer_holds_lock.wait(timeout=5))
-                # 讓 PostgreSQL 很快就放棄等待列鎖，由應用層在新交易重試。
+                # 只縮短這條連線的等候時間，由應用層在新交易重試。
                 with connection.cursor() as cursor:
-                    cursor.execute("SET lock_timeout = '50ms'")
+                    cursor.execute("PRAGMA busy_timeout = 50")
                 return mark_update_seen(self.request(), self.book.pk).status_code
             finally:
                 connection.close()
@@ -414,16 +422,29 @@ class FollowingTransactionTests(TransactionTestCase):
         self.assertEqual(BookUpdateSeen.objects.filter(user=self.reader, book=self.book).count(), 1)
         self.assertEqual(BookUpdateSeen.objects.get(user=self.reader, book=self.book).checked_at, self.chapter.updated_at)
 
-    def test_seen_transaction_locks_the_member_before_reading_authorization(self):
+    def test_seen_transaction_takes_write_lock_before_reading_authorization(self):
         last_login = self.reader.last_login
         with CaptureQueriesContext(connection) as queries:
             response = mark_update_seen(self.request(), self.book.pk)
         self.assertEqual(response.status_code, 302)
-        actions = [query["sql"] for query in queries if query["sql"].startswith(("SELECT ", "UPDATE ", "INSERT "))]
-        self.assertTrue(actions[0].startswith('UPDATE "accounts_user"'))
-        self.assertIn('"last_login" = "accounts_user"."last_login"', actions[0])
+        actions = [query["sql"] for query in queries]
+        self.assertEqual(actions[0], "BEGIN IMMEDIATE")
+        self.assertIn('FROM "accounts_user"', actions[1])
+        self.assertIn('"is_active"', actions[1])
+        self.assertFalse(any(sql.startswith('UPDATE "accounts_user"') for sql in actions))
         self.reader.refresh_from_db()
         self.assertEqual(self.reader.last_login, last_login)
+
+    def test_retry_rechecks_member_status_after_another_writer_deactivates_the_reader(self):
+        def deactivate(_duration):
+            User.objects.filter(pk=self.reader.pk).update(is_active=False)
+
+        with patch("books.following._advance_seen", side_effect=lock_conflict()) as advance:
+            with patch("books.following.sleep", side_effect=deactivate):
+                with self.assertRaises(Http404):
+                    mark_update_seen(self.request(), self.book.pk)
+        self.assertEqual(advance.call_count, 1)
+        self.assertFalse(BookUpdateSeen.objects.exists())
 
     def test_locked_retries_are_bounded_and_return_busy_without_seen_record(self):
         with patch("books.following._advance_seen", side_effect=lock_conflict()) as advance:

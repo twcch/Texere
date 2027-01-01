@@ -166,9 +166,9 @@ def save_revision(chapter, source, *, edit_session="", baseline=None):
         return revision
 
 
-def _lock_for_restore(chapter_id, expected_version):
-    """鎖住要還原的章節；生成中不能動，預覽之後又被改過（版本 token 對不上）也不能。"""
-    chapter = Chapter.objects.select_for_update().filter(pk=chapter_id).first()
+def _chapter_for_restore(chapter_id, expected_version):
+    """重查要還原的章節；生成中不能動，預覽之後又被改過（版本 token 對不上）也不能。"""
+    chapter = Chapter.objects.filter(pk=chapter_id).first()
     if chapter is None:
         raise Http404
     if chapter.status == Chapter.Status.GENERATING:
@@ -198,7 +198,7 @@ def restore_revision(chapter_id, revision_id, expected_version):
     """在同一交易保存現稿並還原，CAS 守住其他分頁的新稿及生成權。"""
     try:
         with transaction.atomic():
-            chapter = _lock_for_restore(chapter_id, expected_version)
+            chapter = _chapter_for_restore(chapter_id, expected_version)
             revision = ChapterRevision.objects.filter(pk=revision_id, chapter_id=chapter_id).first()
             if revision is None:
                 raise Http404

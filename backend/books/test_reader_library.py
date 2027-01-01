@@ -2,7 +2,7 @@
 import json
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
-from time import sleep
+from threading import Event
 from unittest.mock import patch
 
 from django.core.cache import cache
@@ -267,7 +267,7 @@ class LibraryAgeTests(ReaderLibraryTestCase):
 
 
 class ProgressLockTests(TransactionTestCase):
-    """以兩條真實連線驗證：等作品列的鎖時分類被換掉，年齡檢查看的是換掉之後的分類。"""
+    """以兩條真實連線驗證：等寫入權時分類被換掉，年齡檢查看的是換掉之後的分類。"""
 
     def test_a_genre_changed_while_waiting_for_the_lock_still_blocks_minors(self):
         cache.clear()
@@ -278,29 +278,35 @@ class ProgressLockTests(TransactionTestCase):
         book = Book.objects.create(owner=author, title="等鎖作品", is_public=True)
         chapter = publish_chapters(Chapter.objects.create(book=book, title="第一章", status=Chapter.Status.DONE))
 
-        def save_progress():
+        # 登入會寫入 session，必須在另一條連線取得寫入權前完成。
+        client = Client()
+        client.force_login(minor)
+
+        def save_progress(waiting):
+            def observe_begin(execute, sql, params, many, context):
+                if sql == "BEGIN IMMEDIATE":
+                    waiting.set()
+                return execute(sql, params, many, context)
+
             try:
-                client = Client()
-                client.force_login(minor)
-                return client.put(
-                    reverse("api:reading_progress", args=[book.pk]),
-                    {"chapterId": str(chapter.pk), "ratio": 0.4}, content_type="application/json",
-                ).status_code
+                with connection.execute_wrapper(observe_begin):
+                    return client.put(
+                        reverse("api:reading_progress", args=[book.pk]),
+                        {"chapterId": str(chapter.pk), "ratio": 0.4}, content_type="application/json",
+                    ).status_code
             finally:
                 connection.close()
 
         for before, after in ((Genre.objects.create(name="一般"), restricted[0]), restricted):
             Book.objects.filter(pk=book.pk).update(genre=before)
             with self.subTest(before=before.name), ThreadPoolExecutor(max_workers=1) as pool:
-                with transaction.atomic(), connection.cursor() as cursor:
+                waiting = Event()
+                with transaction.atomic():
                     Book.objects.filter(pk=book.pk).update(genre=after)
-                    job = pool.submit(save_progress)
-                    for _ in range(1000):   # 請求真的卡在這筆交易的鎖上，才提交
-                        cursor.execute("SELECT 1 FROM pg_locks WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))")
-                        if cursor.fetchone() or job.done():
-                            break
-                        sleep(0.01)
-                    self.assertFalse(job.done())
+                    job = pool.submit(save_progress, waiting)
+                    self.assertTrue(waiting.wait(timeout=5))
+                    with self.assertRaises(TimeoutError):
+                        job.result(timeout=0.05)
                 self.assertEqual(job.result(timeout=10), 403)
                 self.assertFalse(ReadingProgress.objects.exists())
 

@@ -9,7 +9,7 @@
 from contextlib import contextmanager
 
 from django.db import OperationalError, transaction
-from django.db.models import Count, F, Sum
+from django.db.models import Count, Sum
 from django.db.models.functions import Coalesce, Length
 
 from core.db_errors import is_lock_conflict
@@ -123,13 +123,11 @@ def style_sample_stats(book) -> dict:
 
 @contextmanager
 def _locked(book):
-    """在作品的列鎖內寫入範文：先做不改值的 UPDATE 鎖住作品列，
-    再重新計算篇數、重複與合計，兩個分頁同時送出也不會一起越過上限。
+    """取得寫入權後重新確認作品歸屬、篇數、重複與合計，避免兩個分頁同時送出而越過上限。
     遇到鎖定衝突時在交易外轉成「忙碌」，呼叫端保留原稿請作者稍後再試。"""
     try:
         with transaction.atomic():
-            own_row = Book.objects.filter(pk=book.pk, owner_id=book.owner_id)
-            if not own_row.update(sort_order=F("sort_order")):
+            if not Book.objects.filter(pk=book.pk, owner_id=book.owner_id).exists():
                 raise Book.DoesNotExist
             yield
     except OperationalError as exc:

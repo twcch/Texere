@@ -3,7 +3,6 @@ import hashlib
 import json
 
 from django.db import transaction
-from django.db.models import F
 from django.http import Http404
 from django.utils import timezone
 
@@ -69,19 +68,17 @@ def record_note_change(book, chapter_id, before, after, cost):
     )
 
 
-def state_for_change(change, resource, *, lock=False):
+def state_for_change(change, resource):
     """這筆紀錄的對象現在的樣子，格式與它的快照相同。"""
     if change.scope != "notes":
         return capture(resource, change.scope)
     characters = Character.objects.filter(
         book_id=change.book_id, pk__in=[row["id"] for row in change.after["notes"]],
     )
-    if lock:
-        characters = characters.select_for_update()
     return {"notes": list(characters.order_by("pk").values("id", "name", "ai_notes"))}
 
 
-def resource_for(change, *, lock=False):
+def resource_for(change):
     """這筆紀錄改的對象，只載入比對與撤回用得到的欄位；已經刪掉時回 None。
 
     角色註記的紀錄掛在帶出它的那一章上。
@@ -97,8 +94,7 @@ def resource_for(change, *, lock=False):
         fields.append("book_id")
     if model is Chapter:
         fields.append("status")
-    query = model.objects.select_for_update() if lock else model.objects
-    return query.only(*fields).filter(**where).first()
+    return model.objects.only(*fields).filter(**where).first()
 
 
 def undo_blocked(change, resource) -> bool:
@@ -164,15 +160,12 @@ def _restore_settings(change, resource) -> None:
 def undo_change(change_id, user, expected):
     """把設定改回補完前的樣子。expected 是作者預覽時的指紋，現況對不上就拒絕，不蓋掉之後的修改。"""
     change = SettingChange.objects.get(pk=change_id, book__owner=user)
-    # 讀快照前先以不改值的 UPDATE 鎖住作品列，下面再鎖目標資源。
-    book_row = Book.objects.for_age(user).filter(pk=change.book_id, owner=user)
-    if not book_row.update(updated_at=F("updated_at")):
+    if not Book.objects.for_age(user).filter(pk=change.book_id, owner=user).exists():
         raise Http404
-    change = SettingChange.objects.select_for_update().get(pk=change.pk)
-    resource = resource_for(change, lock=True)
+    resource = resource_for(change)
     if undo_blocked(change, resource):
         raise SettingConflict
-    current = state_for_change(change, resource, lock=True)
+    current = state_for_change(change, resource)
     if expected != fingerprint(current) or current != change.after:
         raise SettingConflict
     if change.scope == "notes":

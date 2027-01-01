@@ -67,8 +67,8 @@ def _change_upload(request, book):
 def _apply_choice(request, book_id, form):
     """依表單改用指定的圖庫封面，或重新抽一張預設封面；回傳存好的作品。"""
     with transaction.atomic():
-        # 鎖住作品列的同時重查權限與最新封面。
-        book = own_book(request, book_id, lock=True)
+        # 取得寫入權後重查權限與最新封面。
+        book = own_book(request, book_id)
         if form.cleaned_data["action"] == "shuffle":
             book.default_cover_key = random_cover_key(exclude=book.cover_art.key)
             book.cover_key = ""

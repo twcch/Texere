@@ -1,7 +1,7 @@
 /* 作品封面：原生單選表單；鍵盤、觸控與停用 JavaScript 時均可選擇、儲存。
    封面插畫與白色題簽沿用 catalog.css，這裡只依縮圖寬度調整 --cover-title-size；
    題簽貼在封面左上，所以圖庫的單選圓點放在右上角。 */
-.cover-heading { margin: 12px 0 32px; }
+.cover-heading { margin: 0 0 24px; }
 .cover-form { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 40px; align-items: start; }
 .cover-errors { grid-column: 1 / -1; padding: 16px 20px; border: 2px solid var(--color-danger-border); border-radius: var(--radius-md); background: var(--color-danger-bg); color: var(--color-danger); font-weight: 700; }
 .cover-errors p { margin: 0; }
@@ -10,7 +10,7 @@
 /* — 目前封面卡：預覽、上傳與重新抽選 —
    卡片含兩份表單，比一般筆電視窗還高；視窗夠高才釘住，否則下半部的按鈕要捲到圖庫底才看得到。 */
 .cover-preview {
-  padding: 20px 20px 22px; border: 2px solid var(--color-divider); border-radius: var(--radius-xl);
+  padding: 20px 20px 22px; border: 1px solid var(--color-divider); border-radius: var(--radius-xl);
   background: var(--color-surface); box-shadow: var(--edge);
 }
 @media (min-width: 761px) and (min-height: 940px) {
@@ -21,11 +21,11 @@
 .cover-preview-art .book-cover, .cover-option-art .book-cover { width: 100%; height: 100%; border-radius: inherit; --cover-title-size: 12px; }
 .cover-preview-art .book-cover { --cover-title-size: 16px; }
 .cover-mode { display: inline-flex; align-items: center; min-height: 28px; margin: 14px 0 0; padding: 0 12px; border-radius: var(--radius-pill); background: var(--color-chip-bg); color: var(--color-chip-text); font: 700 13px/1.4 var(--font-display); }
-.cover-upload-form, .cover-shuffle-form { margin-top: 16px; padding-top: 16px; border-top: 2px dashed var(--color-divider); }
+.cover-upload-form, .cover-shuffle-form { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--color-divider); }
 .cover-upload-form h3 { margin: 0; font-size: 16px; }
 .cover-upload-form input[type="file"] { display: block; width: 100%; max-width: 100%; margin-top: 12px; color: var(--color-text-2); font-size: 13px; }
 .cover-upload-form input[type="file"]::file-selector-button {
-  margin-right: 10px; padding: 6px 12px; border: 2px solid var(--color-line-strong); border-radius: var(--radius-sm);
+  margin-right: 10px; padding: 6px 12px; border: 1px solid var(--color-line-strong); border-radius: var(--radius-sm);
   background: var(--color-surface); color: var(--color-text); font: 700 13px/1.4 var(--font-display); cursor: pointer;
 }
 .cover-upload-remove { margin-top: 10px; }
@@ -35,14 +35,14 @@
 /* — 圖庫 — */
 .cover-auto-option {
   display: flex; align-items: flex-start; gap: 12px; margin-bottom: 32px; padding: 18px 20px;
-  border: 2px solid var(--color-divider); border-radius: var(--radius-lg); background: var(--color-surface); box-shadow: var(--edge); cursor: pointer;
+  border: 1px solid var(--color-divider); border-radius: var(--radius-lg); background: var(--color-surface); box-shadow: var(--edge); cursor: pointer;
 }
-.cover-auto-option:has(input:checked) { border-color: var(--color-action-bg); background: var(--color-primary-soft); box-shadow: var(--edge-action); }
+.cover-auto-option:has(input:checked) { border-color: var(--color-action-bg); background: var(--color-primary-soft); box-shadow: inset 0 0 0 1px var(--color-action-bg); }
 .cover-auto-option input { flex: none; width: 20px; height: 20px; margin: 2px 0 0; accent-color: var(--color-action-bg); }
 .cover-auto-option strong { font-size: 16px; font-weight: 700; }
 .cover-auto-option .cover-help { margin-top: 2px; }
 .cover-gallery { min-width: 0; padding: 0; margin: 0; border: 0; }
-.cover-gallery legend { padding: 0; color: var(--color-text); font: 900 20px/1.4 var(--font-display); }
+.cover-gallery legend { padding: 0; color: var(--color-text); font: 700 21px/1.4 var(--font-reading); }
 .cover-gallery > .cover-help { margin: 4px 0 20px; }
 .cover-options { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 24px 16px; }
 .cover-option { position: relative; min-width: 0; cursor: pointer; }
@@ -55,7 +55,7 @@
 .cover-option:has(input:checked) .cover-option-name { color: var(--color-primary); font-weight: 700; }
 
 /* 圖庫的「儲存封面」釘在視窗底部；預覽卡裡的上傳按鈕不需要。 */
-.cover-actions { position: sticky; bottom: 0; z-index: 5; display: flex; flex-wrap: wrap; gap: 12px; margin-top: 24px; padding: 16px 0 20px; border-top: 2px solid var(--color-divider); background: var(--color-bg); }
+.cover-actions { position: sticky; bottom: 0; z-index: 5; display: flex; flex-wrap: wrap; gap: 12px; margin-top: 24px; padding: 16px 0 20px; border-top: 1px solid var(--color-divider); background: var(--color-bg); }
 .cover-preview .cover-actions { position: static; z-index: auto; margin-top: 12px; padding: 0 0 4px; border-top: 0; background: none; }
 
 @media (max-width: 1100px) {

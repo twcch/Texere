@@ -18,7 +18,7 @@
   </nav>
   <header class="book-detail-hero">
     <div class="book-detail-cover book-cover-stage">
-      {% include "partials/book_cover.html" with cover_eager=True cover_sizes="(max-width: 560px) 160px, (max-width: 760px) 180px, 232px" %}
+      {% include "partials/book_cover.html" with cover_eager=True cover_sizes="(max-width: 760px) 30vw, (max-width: 960px) 180px, 214px" %}
     </div>
     <div class="book-detail-summary">
       <div class="book-detail-chips">
@@ -28,10 +28,11 @@
       <h1>{{ book.title }}</h1>
       <p class="book-detail-author"><a href="{% journey_link 'books:author_detail' book.owner_id %}">{{ book.author_name }}</a> {% t "reader.by" %}</p>
       {% if publication_tags %}<div class="catalog-work-tags">{% for link in publication_tags %}<a href="{% url 'books:shelf' %}?tag={{ link.tag.name|urlencode }}">#{{ link.tag.name }}</a>{% endfor %}</div>{% endif %}
+    </div>
+    <div class="book-detail-info">
       <dl class="book-detail-facts">
-        <div><dt>{% t "reader.toc_title" %}</dt><dd class="tnum">{% t "book.chapter_count" n=book.done_count %}</dd></div>
+        <div><dt>{% t "reader.toc_title" %}</dt><dd class="tnum"><a href="#book-contents-title" aria-label="{% t 'publication.contents' %}，{% t 'book.chapter_count' n=book.done_count %}">{% t "book.chapter_count" n=book.done_count %}{% include "partials/icon.html" with name="chevron-right" %}</a></dd></div>
         <div><dt>{% t "publication.length" %}</dt><dd class="tnum">{% t "catalog.word_count" n=book.total_words|kcomma %}</dd></div>
-        <div><dt>{% t "discovery.state" %}</dt><dd>{% if book.is_finished %}{% t "book.finished" %}{% else %}{% t "book.serial" %}{% endif %}</dd></div>
         <div><dt>{% t "publication.updated" %}</dt><dd class="tnum"><time datetime="{{ publication_updated_at|date:'c' }}">{{ publication_updated_at|date:"Y/m/d" }}</time></dd></div>
       </dl>
       <div class="book-detail-actions">
@@ -50,7 +51,7 @@
       {% endif %}
       <section class="book-detail-contents" aria-labelledby="book-contents-title">
         <div class="book-detail-section-heading">
-          <h2 id="book-contents-title">{% t "publication.contents" %}</h2>
+          <h2 id="book-contents-title" tabindex="-1">{% t "publication.contents" %}</h2>
           <span class="tnum">{% t "book.chapter_count" n=book.done_count %}</span>
         </div>
         <ol class="book-detail-chapters">

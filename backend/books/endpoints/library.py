@@ -65,7 +65,7 @@ def book_duplicate(request, book_id):
     except Book.DoesNotExist:
         raise Http404
     except OperationalError as exc:
-        # 和同一本書上的另一筆交易互搶列鎖：副本已整筆回滾，請作者稍後再試，不當成站方錯誤。
+        # 等候寫入逾時，副本已整筆回滾，請作者稍後再試。
         if not is_lock_conflict(exc):
             raise
         return api_error("book_busy", site_text("book.duplicate_error"), 409)

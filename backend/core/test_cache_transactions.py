@@ -6,7 +6,7 @@ from copy import deepcopy
 from django.contrib import admin
 from django.core.cache import cache
 from django.db import connection, connections, transaction
-from django.db.backends.postgresql.base import DatabaseWrapper
+from django.db.backends.sqlite3.base import DatabaseWrapper
 from django.test import RequestFactory, TransactionTestCase, override_settings
 
 from . import models as core_models
@@ -35,13 +35,11 @@ class SharedCacheCommitTests(TransactionTestCase):
 
     @contextmanager
     def secondary_database(self):
-        """第二條連線用自己的 schema 建立這三張無外鍵的設定表，不改專案的資料庫設定。"""
-        alias = schema = "cache_transaction_secondary"
+        """隔離第二條連線的三張設定表，不改專案的資料庫設定。"""
+        alias = "cache_transaction_secondary"
         options = deepcopy(connection.settings_dict)
-        options["OPTIONS"] = {**options["OPTIONS"], "options": f"-c search_path={schema}"}
+        options["NAME"] = ":memory:"
         secondary = DatabaseWrapper(options, alias=alias)
-        with connection.cursor() as cursor:
-            cursor.execute(f"CREATE SCHEMA {schema}")
         connections[alias] = secondary
         try:
             with secondary.schema_editor() as editor:
@@ -49,10 +47,10 @@ class SharedCacheCommitTests(TransactionTestCase):
                     editor.create_model(model)
             yield alias
         finally:
-            secondary.close()
             del connections[alias]
-            with connection.cursor() as cursor:
-                cursor.execute(f"DROP SCHEMA {schema} CASCADE")
+            # Django 主動保留記憶體連線，這裡已用完，可以釋放。
+            if secondary.connection is not None:
+                secondary.connection.close()
 
     def test_configuration_commit_discards_old_values_refilled_before_commit(self):
         config = SiteConfiguration.get()

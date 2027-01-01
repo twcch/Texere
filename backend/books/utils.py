@@ -139,12 +139,9 @@ def suggest_model_for(book):
     return active_models().first()
 
 
-def own_book(request, book_id, *, lock=False) -> Book:
-    """非本人作品一律 404，不洩漏作品是否存在；lock 在交易內鎖住作品列，並讀到等鎖之後的最新內容。"""
-    # 鎖定時不連分類一起查：等鎖期間分類若被改掉，PostgreSQL 只重讀作品列、JOIN 仍拿著舊的分類列，
-    # book.genre 會變成 None 而略過年齡檢查。鎖到之後才讀，拿到的就是現在的分類。
-    books = Book.objects.select_for_update() if lock else Book.objects.select_related("genre")
-    book = get_object_or_404(books, pk=book_id, owner=request.user)
+def own_book(request, book_id) -> Book:
+    """非本人作品一律 404；寫入路徑須在 IMMEDIATE 交易內重新讀取作品與年齡分級。"""
+    book = get_object_or_404(Book.objects.select_related("genre"), pk=book_id, owner=request.user)
     enforce_book_access(book, request.user)
     return book
 

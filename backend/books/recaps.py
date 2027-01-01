@@ -106,14 +106,14 @@ class _RecapJob:
         cost = min(model.cost_for_chars(count_chars(parsed["summary"] + parsed["state"])), self.estimate)
         # 模型回來後才開交易：等待模型期間不持有鎖；指紋不同表示正文已改，摘要會對不上。
         with transaction.atomic():
-            locked = Chapter.objects.select_for_update().get(pk=chapter.pk)
-            if locked.status != Chapter.Status.DONE or content_fingerprint(locked.content) != fingerprint:
+            current = Chapter.objects.get(pk=chapter.pk)
+            if current.status != Chapter.Status.DONE or content_fingerprint(current.content) != fingerprint:
                 raise RecapError("recap_conflict")
             recap, _ = ChapterRecap.objects.update_or_create(
-                chapter=locked,
+                chapter=current,
                 defaults={
                     "summary": parsed["summary"], "state": parsed["state"],
-                    "source_fingerprint": fingerprint, "source_word_count": locked.word_count,
+                    "source_fingerprint": fingerprint, "source_word_count": current.word_count,
                     "model_used": model, "model_name": model.name, "charged_credits": cost,
                 },
             )

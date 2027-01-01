@@ -26,7 +26,7 @@ class JsonBodyTests(TestCase):
         self.assertEqual(json_body(request), {})
 
     def test_nul_characters_are_dropped_but_escaped_backslashes_are_kept(self):
-        """PostgreSQL 的文字與 JSON 欄位都不接受空字元；其餘內容（含寫成文字的反斜線 u0000）原樣保留。"""
+        """清除文字與 JSON 中的空字元；其餘內容（含寫成文字的反斜線 u0000）原樣保留。"""
         body = r'{"a": "x\u0000y", "b": ["\u0000\u0000", {"c": "\n\u0000\\\u0000"}], "d": "\\u0000", "\u0000k": 1}'
         request = RequestFactory().post("/api/x/", data=body, content_type="application/json")
         self.assertEqual(json_body(request), {"a": "xy", "b": ["", {"c": "\n\\"}], "d": "\\u0000", "k": 1})

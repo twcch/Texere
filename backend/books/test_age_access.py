@@ -196,21 +196,15 @@ class RestrictedAuthorTests(AgeAccessTestCase):
         self.assertEqual((Book.objects.count(), Chapter.objects.count()), before)
 
 
-class LockedBookTests(AgeAccessTestCase):
-    def test_locking_a_book_does_not_join_the_genre(self):
-        """等鎖期間分類可能剛被改成限制級。鎖定的查詢若連分類一起 JOIN，PostgreSQL 等到鎖之後只重讀作品列，
-        對不上舊的分類列，book.genre 會變成 None 而略過年齡檢查；所以分類要在鎖到之後才讀。"""
+class BookAccessQueryTests(AgeAccessTestCase):
+    def test_own_book_reads_the_current_genre_in_one_query(self):
         request = RequestFactory().get("/")
         request.user = self.author
-        with transaction.atomic(), CaptureQueriesContext(connection) as queries:
-            book = own_book(request, self.book.pk, lock=True)
-        self.assertEqual(book.genre, self.genre)
-        locking = [query["sql"] for query in queries if "FOR UPDATE" in query["sql"]]
-        self.assertEqual(len(locking), 1)
-        self.assertNotIn("JOIN", locking[0])
+        with transaction.atomic(), self.assertNumQueries(1):
+            book = own_book(request, self.book.pk)
+            self.assertEqual(book.genre, self.genre)
 
-    def test_saving_reading_progress_does_not_join_the_genre_while_locking(self):
-        """會員的閱讀進度也會鎖作品列，原因同上；這裡仍會連到作者（要篩選帳號啟用）。"""
+    def test_saving_reading_progress_reads_the_genre_with_the_book(self):
         self.client.force_login(self.adult)
         with CaptureQueriesContext(connection) as queries:
             response = self.client.put(
@@ -218,9 +212,9 @@ class LockedBookTests(AgeAccessTestCase):
                 {"chapterId": str(self.chapter.pk), "ratio": 0.4}, content_type="application/json",
             )
         self.assertEqual(response.status_code, 200)
-        locking = [query["sql"] for query in queries if 'FOR UPDATE OF "books_book"' in query["sql"]]
-        self.assertEqual(len(locking), 1)
-        self.assertNotIn("books_genre", locking[0])
+        book_reads = [query["sql"] for query in queries if 'FROM "books_book"' in query["sql"]]
+        self.assertEqual(len(book_reads), 1)
+        self.assertIn('JOIN "books_genre"', book_reads[0])
 
 
 class RestrictedAdminTests(AgeAccessTestCase):

@@ -75,9 +75,10 @@ class AdSenseConfiguration(models.Model):
             if not update_fields:
                 return
         with transaction.atomic():
-            stored = type(self).objects.select_for_update().filter(pk=1).first()
-            if stored is not None and update_fields is not None:
-                _keep_stored_values(self, stored, ("enabled", "site_code"), update_fields)
+            if update_fields is not None:
+                stored = type(self).objects.filter(pk=1).first()
+                if stored is not None:
+                    _keep_stored_values(self, stored, ("enabled", "site_code"), update_fields)
             self.full_clean()
             if update_fields is not None:
                 kwargs["update_fields"] = update_fields | {"publisher_id"}
@@ -156,10 +157,10 @@ class AdPlacement(models.Model):
             update_fields = set(update_fields)
             if not update_fields:
                 return
+        # 與全站設定同樣在 SQLite 取得寫入權後才驗證，避免版位跟發布者交錯更新。
         with transaction.atomic():
-            AdSenseConfiguration.objects.select_for_update().filter(pk=1).first()
             if self.pk and update_fields is not None:
-                stored = type(self).objects.select_for_update().filter(pk=self.pk).first()
+                stored = type(self).objects.filter(pk=self.pk).first()
                 if stored is not None:
                     names = ("slot", "name", "enabled", "show_desktop", "show_mobile", "code")
                     _keep_stored_values(self, stored, names, update_fields)

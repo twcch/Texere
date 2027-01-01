@@ -13,8 +13,9 @@
   </header>
   <nav class="account-jump-nav" aria-label="{% t 'ui.account_navigation' %}">
     <a href="#account-profile">{% t "account.profile_title" %}</a>
-    <a href="{% url 'accounts:recovery_setup' %}">{% t "recovery.title" %}</a>
+    <a href="#account-avatar">{% t "account.avatar_title" %}</a>
     <a href="#account-password">{% t "account.password_title" %}</a>
+    <a href="{% url 'accounts:recovery_setup' %}">{% t "recovery.title" %}{% include "partials/icon.html" with name="chevron-right" %}</a>
     <a href="#payment-orders">{% t "account.orders_title" %}</a>
     <a href="#account-lifecycle">{% t "account.lifecycle_title" %}</a>
   </nav>
@@ -55,7 +56,7 @@
       <section id="account-profile" class="account-surface account-section" aria-labelledby="account-profile-title">
         <h2 id="account-profile-title">{% t "account.profile_title" %}</h2>
         <p class="account-section-note">{% t "ui.account_profile_note" %}</p>
-        <form method="post" novalidate>
+        <form method="post" id="account-profile-form" novalidate>
           {% csrf_token %}
           <input type="hidden" name="form_type" value="profile">
           {% include "accounts/form_errors.html" with form=profile_form %}
@@ -65,18 +66,22 @@
               <input class="input" id="id_username_display" value="{{ user.username }}" readonly aria-describedby="account-username-note">
               <p class="field-help account-muted" id="account-username-note">{% t "account.username_note" %}</p>
             </div>
-            {% include "accounts/field.html" with field=profile_form.email %}
-            {% if email_enabled %}
-            <p class="field-help account-muted">{% if user.email_verified_at %}{% t "account.email_verified" %} · {{ user.email_verified_at|date:"Y/m/d" }}{% else %}{% t "account.email_unverified" %}{% endif %} {% t "account.email_help" %}</p>
-            {% endif %}
+            <div class="account-profile-email">
+              {% include "accounts/field.html" with field=profile_form.email %}
+              {% if email_enabled %}
+              <p class="field-help account-muted">{% if user.email_verified_at %}{% t "account.email_verified" %} · {{ user.email_verified_at|date:"Y/m/d" }}{% else %}{% t "account.email_unverified" %}{% endif %} {% t "account.email_help" %}</p>
+              {% endif %}
+            </div>
             {% include "accounts/field.html" with field=profile_form.pen_name %}
             {% include "accounts/field.html" with field=profile_form.birth_date %}
           </div>
-          <div class="account-form-actions"><button type="submit" class="btn btn-primary">{% t "account.save_profile" %}</button></div>
         </form>
-        {% if email_enabled and not user.email_verified_at %}
-        <form method="post" action="{% url 'accounts:send_verification' %}" class="account-form-actions">{% csrf_token %}<button type="submit" class="btn btn-secondary">{% t "account.email_send" %}</button></form>
-        {% endif %}
+        <div class="account-form-actions">
+          <button type="submit" form="account-profile-form" class="btn btn-primary">{% t "account.save_profile" %}</button>
+          {% if email_enabled and not user.email_verified_at %}
+          <form method="post" action="{% url 'accounts:send_verification' %}">{% csrf_token %}<button type="submit" class="btn btn-secondary">{% t "account.email_send" %}</button></form>
+          {% endif %}
+        </div>
       </section>
       <section id="account-avatar" class="account-surface account-section" aria-labelledby="account-avatar-title">
         <h2 id="account-avatar-title">{% t "account.avatar_title" %}</h2>
@@ -107,7 +112,7 @@
         <h2 id="account-orders-title">{% t "account.orders_title" %}</h2>
         <p class="account-section-note">{% t "account.orders_note" %}</p>
         {% if payment_page_obj.paginator.count %}<p class="account-section-note tnum">{% t "history.records_range" start=payment_page_obj.start_index|kcomma end=payment_page_obj.end_index|kcomma total=payment_page_obj.paginator.count|kcomma %}</p>{% endif %}
-        <div class="account-table-wrap">
+        <div class="account-table-wrap" tabindex="0" role="group" aria-labelledby="account-orders-title">
           <table class="table account-table account-order-table">
             <thead><tr>
               <th scope="col">{% t "payment.label_created" %}</th>
@@ -135,7 +140,7 @@
         <p class="account-section-note">{% t "account.export_help" %}</p>
         <div class="account-form-actions">
           <a class="btn btn-secondary" href="{% url 'accounts:export_data' %}">{% t "account.export_button" %}</a>
-          <a class="btn btn-ghost" href="{% url 'accounts:deactivate' %}">{% t "account.deactivate_link" %}</a>
+          <a class="btn btn-ghost btn-danger" href="{% url 'accounts:deactivate' %}">{% t "account.deactivate_link" %}</a>
         </div>
       </section>
     </div>

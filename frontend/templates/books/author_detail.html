@@ -2,12 +2,13 @@
 {% load sitetext %}
 {% block title %}{{ profile_author.author_name }} — {% t "following.author_title" %} — {{ site_config.site_name }}{% endblock %}
 {% block head %}
+<link rel="stylesheet" href="{% static_v 'css/reader-library.css' %}">
 <link rel="stylesheet" href="{% static_v 'css/following.css' %}">
 {% endblock %}
 {% block content %}
 <main class="page-width page-pad following-page">
   {% include "partials/journey_nav.html" %}
-  <header class="following-heading">
+  <header class="page-heading following-heading">
     <div class="following-author-heading">
       <span class="following-avatar" aria-hidden="true">{% include "partials/avatar.html" with avatar_user=profile_author avatar_size="96" %}</span>
       <div><p class="kicker">{% t "following.author_title" %}</p><h1>{{ profile_author.author_name }}</h1><p class="page-lede">{% t "following.author_lede" %}</p></div>

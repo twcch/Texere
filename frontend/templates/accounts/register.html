@@ -28,8 +28,8 @@
           {% include "accounts/form_errors.html" with form=form %}
           <fieldset class="account-fieldset">
             <legend>{% t "account.profile_title" %}</legend>
-            <div class="account-form-fields">
-              {% if form.invite_code %}{% include "accounts/field.html" with field=form.invite_code %}{% endif %}
+            <div class="account-form-fields account-profile-fields">
+              {% if form.invite_code %}<div class="auth-invite">{% include "accounts/field.html" with field=form.invite_code %}</div>{% endif %}
               {% include "accounts/field.html" with field=form.username %}
               {% include "accounts/field.html" with field=form.email %}
               {% include "accounts/field.html" with field=form.pen_name %}

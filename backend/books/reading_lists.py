@@ -45,12 +45,8 @@ def _books(user, *, own=False):
     return Book.objects.listed_for(user)
 
 
-def _own_list(request, list_id, *, lock=False):
-    queryset = ReadingList.objects.filter(user=request.user)
-    if lock:
-        # 先鎖住書單列，重送／同時加入不會略過品項上限。
-        queryset = queryset.select_for_update()
-    return get_object_or_404(queryset, pk=list_id)
+def _own_list(request, list_id):
+    return get_object_or_404(ReadingList, pk=list_id, user=request.user)
 
 
 @login_required
@@ -120,7 +116,8 @@ def edit_reading_list(request, list_id):
 @require_POST
 @transaction.atomic
 def add_list_book(request, list_id):
-    reading_list = _own_list(request, list_id, lock=True)
+    # 先取得寫入權再查書單，兩次同時加入也不會略過品項上限。
+    reading_list = _own_list(request, list_id)
     book_id = clean_id(request.POST.get("book_id"))
     book = get_object_or_404(Book.objects.select_related("genre").readable_by(request.user), pk=book_id)
     enforce_book_access(book, request.user)
@@ -150,7 +147,7 @@ def remove_list_book(request, list_id, book_id):
 @require_POST
 @transaction.atomic
 def clean_reading_list(request, list_id):
-    reading_list = _own_list(request, list_id, lock=True)
+    reading_list = _own_list(request, list_id)
     reading_list.items.exclude(book_id__in=_books(request.user, own=True).values("pk")).delete()
     messages.success(request, site_text("lists.cleaned"))
     return redirect("books:reading_list", list_id=list_id)

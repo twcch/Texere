@@ -23,16 +23,9 @@ from .models import Book, Chapter
 from .reader_models import BookBookmark, ReadingProgress
 
 
-def _book(request, book_id, *, lock=False):
-    # 私人作品先判擁有者，避免透過年齡錯誤得知別人的私人作品存在。
-    # 先查本人／公開，再檢查年齡；年齡錯誤契約由 enforce_book_access 保持。
-    queryset = Book.objects.readable_by(request.user).with_published_chapter()
-    if lock:
-        # 與 own_book 相同：鎖定時不連分類一起查，等鎖期間分類若被改掉，鎖到之後才讀得到現在的分類。
-        # 只鎖作品列；篩選會連到作者，不加 of 會把作者的會員列也鎖住。
-        queryset = queryset.select_for_update(of=("self",))
-    else:
-        queryset = queryset.select_related("owner", "genre")
+def _book(request, book_id):
+    # 寫入端點進入 IMMEDIATE 交易後才讀作品與分類，先確認本人／公開，再檢查年齡。
+    queryset = Book.objects.readable_by(request.user).with_published_chapter().select_related("genre")
     book = get_object_or_404(queryset, pk=book_id)
     enforce_book_access(book, request.user)
     return book
@@ -62,6 +55,7 @@ def _readable_progress(user):
 
 @login_required
 @require_POST
+@transaction.atomic
 def set_bookmark(request, book_id):
     book = _book(request, book_id)
     state = request.POST.get("bookmarked")
@@ -185,7 +179,7 @@ def _load_progress(request, book_id):
 
 @transaction.atomic
 def _save_progress(request, book_id):
-    book = _book(request, book_id, lock=True)
+    book = _book(request, book_id)
     position = _ReadingPosition.parse(json_body(request))
     if position is None:
         return api_error(
@@ -203,7 +197,7 @@ def _save_progress(request, book_id):
 
 @transaction.atomic
 def _clear_progress(request, book_id):
-    book = _book(request, book_id, lock=True)
+    book = _book(request, book_id)
     ReadingProgress.objects.filter(user=request.user, book=book).delete()
     return JsonResponse({"progress": None})
 

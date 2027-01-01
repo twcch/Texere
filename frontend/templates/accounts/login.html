@@ -20,11 +20,11 @@
             {% include "accounts/field.html" with field=form.username %}
             {% include "accounts/field.html" with field=form.password %}
           </div>
+          <a class="auth-recovery" href="{% url 'accounts:recovery' %}">{% t "recovery.forgot" %}</a>
           <input type="hidden" name="next" value="{{ next }}">
           <div class="account-form-actions"><button type="submit" class="btn btn-primary">{% t "auth.login_btn" %}</button></div>
         </form>
       </div>
-      <p class="auth-switch"><a href="{% url 'accounts:recovery' %}">{% t "recovery.forgot" %}</a></p>
       {% if site_config.registration_allowed %}<p class="auth-switch"><a href="{{ auth_register_url }}">{% t "auth.to_register" %}</a></p>{% endif %}
     </div>
     {% include "accounts/story.html" %}

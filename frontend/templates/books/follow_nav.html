@@ -1,7 +1,10 @@
 {% load sitetext %}
-<nav class="following-tabs" aria-label="{% t 'following.tabs' %}">
-  <a href="{% url 'books:reading_library' %}">{% t "reader_library.title" %}</a>
-  <a href="{% url 'books:following_authors' %}"{% if request.resolver_match.url_name == 'following_authors' %} aria-current="page"{% endif %}>{% t "following.title" %}</a>
-  <a href="{% url 'books:book_updates' %}"{% if request.resolver_match.url_name == 'book_updates' %} aria-current="page"{% endif %}>{% t "following.updates_title" %}</a>
-  <a href="{% url 'books:reading_lists' %}">{% t "lists.title" %}</a>
+{% with page=request.resolver_match.url_name %}
+<nav class="reader-library-tabs" aria-label="{% if page == 'reading_library' or page == 'reading_lists' %}{% t 'reader_library.tabs' %}{% else %}{% t 'following.tabs' %}{% endif %}">
+  <a href="{% url 'books:reading_library' %}"{% if reading_tab == 'bookmarks' %} aria-current="page"{% endif %}>{% t "reader_library.bookmarks_tab" %}</a>
+  <a href="{% url 'books:reading_library' %}?tab=recent"{% if reading_tab == 'recent' %} aria-current="page"{% endif %}>{% t "reader_library.recent_tab" %}</a>
+  <a href="{% url 'books:book_updates' %}"{% if page == 'book_updates' %} aria-current="page"{% endif %}>{% t "following.updates_title" %}</a>
+  <a href="{% url 'books:following_authors' %}"{% if page == 'following_authors' %} aria-current="page"{% endif %}>{% t "following.title" %}</a>
+  <a href="{% url 'books:reading_lists' %}"{% if page == 'reading_lists' %} aria-current="page"{% endif %}>{% t "lists.title" %}</a>
 </nav>
+{% endwith %}

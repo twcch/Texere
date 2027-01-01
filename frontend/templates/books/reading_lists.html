@@ -4,13 +4,25 @@
 {% block head %}<link rel="stylesheet" href="{% static_v 'css/reader-library.css' %}"><link rel="stylesheet" href="{% static_v 'css/reading-lists.css' %}">{% endblock %}
 {% block content %}
 <main class="page-width page-pad list-page">
-  <header class="page-heading"><h1>{% t "lists.title" %}</h1><p class="page-lede">{% t "lists.lede" %}</p></header>
-  <nav class="reader-library-tabs" aria-label="{% t 'reader_library.title' %}"><a href="{% url 'books:reading_library' %}">{% t "reader_library.title" %}</a><a href="{% url 'books:reading_lists' %}" aria-current="page">{% t "lists.title" %}</a></nav>
+  <header class="page-heading">
+    <div><h1>{% t "lists.title" %}</h1><p class="page-lede">{% t "lists.lede" %}</p></div>
+    {% if reading_lists %}<a class="btn btn-primary list-create-link" href="#list-create-title">{% include "partials/icon.html" with name="pen" %}{% t "lists.create" %}</a>{% endif %}
+  </header>
+  {% include "books/follow_nav.html" %}
   <section class="list-grid" aria-label="{% t 'lists.title' %}">
-  {% for entry in reading_lists %}<article class="card list-card"><span class="tag">{% if entry.is_public %}{% t "lists.public" %}{% else %}{% t "lists.private" %}{% endif %}</span><h2><a href="{% url 'books:reading_list' entry.pk %}">{{ entry.title }}</a></h2><p>{{ entry.description|truncatechars:160 }}</p><a href="{% url 'books:reading_list_edit' entry.pk %}">{% t "lists.edit" %}</a></article>{% empty %}<p class="empty-state">{% t "lists.empty" %}</p>{% endfor %}
+    {% for entry in reading_lists %}
+    <article class="card list-card">
+      <span class="tag {% if entry.is_public %}tag-success{% else %}tag-neutral{% endif %}">{% if entry.is_public %}{% t "lists.public" %}{% else %}{% t "lists.private" %}{% endif %}</span>
+      <h2><a href="{% url 'books:reading_list' entry.pk %}">{{ entry.title }}</a></h2>
+      {% if entry.description %}<p>{{ entry.description|truncatechars:160 }}</p>{% endif %}
+      <a class="list-edit-link" href="{% url 'books:reading_list_edit' entry.pk %}">{% include "partials/icon.html" with name="pen" %}{% t "lists.edit" %}</a>
+    </article>
+    {% empty %}
+    <p class="list-empty">{% t "lists.empty" %}</p>
+    {% endfor %}
   </section>
   {% include "partials/pagination.html" %}
-  <section class="list-editor" aria-labelledby="list-create-title"><h2 id="list-create-title">{% t "lists.create" %}</h2>
+  <section class="list-editor" aria-labelledby="list-create-title"><h2 id="list-create-title" tabindex="-1">{% t "lists.create" %}</h2>
     <form method="post" action="{% url 'books:reading_lists' %}" data-form-assist data-unsaved-guard data-submit-lock>{% csrf_token %}{% include "books/reading_list_fields.html" %}<button type="submit" class="btn btn-primary">{% t "lists.create" %}</button></form>
   </section>
 </main>

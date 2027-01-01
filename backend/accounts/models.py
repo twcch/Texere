@@ -76,10 +76,9 @@ class SupportPackCodeSequence(models.Model):
 
     @classmethod
     def issue(cls) -> int:
-        """配發下一個序號。以列鎖序列化，供支援列鎖的資料庫使用；
-        真的撞號時還有 SupportPack.code 的唯一約束擋著。"""
+        """SQLite 以 BEGIN IMMEDIATE 讓發號交易依序執行，禮包編號另有唯一約束。"""
         with transaction.atomic():
-            sequence, _ = cls.objects.select_for_update().get_or_create(pk=1)
+            sequence, _ = cls.objects.get_or_create(pk=1)
             sequence.last_serial += 1
             sequence.save(update_fields=["last_serial"])
             return sequence.last_serial

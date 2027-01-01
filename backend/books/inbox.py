@@ -1,9 +1,7 @@
 """作品更新的站內收件匣；每次查詢／開啟重查來源資格，不存正文副本。"""
 from django.contrib import messages
-from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
 from django.db import OperationalError, transaction
-from django.db.models import F
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -15,7 +13,7 @@ from core.db_errors import is_lock_conflict
 from core.texts import site_text
 
 from .experience_models import InboxPreference
-from .following import _advance_seen, _update_books
+from .following import _advance_seen, _current_reader, _update_books
 from .models import Chapter
 
 # 開啟網址仍帶來源種類，舊的或已退役的種類一律 404。
@@ -81,8 +79,7 @@ def inbox_preferences(request):
 @transaction.atomic
 def _open_entry(user, kind, source_id):
     """把這一筆標成已看過，回傳要帶讀者去的章節網址；來源關掉了或已經讀不到就是 404。"""
-    # 先以不改值的 UPDATE 鎖住會員列；不改會員欄位或即時餘額。
-    get_user_model().objects.filter(pk=user.pk, is_active=True).update(last_login=F("last_login"))
+    user = _current_reader(user)
     rows, _ = sources(user)
     if kind not in rows:
         raise Http404

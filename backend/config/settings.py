@@ -1,7 +1,7 @@
 """綴章（Texere）的 Django 設定。
 
 後端程式碼放在 backend/，HTML 模板與 CSS、JS 原始檔統一放在 frontend/。
-資料存在 PostgreSQL，由 TEXERE_DATABASE_URL 指定，必填。會員上傳的圖片與 collectstatic 產物放在 data/，
+預設的 SQLite 資料庫、會員上傳的圖片與 collectstatic 產物放在 data/，
 部署時需一併提供 backend/ 與 frontend/，並保留 data/，避免圖片跟著程式碼一起被換掉。
 
 其餘可用環境變數覆寫的項目，未設定時採用適合本機開發的預設值。這些變數也可以寫在專案根目錄的 .env
@@ -42,9 +42,9 @@
     TEXERE_CATALOG_CACHE_SECONDS  首頁集合的快取秒數，正式環境預設 120、開發預設 0（不快取）
     TEXERE_PUBLIC_BASE_URL        正式網站來源，不含路徑；canonical、sitemap 與信件連結用
     TEXERE_SEO_INDEXING_ENABLED   是否允許搜尋引擎收錄，預設 1；測試站設 0
-    TEXERE_DATABASE_URL           必填，postgres://帳號:密碼@主機:連接埠/資料庫；未設定或空字串時拒絕啟動。
-                                  帳號密碼含特殊字元時要用百分號編碼
+    TEXERE_SQLITE_PATH            SQLite 檔案的絕對路徑，預設為專案內的 data/db.sqlite3
 """
+import logging
 import os
 import sys
 from pathlib import Path
@@ -55,9 +55,10 @@ from core.env import (
     env_flag,
     env_int,
     env_list,
+    has_texere_data,
     load_env_file,
     parse_admins,
-    parse_database_url,
+    sqlite_path,
 )
 from core.seo_urls_helpers import validate_public_base_url
 
@@ -192,17 +193,33 @@ TEMPLATES = [
 
 WSGI_APPLICATION = "config.wsgi.application"
 
-# 資料庫只支援 PostgreSQL。網址漏設或寫錯都直接拒絕啟動，不猜預設值。
+_sqlite_path = sqlite_path(os.environ.get("TEXERE_SQLITE_PATH", ""), DATA_DIR)
+if os.environ.get("TEXERE_DATABASE_URL", "").strip():
+    if not DEBUG or not has_texere_data(_sqlite_path):
+        raise ImproperlyConfigured("請先確認 SQLite 資料已轉移，再移除舊設定 TEXERE_DATABASE_URL。")
+    logging.getLogger(__name__).warning(
+        "本機已使用 SQLite，已忽略舊設定 TEXERE_DATABASE_URL。可執行 unset TEXERE_DATABASE_URL 清除。"
+    )
+    # 避免自動重載的子行程繼承舊網址及密碼。
+    os.environ.pop("TEXERE_DATABASE_URL")
+
 DATABASES = {
     "default": {
-        **parse_database_url(os.environ.get("TEXERE_DATABASE_URL", "")),
-        # 連線留給同一條執行緒的下一個請求：重連要重做密碼驗證並啟動新的後端行程，比多數頁面的查詢
-        # 加起來還久。開發時用完即關，留著的連線會擋住還原或重建資料庫。
-        "CONN_MAX_AGE": 0 if DEBUG else 60,
-        # 重用前先探測一次：資料庫重啟後的第一個請求會自動重連，不會拿到斷掉的連線。
-        "CONN_HEALTH_CHECKS": True,
+        "ENGINE": "django.db.backends.sqlite3",
+        "NAME": _sqlite_path,
+        # SQLite 沒有列鎖。先取得寫入權再讀取，讓其他寫入者等待，避免讀完才升級鎖時立即失敗。
+        "OPTIONS": {"transaction_mode": "IMMEDIATE", "timeout": 20},
     }
 }
+
+if RUNNING_TESTS:
+    # 共用記憶體資料庫的鎖定與重連行為和檔案不同。每次測試獨立建檔，也隔離付款快取。
+    import atexit
+    from tempfile import TemporaryDirectory
+
+    _test_dir = TemporaryDirectory(prefix="texere-test-")
+    atexit.register(_test_dir.cleanup)
+    DATABASES["default"]["TEST"] = {"NAME": str(Path(_test_dir.name) / "test.sqlite3")}
 
 AUTH_USER_MODEL = "accounts.User"
 
@@ -263,7 +280,7 @@ CACHES = {
     },
     "payments": {
         "BACKEND": "django.core.cache.backends.filebased.FileBasedCache",
-        "LOCATION": DATA_DIR / "cache" / "payments",
+        "LOCATION": (Path(_test_dir.name) if RUNNING_TESTS else DATA_DIR) / "cache" / "payments",
     },
 }
 

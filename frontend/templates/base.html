@@ -45,13 +45,16 @@
                 <a href="{% url 'books:shelf' %}" {% if url_name == 'shelf' or url_name == 'book_detail' or url_name == 'reader' or url_name == 'reader_chapter' %}aria-current="page"{% endif %}>{% t "nav.shelf" %}</a>
                 {% if user.is_authenticated %}
                   <a href="{% url 'books:my_books' %}" {% if url_name == 'my_books' or url_name == 'new_book' or url_name == 'studio' or url_name == 'studio_chapter' or url_name == 'book_cover' or url_name == 'book_tags' or url_name == 'book_samples' or url_name == 'setting_history' or url_name == 'book_recaps' %}aria-current="page"{% endif %}>{% t "nav.library" %}</a>
-                  <a href="{% url 'books:reading_library' %}" {% if url_name == 'reading_library' %}aria-current="page"{% endif %}>{% t "reader_library.title" %}</a>
+                  <a href="{% url 'books:reading_library' %}" {% if url_name == 'reading_library' or url_name == 'reading_lists' or url_name == 'reading_list' or url_name == 'reading_list_edit' or url_name == 'following_authors' or url_name == 'book_updates' %}aria-current="page"{% endif %}>{% t "reader_library.title" %}</a>
+                {% endif %}
+                {% if not user.is_authenticated and site_config.registration_allowed %}
+                  <a class="nav-mobile-register" href="{{ auth_register_url }}">{% t "nav.register" %}</a>
                 {% endif %}
               </div>
             </div>
             <div class="nav-tools">
               <details class="nav-search-menu" data-nav-search-disclosure>
-                <summary class="nav-icon-button" aria-controls="nav-search-panel" aria-label="{% t 'platform.search' %}" title="{% t 'platform.search' %}">{% include "partials/icon.html" with name="search" %}</summary>
+                <summary class="nav-icon-button" aria-controls="nav-search-panel" aria-label="{% t 'platform.search' %}" title="{% t 'platform.search' %}">{% include "partials/icon.html" with name="search" %}<span class="nav-search-hint">{% t "platform.search" %}</span></summary>
                 <form id="nav-search-panel" class="nav-search" method="get" action="{% url 'books:shelf' %}" role="search" aria-label="{% t 'platform.search' %}">
                   <label class="sr-only" for="nav-search">{% t "platform.search" %}</label>
                   <input id="nav-search" name="q" type="search" placeholder="{% t 'platform.search' %}" maxlength="200" value="{% if url_name == 'shelf' %}{{ search_query }}{% endif %}">

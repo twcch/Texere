@@ -112,9 +112,9 @@ def _ask_model(target: PromptFillTarget, fill: FillRequest, config, model, ai_re
 
 
 def _save_fill(user, target: PromptFillTarget, model, estimate: int, fields, supplement, extras) -> _SavedFill:
-    """鎖住資源後寫入補完並結算；內容、帳本與設定歷程一起提交。"""
+    """重讀資源後寫入補完並結算；內容、帳本與設定歷程一起提交。"""
     with transaction.atomic():
-        target.lock_resource()
+        target.refresh_resource()
         extras = target.usable_extras(extras)
         if not fields and not supplement and not extras:
             raise services.LlmError(services.EMPTY_FILL_ERROR, text_key="errors.llm_empty_fields")

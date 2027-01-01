@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 一次性佈建 Ubuntu VM：PostgreSQL、nginx、服務帳號、目錄、環境變數、systemd、推送部署 hook 與 IP 憑證。
+# 一次性佈建 Ubuntu VM：SQLite、nginx、服務帳號、目錄、環境變數、systemd、推送部署 hook 與 IP 憑證。
 # 可以重複執行；既有的 /etc/texere/texere.env、資料庫與憑證都不會被覆寫。
 # 用法見 README〈部署〉：
 #   sudo deploy/setup-server.sh --public-ip 203.0.113.10 \
@@ -37,9 +37,16 @@ TLS=/etc/texere/tls
 WEBROOT=/var/www/letsencrypt
 export DEBIAN_FRONTEND=noninteractive
 
+# 先檢查舊站，避免在資料移轉前換掉正式環境的備份、部署指令或服務設定。
+if [[ -e $ENV_FILE ]]; then
+  python3 -I "$HERE/texere-sqlite.py" "$ROOT" "$ENV_FILE" >/dev/null
+elif [[ -e $ROOT/current || -L $ROOT/current ]]; then
+  die "已有上線版本但缺少 $ENV_FILE，請先還原設定。"
+fi
+
 step "安裝系統套件"
 apt-get update -q
-apt-get install -y -q postgresql nginx python3-venv git curl openssl snapd >/dev/null
+apt-get install -y -q sqlite3 nginx python3-venv git curl openssl snapd >/dev/null
 
 step "確認 swap（e2-micro 只有約 1GB 記憶體，安裝套件時需要緩衝）"
 if ! swapon --show --noheadings | grep -q .; then
@@ -77,6 +84,7 @@ DJANGO_SECRET_KEY=$SECRET
 DJANGO_ALLOWED_HOSTS=$PUBLIC_IP
 DJANGO_CSRF_TRUSTED_ORIGINS=https://$PUBLIC_IP
 DJANGO_TRUST_X_FORWARDED_PROTO=1
+TEXERE_SQLITE_PATH=$ROOT/shared/data/db.sqlite3
 TEXERE_TRUST_PROXY_HEADERS=1
 TEXERE_SEO_INDEXING_ENABLED=0
 EOF
@@ -86,29 +94,15 @@ EOF
   echo "已建立，DJANGO_SECRET_KEY 為新產生的隨機值。"
 fi
 
-step "PostgreSQL 帳號與資料庫"
-systemctl enable --now postgresql
-if grep -q '^TEXERE_DATABASE_URL=.' "$ENV_FILE"; then
-  echo "$ENV_FILE 已有 TEXERE_DATABASE_URL，保留原本的連線與資料庫。"
-else
-  # 密碼只用十六進位字元，放進 SQL 與網址都不必跳脫；經由標準輸入送出，不會出現在 ps。
-  DB_PASSWORD=$(python3 -c 'import secrets; print(secrets.token_hex(32))')
-  runuser -u postgres -- psql -X -q -v ON_ERROR_STOP=1 <<SQL
-SELECT 'CREATE ROLE $APP_USER' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '$APP_USER') \gexec
-ALTER ROLE $APP_USER LOGIN PASSWORD '$DB_PASSWORD';
-SELECT 'CREATE DATABASE $APP_USER OWNER $APP_USER ENCODING ''UTF8'' LOCALE ''C.UTF-8'' TEMPLATE template0'
-WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = '$APP_USER') \gexec
-SQL
-  DB_PORT=$(runuser -u postgres -- psql -XAtc 'SHOW port')
-  sed -i '/^TEXERE_DATABASE_URL=$/d' "$ENV_FILE"
-  [[ -z $(tail -c 1 "$ENV_FILE") ]] || echo >>"$ENV_FILE"
-  echo "TEXERE_DATABASE_URL=postgres://$APP_USER:$DB_PASSWORD@127.0.0.1:$DB_PORT/$APP_USER" >>"$ENV_FILE"
-  echo "已建立資料庫 $APP_USER，連線網址寫入 $ENV_FILE。"
-fi
-printf 'TEXERE_REPO=%q\n' "$REPO" >/etc/texere/deploy.conf
-chmod 644 /etc/texere/deploy.conf
+# 重跑佈建時保留管理者設定的備份位置、保留份數與異地備份。
+touch /etc/texere/deploy.conf
+sed -i '/^TEXERE_REPO=/d' /etc/texere/deploy.conf
+[[ -z $(tail -c 1 /etc/texere/deploy.conf) ]] || echo >>/etc/texere/deploy.conf
+printf 'TEXERE_REPO=%q\n' "$REPO" >>/etc/texere/deploy.conf
+chmod 600 /etc/texere/deploy.conf
 
 step "安裝部署指令"
+install -o root -g root -m 644 "$HERE/texere-sqlite.py" /usr/local/sbin/texere-sqlite.py
 install -o root -g root -m 755 "$HERE/texere-deploy" /usr/local/sbin/texere-deploy
 install -o root -g root -m 755 "$HERE/texere-manage" /usr/local/bin/texere-manage
 install -o root -g root -m 755 "$HERE/texere-backup" /usr/local/sbin/texere-backup
@@ -137,11 +131,15 @@ install -o root -g root -m 644 "$HERE/texere-publish-scheduled.service" /etc/sys
 install -o root -g root -m 644 "$HERE/texere-publish-scheduled.timer" /etc/systemd/system/texere-publish-scheduled.timer
 systemctl daemon-reload
 systemctl enable texere.service texere-purge-ai-logs.timer texere-backup.timer texere-digest.timer texere-publish-scheduled.timer
-# 重跑佈建時讓已上線的服務套用新的單元設定。
+# 移轉資料時舊版可能還在 current。若維護中已停機，保留排程的停用狀態。
 if systemctl is-active --quiet texere.service; then
   systemctl restart texere.service
 fi
-systemctl start texere-purge-ai-logs.timer texere-backup.timer texere-digest.timer texere-publish-scheduled.timer
+if [[ ! -e $ROOT/current ]] || systemctl is-active --quiet texere.service; then
+  systemctl start texere-purge-ai-logs.timer texere-backup.timer texere-digest.timer texere-publish-scheduled.timer
+else
+  echo "服務目前已停止。新版本上線後請執行 sudo systemctl start texere-{purge-ai-logs,backup,digest,publish-scheduled}.timer"
+fi
 
 step "設定 nginx"
 if [[ ! -e $TLS/fullchain.pem ]]; then
