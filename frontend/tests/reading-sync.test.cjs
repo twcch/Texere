@@ -35,6 +35,11 @@ function page({ stored = {}, user = '7', current = '11', resumeRequested = false
   const state = new Map(Object.entries(stored)), requests = [], timers = new Map(), frames = [];
   const root = element(), panel = element(), prose = element(), resume = element(), clear = element();
   const target = element(), status = element(), sync = element(), token = { value: csrf };
+  const retry = element(), choice = element(), device = element(), account = element();
+  const devicePosition = element(), accountPosition = element();
+  choice.dataset.empty = '無閱讀紀錄';
+  choice.querySelector = selector => ({ '[data-reading-device]': device, '[data-reading-account]': account,
+    '[data-device-position]': devicePosition, '[data-account-position]': accountPosition })[selector];
   Object.assign(root.dataset, { readingUser: user, readingBook: '4', readingCurrent: current,
     readingSyncUrl: '/api/reading/books/4/progress/',
     readingResumeRequested: String(resumeRequested), readingReturnUrl: returnURL });
@@ -45,7 +50,7 @@ function page({ stored = {}, user = '7', current = '11', resumeRequested = false
     const link = element();
     link.dataset.readingChapter = chapterId;
     link.attributes.href = `/books/4/chapters/${index + 1}/` + (returnURL ? `?return_to=${encodeURIComponent(returnURL)}` : '');
-    link.querySelector = () => ({ textContent: `章名 ${chapterId}` });
+    link.querySelector = selector => ({ textContent: selector === '.toc-no' ? `第 ${index + 1} 章` : `章名 ${chapterId}` });
     return link;
   });
   root.querySelector = selector => ({ '[data-reading-resume]': panel, '#reader-prose': prose,
@@ -53,7 +58,7 @@ function page({ stored = {}, user = '7', current = '11', resumeRequested = false
   root.querySelectorAll = () => links;
   panel.querySelector = selector => ({ '[data-reading-resume-link]': resume, '[data-reading-resume-clear]': clear,
     '[data-reading-resume-target]': target, '[data-reading-resume-status]': status,
-    '[data-reading-sync-status]': sync })[selector];
+    '[data-reading-sync-status]': sync, '[data-reading-retry]': retry, '[data-reading-choice]': choice })[selector];
   const document = element();
   document.querySelector = () => root;
   document.documentElement = element(); document.body = element();
@@ -79,6 +84,7 @@ function page({ stored = {}, user = '7', current = '11', resumeRequested = false
   vm.runInNewContext(source, { document, window, localStorage, sessionStorage,
     setTimeout(callback) { timers.set(++serial, callback); return serial; }, clearTimeout(id) { timers.delete(id); } });
   return { state, root, panel, prose, resume, clear, target, status, sync, token, window, requests,
+    retry, choice, device, account, devicePosition, accountPosition,
     tick() { for (const callback of timers.values()) callback(); timers.clear(); },
     frame() { frames.splice(0).forEach(callback => callback()); },
     read(y = 1200) { window.fire('wheel'); window.scrollY = y; window.fire('scroll'); },
@@ -90,6 +96,81 @@ function page({ stored = {}, user = '7', current = '11', resumeRequested = false
 }
 
 async function settle() { for (let index = 0; index < 15; index++) await Promise.resolve(); }
+
+test('a failed sync retries the latest job once online and a failed GET can be retried manually', async () => {
+  const p = page();
+  p.requests[0].reject(Error('offline')); await settle();
+  assert.equal(p.retry.hidden, false);
+  p.retry.fire('click');
+  assert.equal(p.requests[1].init.method, 'GET');
+  await p.reply(1, snapshot(null));
+  p.read(); p.tick();
+  p.requests[2].reject(Error('offline')); await settle();
+  assert.equal(p.retry.hidden, false);
+  p.window.fire('online'); p.window.fire('online');
+  assert.equal(p.requests.length, 4);
+  assert.equal(p.requests[3].init.method, 'PUT');
+  assert.equal(p.requests[3].init.headers['X-Reading-Version'], 'empty');
+  assert.equal(p.requests[3].init.body, p.requests[2].init.body);
+  await p.reply(3, snapshot('11'));
+  assert.equal(p.retry.hidden, true);
+  assert.equal(JSON.parse(p.state.get(key + '.sync')).dirty, false);
+});
+
+test('the account choice resolves a dirty local position without sending a write', async () => {
+  const p = page({ stored: { [key]: storedPosition('11'), [key + '.sync']: JSON.stringify({ dirty: true, cleared: false }) } });
+  await p.reply(0, snapshot('22', 0.85));
+  assert.equal(p.choice.hidden, false);
+  assert.match(p.devicePosition.textContent, /章名 11 · 40%/);
+  assert.match(p.accountPosition.textContent, /章名 22 · 85%/);
+  p.read(950); p.tick();
+  assert.equal(p.state.get(key), storedPosition('11'));
+  p.account.fire('click');
+  assert.equal(p.requests.length, 1);
+  assert.equal(p.choice.hidden, true);
+  assert.equal(p.state.get(key), storedPosition('22', 0.85));
+  assert.equal(p.resume.attributes.href, '/books/4/chapters/2/');
+  assert.equal(JSON.parse(p.state.get(key + '.sync')).dirty, false);
+});
+
+test('a newer server version blocks autosave until the reader chooses the most recent local scroll', async () => {
+  const p = page(); await p.reply();
+  p.read(900); p.tick();
+  assert.equal(p.requests[1].init.headers['X-Reading-Version'], snapshot().progress.updatedAt);
+  p.read(1200);
+  await p.reply(1, { error: { code: 'reading_progress_conflict' } }, 409);
+  assert.equal(p.requests[2].init.method, 'GET');
+  const current = snapshot('22', 0.9);
+  current.progress.updatedAt = '2026-10-05T13:00:00Z';
+  await p.reply(2, current);
+  p.tick();
+  assert.equal(p.choice.hidden, false);
+  assert.equal(p.requests.length, 3);
+  p.device.fire('click');
+  assert.equal(p.requests[3].init.headers['X-Reading-Version'], current.progress.updatedAt);
+  assert.equal(p.requests[3].init.body, storedPosition('11'));
+  await p.reply(3, snapshot('11'));
+  assert.equal(p.choice.hidden, true);
+  assert.equal(p.sync.textContent, '已同步');
+});
+
+test('account clear and local clear are both selectable conflicts, revoked access never retries', async () => {
+  const cleared = page({ stored: { [key + '.sync']: JSON.stringify({ dirty: true, cleared: true }) } });
+  await cleared.reply();
+  assert.equal(cleared.devicePosition.textContent, '無閱讀紀錄');
+  cleared.device.fire('click');
+  assert.equal(cleared.requests[1].init.method, 'DELETE');
+  await cleared.reply(1, {}, 403);
+  cleared.window.fire('online');
+  assert.equal(cleared.retry.hidden, true);
+  assert.equal(cleared.requests.length, 2);
+  const local = page({ stored: { [key]: storedPosition(), [key + '.sync']: JSON.stringify({ dirty: true, cleared: false }) } });
+  await local.reply(0, snapshot(null));
+  assert.equal(local.accountPosition.textContent, '無閱讀紀錄');
+  local.account.fire('click');
+  assert.equal(local.state.has(key), false);
+  assert.equal(local.resume.hidden, true);
+});
 
 test('opening a member page reads server state without writing or moving a shared URL', async () => {
   const p = page();

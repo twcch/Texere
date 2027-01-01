@@ -12,13 +12,16 @@
 被放棄的舊單就不會一直佔住名額，讓新的已付款訂單輪不到。
 """
 import time
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import timedelta
 
+from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.db.models import F, Q
 from django.utils import timezone
 
+from audit.models import ActivityLog
+from audit.services import log_event
 from payments import ecpay
 from payments.models import PaymentOrder
 from payments.services import (
@@ -39,6 +42,7 @@ class _QueryTally:
     paid: int = 0
     unchanged: int = 0
     errors: int = 0
+    skipped: int = 0
 
 
 class Command(BaseCommand):
@@ -51,13 +55,23 @@ class Command(BaseCommand):
         parser.add_argument("--hours", type=int, default=72, help="查詢多久以內建立的訂單（小時）。")
         parser.add_argument("--limit", type=int, default=100, help="一次最多查幾筆。")
         parser.add_argument("--dry-run", action="store_true", help="只列出會查詢的訂單。")
+        parser.add_argument("--scheduled", action="store_true", help="僅在啟用正式金流時對帳，排除新建未滿 10 分鐘的訂單。")
 
     def handle(self, *args, **options):
         """逐筆查詢，每筆之間間隔超過全站查詢間隔；被綠界限流就停。"""
+        scheduled = options["scheduled"]
+        if scheduled and (settings.DEBUG or not ecpay.is_enabled() or settings.ECPAY_ENVIRONMENT != "production"):
+            self.stdout.write("未啟用正式金流，略過排程對帳。")
+            return
         if not ecpay.is_enabled():
             raise CommandError("目前沒有啟用綠界金流（TEXERE_ECPAY_ENABLED）。")
         config = ecpay.EcpayConfig.from_settings()
-        orders = self._orders_due(config, hours=options["hours"], limit=options["limit"])
+        if scheduled and config.accept_simulated_payments:
+            raise CommandError("正式排程拒絕接受模擬付款。")
+        if scheduled and query_blocked():
+            self.stdout.write("綠界查詢暫停中，略過本次排程。")
+            return
+        orders = self._orders_due(config, hours=options["hours"], limit=options["limit"], scheduled=scheduled)
         if options["dry_run"]:
             for order in orders:
                 self.stdout.write(
@@ -67,12 +81,21 @@ class Command(BaseCommand):
             self.stdout.write(f"共 {len(orders)} 筆會被查詢。")
             return
 
-        tally = self._query_in_turn(orders, config)
+        tally = self._query_in_turn(orders, config, scheduled=scheduled)
+        total = tally.paid + tally.unchanged + tally.errors
+        tally.skipped = len(orders) - total
         self.stdout.write(
-            f"查詢 {len(orders)} 筆：入帳 {tally.paid}、未變 {tally.unchanged}、失敗 {tally.errors}。"
+            f"查詢 {total} 筆：入帳 {tally.paid}、未變 {tally.unchanged}、失敗 {tally.errors}、暫緩 {tally.skipped}。"
         )
+        if scheduled and orders:
+            log_event(
+                action="payments.reconciled", description="綠界排程對帳",
+                category=ActivityLog.Category.BILLING, succeeded=not tally.errors, details=asdict(tally),
+            )
+            if tally.errors:
+                raise CommandError("部分訂單查詢失敗，將由後續排程重試。")
 
-    def _orders_due(self, config, *, hours, limit):
+    def _orders_due(self, config, *, hours, limit, scheduled=False):
         """這一輪要查的單：還開著、屬於目前的特店與環境，最久沒查過的排最前面。"""
         now = timezone.now()
         since = now - timedelta(hours=max(1, hours))
@@ -81,6 +104,7 @@ class Command(BaseCommand):
                 Q(last_queried_at__isnull=True) | Q(last_queried_at__lt=now - REQUERY_AFTER),
                 status__in=PaymentOrder.OPEN_STATUSES,
                 created_at__gte=since,
+                created_at__lte=now - REQUERY_AFTER if scheduled else now,
                 environment=config.environment,
                 merchant_id=config.merchant_id,
             )
@@ -88,17 +112,18 @@ class Command(BaseCommand):
             .order_by(F("last_queried_at").asc(nulls_first=True), "-created_at")[: max(1, limit)]
         )
 
-    def _query_in_turn(self, orders, config) -> _QueryTally:
+    def _query_in_turn(self, orders, config, *, scheduled=False) -> _QueryTally:
         """逐筆向綠界查詢並回報每一筆的結果；被限流就不再往下查。"""
         tally = _QueryTally()
         for index, order in enumerate(orders):
             if index and not query_blocked():   # 暫停期內一張都不會送出，不必逐筆空等
                 time.sleep(QUERY_GLOBAL_INTERVAL_SECONDS + 0.5)
             try:
-                outcome = reconcile_order(order, config=config, force=True)
+                outcome = reconcile_order(order, config=config, force=not scheduled)
             except ecpay.EcpayError as exc:
                 tally.errors += 1
-                self.stderr.write(f"{order.merchant_trade_no}：{exc.message}")
+                if not scheduled:
+                    self.stderr.write(f"{order.merchant_trade_no}：{exc.message}")
                 if exc.code == "rate_limited":
                     self.stderr.write("被綠界限流，停止這一輪查詢。")
                     break
@@ -106,8 +131,12 @@ class Command(BaseCommand):
             except PaymentRetryLater:
                 tally.errors += 1
                 continue
-            if outcome is not None and outcome.credited:
+            if outcome is None:
+                continue
+            if outcome.credited:
                 tally.paid += 1
+                if scheduled:
+                    continue
                 credited = outcome.order
                 self.stdout.write(
                     f"{credited.merchant_trade_no}：已付款，入帳 {credited.credits:,} credits。"

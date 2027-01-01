@@ -49,6 +49,7 @@ def chapter_revision(request, book_id, chapter_id, revision_id):
     revision = get_object_or_404(ChapterRevision, pk=revision_id, chapter_id=chapter.pk)
     return JsonResponse({
         "current_version": chapter_version_token(chapter),
+        "current": {"title": chapter.title, "content": chapter.content},
         "revision": {**_metadata(revision), "content": revision.content},
     })
 

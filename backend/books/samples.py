@@ -6,6 +6,7 @@
 模型不會把範文當成要接續的上一段故事。
 「存進去的啟用範文＝送出去的範文」：篇數、單篇與合計上限在儲存時就擋下，組提示時只做防禦性截斷。
 """
+import json
 from contextlib import contextmanager
 
 from django.db import OperationalError, transaction
@@ -54,7 +55,15 @@ class SampleError(Exception):
         super().__init__(code)
 
     def message(self) -> str:
+        if self.code == "conflict":
+            return site_text("sample.conflict")
         return site_text(f"sample.error_{self.code}", **self.params)
+
+
+def sample_version(sample) -> str:
+    """表單儲存整張卡片，四個欄位共用版本；不把原文放入版本或回應。"""
+    fields = [sample.pk, sample.title, sample.focus, sample.content, sample.is_active]
+    return sample_fingerprint(json.dumps(fields, ensure_ascii=False))
 
 
 def _sample_block(index: int, sample) -> str:
@@ -83,7 +92,7 @@ def _active_samples(book):
     return list(genre_samples.only(*fields).order_by("pk")), GENRE_SAMPLE_HEADING
 
 
-def style_sample_context(book) -> str:
+def style_sample_context(book, *, sources=None) -> str:
     """啟用中的範文組成一段文風參考；沒有範文回空字串，呼叫端整段略過（也不加文風提醒）。
 
     作品本身有啟用中的範文時只用作品的；沒有時改用作品分類啟用中的分類預設範文，
@@ -100,6 +109,8 @@ def style_sample_context(book) -> str:
             skipped += 1
             continue
         blocks.append(_sample_block(len(blocks) + 1, sample))
+        if sources is not None:
+            sources.setdefault("samples", []).append({"title": sample.title, "chars": length})
         used += length
     if not blocks:
         return ""
@@ -178,13 +189,22 @@ def create_sample(
 
 def update_sample(
     book, sample, *, title: str, focus: str, content: str, is_active: bool,
+    expected_version: str | None = None,
 ) -> StyleSample:
     """改寫一篇範文；超長、改成與他篇相同的內容或啟用後超過合計上限都拒絕，原稿由呼叫端保留。"""
     _check_length(content)
+    # 舊客戶端沒有帶頁面版本時，至少得保護合併 PATCH 與取得寫入權之間的修改。
+    if expected_version is None:
+        expected_version = sample_version(sample)
     with _locked(book):
         current = book.style_samples.filter(pk=sample.pk).first()
         if current is None:
             raise StyleSample.DoesNotExist
+        # 上次已存好但回應中斷，同一份原稿重送不再寫入或誤報衝突。
+        if (current.title, current.focus, current.content, current.is_active) == (title, focus, content, is_active):
+            return current
+        if sample_version(current) != expected_version:
+            raise SampleError("conflict", 409)
         duplicated = book.style_samples.filter(
             fingerprint=sample_fingerprint(content),
         ).exclude(pk=current.pk)

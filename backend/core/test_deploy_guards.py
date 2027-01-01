@@ -1,8 +1,12 @@
 """部署防呆：SQLite 路徑與備份、DEBUG 的推斷、不寫死第三方網域、正式環境的 bootstrap 管理員、代理標頭的信任。"""
+import hashlib
+import json
 import os
 import sqlite3
+import stat
 import subprocess
 import sys
+import zipfile
 from contextlib import closing
 from io import StringIO
 from pathlib import Path
@@ -115,6 +119,9 @@ class SQLiteBackupTests(SimpleTestCase):
         self.database = self.root / "shared/data/db.sqlite3"
         self.database.parent.mkdir(parents=True)
         self.target = self.root / "backup.sqlite3"
+        self.archive = self.root / "backup.zip"
+        self.media = self.database.parent / "media"
+        self.restored = self.root / "restored"
 
     def run_backup(self, *args, **env):
         return subprocess.run(
@@ -132,6 +139,173 @@ class SQLiteBackupTests(SimpleTestCase):
             [sys.executable, "-I", settings.PROJECT_ROOT / "deploy/texere-sqlite.py", self.root, self.env_file],
             capture_output=True, text=True, timeout=10,
         )
+
+    def create_site(self):
+        with closing(sqlite3.connect(self.database)) as source:
+            source.executescript("""
+                CREATE TABLE accounts_user (avatar TEXT);
+                INSERT INTO accounts_user VALUES ('avatars/2026/12/user.webp'), (''), (NULL);
+                CREATE TABLE books_book (cover_image TEXT);
+                INSERT INTO books_book VALUES ('covers/7/封面.webp');
+            """)
+        for name in ("avatars/2026/12/user.webp", "covers/7/封面.webp"):
+            path = self.media / name
+            path.parent.mkdir(parents=True)
+            path.write_bytes(name.encode())
+
+    def test_daily_archive_contains_verified_database_and_media_in_private_files(self):
+        self.create_site()
+        result = self.run_backup("--no-upload")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("警告", result.stderr)
+        archive, = (self.root / "shared/backups/daily").iterdir()
+        self.assertRegex(archive.name, r"^db-\d{8}T\d{6}Z\.zip$")
+        self.assertEqual(stat.S_IMODE(archive.stat().st_mode), 0o600)
+        with zipfile.ZipFile(archive) as bundle:
+            manifest = json.loads(bundle.read("manifest.json"))
+            self.assertEqual(set(manifest["files"]), {
+                "db.sqlite3", "media/avatars/2026/12/user.webp", "media/covers/7/封面.webp",
+            })
+            for name, metadata in manifest["files"].items():
+                content = bundle.read(name)
+                self.assertEqual(metadata["sha256"], hashlib.sha256(content).hexdigest())
+                self.assertEqual(metadata["bytes"], len(content))
+
+        # 災難還原時原站設定與原始資料可能已不可用。
+        self.env_file.unlink()
+        self.database.unlink()
+        (self.media / "covers/7/封面.webp").unlink()
+        result = self.run_backup("--verify", archive)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        result = self.run_backup("--restore", archive, self.restored)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(stat.S_IMODE(self.restored.stat().st_mode), 0o700)
+        database = self.restored / "db.sqlite3"
+        self.assertEqual(stat.S_IMODE(database.stat().st_mode), 0o600)
+        with closing(sqlite3.connect(database)) as db:
+            cover, = db.execute("SELECT cover_image FROM books_book").fetchone()
+            avatar, = db.execute("SELECT avatar FROM accounts_user LIMIT 1").fetchone()
+        for name in (cover, avatar):
+            path = self.restored / "media" / name
+            self.assertEqual(path.read_bytes(), name.encode())
+            self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+        self.assertFalse(self.database.exists())
+
+    def test_local_command_allows_no_media_and_warns_for_missing_uploads(self):
+        self.create_site()
+        self.media.rename(self.root / "offline-media")
+        helper = [sys.executable, "-I", settings.PROJECT_ROOT / "deploy/texere-sqlite.py"]
+        result = subprocess.run(
+            [*helper, "create", self.database, self.media, self.archive],
+            text=True, capture_output=True, timeout=10,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("頭像有 1 筆", result.stderr)
+        self.assertIn("封面有 1 筆", result.stderr)
+        self.assertFalse(self.media.exists())
+        result = self.run_backup("--restore", self.archive, self.restored)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("封面有 1 筆", result.stderr)
+        self.assertEqual(list((self.restored / "media").iterdir()), [])
+
+    def test_daily_drill_reads_latest_full_archive_in_isolation_and_rejects_stale_or_missing_media(self):
+        self.create_site()
+        with closing(sqlite3.connect(self.database)) as db:
+            db.executescript("CREATE TABLE payments_paymentorder(id INTEGER); CREATE TABLE books_chapter(id INTEGER);")
+        self.assertNotEqual(self.run_backup("--drill").returncode, 0)
+        self.assertEqual(self.run_backup("--no-upload").returncode, 0)
+        daily, = (self.root / "shared/backups/daily").glob("db-*.zip")
+        (self.media / "covers/7/封面.webp").unlink()
+        self.assertEqual(self.run_backup("--archive", self.archive).returncode, 0)
+        self.database.unlink()
+        self.env_file.unlink()
+        result = self.run_backup("--drill")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("accounts_user 回讀 3 筆", result.stdout)
+        self.assertIn("還原演練通過", result.stdout)
+        os.utime(daily, (1, 1))
+        self.assertIn("48 小時", self.run_backup("--drill").stderr)
+        self.assertIn("缺少對應媒體", self.run_backup("--drill", self.archive).stderr)
+        self.assertFalse(self.database.exists())
+
+    def test_legacy_database_only_backup_restores_without_media_or_overwriting(self):
+        self.create_site()
+        result = self.run_backup("--to", self.target)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        result = self.run_backup("--verify", self.target)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("不含媒體", result.stdout)
+        result = self.run_backup("--restore", self.target, self.restored)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        recovered = self.restored / "db.sqlite3"
+        self.assertEqual(recovered.read_bytes(), self.target.read_bytes())
+        self.assertFalse((self.restored / "media").exists())
+        recovered.write_bytes(b"do not replace")
+        self.assertNotEqual(self.run_backup("--restore", self.target, self.restored).returncode, 0)
+        self.assertEqual(recovered.read_bytes(), b"do not replace")
+
+    def test_reject_media_links_and_keep_previous_daily_backup_on_failure(self):
+        self.create_site()
+        daily = self.root / "shared/backups/daily"
+        daily.mkdir(parents=True)
+        previous = daily / "db-20000101T000000Z.zip"
+        previous.write_bytes(b"before")
+        link = self.media / "unsafe"
+        for target in (self.env_file, self.root, self.root / "missing"):
+            with self.subTest(target=target):
+                link.symlink_to(target)
+                result = self.run_backup("--no-upload", TEXERE_KEEP_DAILY_BACKUPS="1")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(list(daily.iterdir()), [previous])
+                link.unlink()
+        link.hardlink_to(self.env_file)
+        self.assertNotEqual(self.run_backup("--archive", self.archive).returncode, 0)
+        self.assertFalse(self.archive.exists())
+
+    def test_refuse_public_paths_and_existing_archives(self):
+        self.create_site()
+        for path in (self.media / "backup.zip", self.database.parent / "staticfiles/backup.zip"):
+            path.parent.mkdir(exist_ok=True)
+            self.assertNotEqual(self.run_backup("--archive", path).returncode, 0)
+            self.assertFalse(path.exists())
+        result = self.run_backup("--archive", self.archive)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotEqual(self.run_backup("--archive", self.archive).returncode, 0)
+        self.assertNotEqual(self.run_backup("--restore", self.archive, self.media / "unsafe").returncode, 0)
+
+    def test_unsafe_or_damaged_zip_is_never_restored(self):
+        self.create_site()
+        result = self.run_backup("--archive", self.archive)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        with zipfile.ZipFile(self.archive) as source:
+            contents = {name: source.read(name) for name in source.namelist()}
+        link = zipfile.ZipInfo("media/shortcut")
+        link.external_attr = (stat.S_IFLNK | 0o777) << 16
+        for bad in ("media/../../../escaped", "/absolute", "media/..\\escaped", link, "media/covers/7/封面.webp"):
+            with self.subTest(name=bad):
+                invalid = self.root / "invalid.zip"
+                with zipfile.ZipFile(invalid, "w") as output:
+                    for name, data in {**contents, bad: b"tampered"}.items():
+                        output.writestr(name, data)
+                result = self.run_backup("--restore", invalid, self.restored)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("SHA-256" if bad == "media/covers/7/封面.webp" else "不安全", result.stderr)
+                self.assertFalse(self.restored.exists())
+                self.assertFalse((self.root / "escaped").exists())
+                self.assertFalse(list(self.root.glob(".texere-restore-*")))
+        invalid.write_bytes(self.archive.read_bytes()[:-20])
+        self.assertNotEqual(self.run_backup("--verify", invalid).returncode, 0)
+
+    def test_matching_manifest_cannot_hide_an_invalid_sqlite_snapshot(self):
+        data = b"not a database"
+        metadata = {"bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+        with zipfile.ZipFile(self.archive, "w") as output:
+            output.writestr("db.sqlite3", data)
+            output.writestr("manifest.json", json.dumps({"files": {"db.sqlite3": metadata}, "version": 1}))
+        result = self.run_backup("--restore", self.archive, self.restored)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn("SHA-256", result.stderr)
+        self.assertFalse(self.restored.exists())
 
     def test_backup_includes_only_committed_wal_transactions(self):
         with closing(sqlite3.connect(self.database)) as source:

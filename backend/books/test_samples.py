@@ -27,6 +27,7 @@ from books.samples import (
     _sample_block,
     create_sample,
     remove_sample,
+    sample_version,
     style_sample_context,
     style_sample_stats,
     update_sample,
@@ -373,6 +374,21 @@ class StyleSamplePageTests(SampleFixtureMixin, TestCase):
         self.assertIn('<span data-sample-inactive> · <span class="samples-tag">未帶入</span></span>', page)
         self.assertEqual(ActivityLog.objects.filter(action="book.style_sample_updated").count(), 1)
 
+    def test_native_post_conflict_retains_the_draft_and_its_original_version(self):
+        sample = StyleSample.objects.create(book=self.book, content="原稿")
+        old = sample_version(sample)
+        url = reverse("books:sample_save", args=[self.book.pk, sample.pk])
+        self.assertContains(self.client.get(self.url), f'name="expected_version" value="{old}"')
+        StyleSample.objects.filter(pk=sample.pk).update(title="其他分頁命名")
+        invalid = self.client.post(url, {"content": "", "expected_version": old})
+        self.assertContains(invalid, f'name="expected_version" value="{old}"')
+        response = self.client.post(url, {"content": "要複製的原稿", "expected_version": old})
+        self.assertContains(response, "要複製的原稿", status_code=409)
+        self.assertContains(response, SAMPLE_SITE_TEXTS["sample.conflict"][1], status_code=409)
+        self.assertContains(response, f'name="expected_version" value="{old}"', status_code=409)
+        sample.refresh_from_db()
+        self.assertEqual((sample.title, sample.content), ("其他分頁命名", "原稿"))
+
     def test_delete_needs_confirmation_then_removes(self):
         sample = StyleSample.objects.create(book=self.book, content="要刪的")
         delete_url = reverse("books:sample_delete", args=[self.book.pk, sample.pk])
@@ -493,6 +509,48 @@ class StyleSampleAutosaveTests(SampleFixtureMixin, TestCase):
     def patch(self, data, client=None):
         return (client or self.client).patch(self.url, data=json.dumps(data), content_type="application/json")
 
+    def test_versioned_saves_reject_stale_cards_without_echoing_text_and_accept_retries(self):
+        page = self.client.get(reverse("books:book_samples", args=[self.book.pk]))
+        initial = page.context["rows"][0]["version"]
+        self.assertEqual(initial, sample_version(self.sample))
+        payload = {"expected_version": initial, "content": "新稿\r\n第一段"}
+        saved = self.patch(payload)
+        self.assertEqual(saved.status_code, 200)
+        version = saved.json()["version"]
+        self.assertNotEqual(version, initial)
+        self.sample.refresh_from_db()
+        self.assertEqual(version, sample_version(self.sample))
+        timestamp = self.sample.updated_at
+        # 重送已成功但可能未收到回應的第一筆，不視為舊分頁衝突。
+        self.assertEqual(self.patch(payload).json()["version"], version)
+        conflict = self.patch({"content": "稍後複製的草稿", "expected_version": initial})
+        self.assertEqual(conflict.status_code, 409)
+        self.assertEqual(conflict.json(), {"error": {
+            "code": "conflict", "message": SAMPLE_SITE_TEXTS["sample.conflict"][1],
+        }})
+        self.sample.refresh_from_db()
+        self.assertEqual(self.sample.updated_at, timestamp)
+        self.assertEqual(self.sample.content, "新稿\n第一段")
+        self.assertEqual(self.patch({"expected_version": version, "focus": "人物"}).status_code, 200)
+        self.assertEqual(self.patch({"expected_version": version, "title": "錯誤"}).status_code, 409)
+
+    def test_check_uses_the_row_read_under_the_write_lock_even_without_a_client_version(self):
+        StyleSample.objects.filter(pk=self.sample.pk).update(is_active=False)
+        with self.assertRaises(SampleError) as caught:
+            update_sample(self.book, self.sample, title="舊資料", focus="", content="舊稿", is_active=True)
+        self.assertEqual((caught.exception.code, caught.exception.status), ("conflict", 409))
+        self.sample.refresh_from_db()
+        self.assertEqual((self.sample.is_active, self.sample.content), (False, "原文"))
+
+    def test_malformed_versions_do_not_disable_the_guard(self):
+        for invalid in (None, [], "", 123, "x" * 64):
+            with self.subTest(version=invalid):
+                denied = self.patch({"expected_version": invalid, "content": "不得覆寫"})
+                self.assertEqual(denied.status_code, 409)
+                self.assertEqual(denied.json()["error"]["code"], "conflict")
+        self.sample.refresh_from_db()
+        self.assertEqual(self.sample.content, "原文")
+
     def test_patch_saves_normalized_fields_and_returns_the_refreshed_card(self):
         response = self.patch({"title": "海風", "focus": "短句", "content": "第一段\r\n\r\n\r\n第二段", "is_active": False})
         self.assertEqual(response.status_code, 200)
@@ -611,12 +669,18 @@ class StyleSampleStudioTests(SampleFixtureMixin, TestCase):
     def test_tabs_follow_the_authors_order(self):
         html = self.client.get(self.studio_url).content.decode()
         samples_url = reverse("books:book_samples", args=[self.book.pk])
+        story_url = reverse("books:story_tools", args=[self.book.pk]) + f"?chapter={self.chapter.pk}"
         navigation = html.split('class="subnav-inner"', 1)[1].split("</nav>", 1)[0]
         order = []
         for anchor in re.findall(r"<a [^>]*>", navigation):
             tab = re.search(r'data-tab-link="([^"]+)"', anchor)
-            order.append(tab.group(1) if tab else ("samples" if f'href="{samples_url}"' in anchor else anchor))
-        self.assertEqual(order, ["write", "characters", "props", "samples", "settings", "book"])
+            if tab:
+                order.append(tab.group(1))
+            elif f'href="{story_url}"' in anchor:
+                order.append("story")
+            else:
+                order.append("samples" if f'href="{samples_url}"' in anchor else anchor)
+        self.assertEqual(order, ["write", "characters", "props", "samples", "settings", "book", "story"])
 
     def test_studio_query_count_does_not_grow_with_samples(self):
         self.client.get(self.studio_url)

@@ -12,7 +12,7 @@
   </header>
   <div class="home-book-rail{% if works|length <= 3 %} home-short-rail{% endif %}" id="{{ rail_id }}" data-rail-track>
     {% for book in works %}
-      {% include "partials/book_card.html" with compact=True cover_sizes="(max-width: 560px) 44vw, (max-width: 760px) 33vw, (max-width: 1080px) 25vw, 208px" %}
+      {% include "partials/book_card.html" with compact=True cover_sizes="(max-width: 560px) 44vw, (max-width: 760px) 33vw, (max-width: 920px) 25vw, (max-width: 1120px) 20vw, 188px" %}
     {% empty %}
       <div class="empty-state">
         <p>{% t empty_key %}</p>

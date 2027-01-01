@@ -1,13 +1,14 @@
-/* 讀者書櫃：收藏與最近閱讀是橫式卡（左封面、右文字與進度）。 */
+/* 讀者書櫃：收藏與最近閱讀共用封面、作品資訊及進度。 */
 .reader-library-heading-main { flex: 1 1 420px; min-width: 0; }
 
 /* 閱讀書櫃、追蹤與書單共用導覽。窄螢幕允許分行，保留所有選項。 */
-.reader-library-tabs { display: flex; flex-wrap: wrap; gap: 4px 8px; margin-bottom: 20px; border-bottom: 1px solid var(--color-divider); }
+.reader-library-tabs { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-bottom: 24px; border-bottom: 1px solid var(--color-divider); }
 .reader-library-tabs a {
   display: inline-flex; align-items: center; justify-content: center; max-width: 100%; min-height: 48px; margin-bottom: -1px;
-  padding: 6px 16px; border-bottom: 2px solid transparent; color: var(--color-text-2);
+  gap: 8px; padding: 10px 14px; border-bottom: 3px solid transparent; color: var(--color-text-2);
   font-size: 15px; font-weight: 500; text-decoration: none; overflow-wrap: anywhere;
 }
+.reader-library-tabs svg { flex: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.75; fill: none; }
 .reader-library-tabs a:hover { color: var(--color-primary); background: var(--color-primary-soft); }
 .reader-library-tabs a[aria-current] { color: var(--color-primary); border-color: currentColor; font-weight: 700; }
 /* 分頁標籤已說明目前分類；這裡只顯示筆數，標題留給輔助科技。 */
@@ -16,7 +17,7 @@
 
 .reader-library-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(480px, 100%), 1fr)); gap: 20px; }
 .reader-library-card { display: grid; grid-template-columns: 120px minmax(0, 1fr); align-items: start; gap: 12px 20px; min-width: 0; padding: 20px; }
-.reader-library-cover { grid-row: span 2; position: relative; display: block; width: 100%; overflow: hidden; aspect-ratio: 2 / 3; border-radius: 3px 8px 8px 3px; text-decoration: none; box-shadow: var(--shadow-md); }
+.reader-library-cover { grid-row: span 2; position: relative; display: block; width: 100%; overflow: hidden; aspect-ratio: 2 / 3; border-radius: 3px 8px 8px 3px; text-decoration: none; box-shadow: var(--cover-shadow); }
 .reader-library-cover .book-cover { width: 100%; height: 100%; border-radius: inherit; }
 .reader-library-copy { display: flex; flex: 1; flex-direction: column; gap: 6px; min-width: 0; align-self: stretch; }
 .reader-library-copy h3 { margin: 0; font: 700 21px/1.45 var(--font-reading); overflow-wrap: anywhere; }
@@ -28,7 +29,7 @@
 .reader-library-blurb { display: -webkit-box; margin: 0; overflow: hidden; color: var(--color-text-2); font-size: 15px; line-height: 1.7; overflow-wrap: anywhere; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .reader-library-copy .card-meta { margin: 0; font: 400 13px/1.6 var(--font-display); }
 .reader-library-footer { display: grid; grid-template-columns: minmax(0, 1fr); align-self: end; gap: 12px; min-width: 0; }
-.reader-library-progress { display: flex; flex-direction: column; gap: 5px; padding-top: 12px; border-top: 1px solid var(--color-divider); }
+.reader-library-progress { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border-radius: var(--radius-md); background: var(--color-primary-soft); }
 .reader-library-progress > p { margin: 0; overflow: hidden; font-size: 14px; font-weight: 700; line-height: 1.5; text-overflow: ellipsis; white-space: nowrap; }
 .reader-library-progress time { display: block; color: var(--color-muted); font-size: 13px; overflow-wrap: anywhere; }
 .reader-progress-line { display: flex; align-items: center; gap: 10px; margin: 0; color: var(--color-primary); font: 800 13px/1 var(--font-display); }
@@ -41,9 +42,12 @@
 .reader-library-actions form { margin: 0; }
 .reader-library-empty { grid-column: 1 / -1; }
 
+@media (max-width: 760px) {
+  .reader-library-tabs a { flex: 1; flex-direction: column; gap: 6px; padding-inline: 3px; text-align: center; }
+}
 @media (max-width: 560px) {
   .reader-library-tabs { gap: 4px; }
-  .reader-library-tabs a { flex: auto; min-height: var(--tap-min); padding-inline: 3px; font-size: 14px; }
+  .reader-library-tabs a { flex: auto; min-height: var(--tap-min); font-size: 14px; }
   .reader-library-card { grid-template-columns: 92px minmax(0, 1fr); gap: 14px; padding: 14px; }
   .reader-library-cover { grid-row: auto; }
   .reader-library-footer { grid-column: 1 / -1; }
@@ -53,5 +57,9 @@
   .reader-library-actions .btn { flex: 1 1 auto; padding-inline: 10px; white-space: normal; }
 }
 @media (max-width: 384px) {
-  .reader-library-tabs a { flex-basis: 30%; }
+  .reader-library-tabs { gap: 0; }
+  .reader-library-tabs a { font-size: 13px; padding-inline: 0; }
+}
+@media (max-width: 328px) {
+  .reader-library-tabs a { font-size: 12px; }
 }

@@ -1,0 +1,9 @@
+{% load sitetext %}
+<div class="account-balance-heading">
+  <span class="account-wallet-icon">{% include "partials/icon.html" with name="spark" %}</span>
+  <span class="account-balance-label">{% t "account.balance" %}</span>
+</div>
+<div class="account-balance-amount">
+  <strong class="account-balance-value tnum" data-credit-balance>{{ user.credits|kcomma }}</strong>
+  <span class="account-balance-unit">{% t "common.credit_unit" %}</span>
+</div>

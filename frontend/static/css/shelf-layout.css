@@ -1,0 +1,180 @@
+/* 共用書櫃檢視。未執行腳本時，沿用各頁原有的書卡排版。 */
+.reader-library-page .reader-library-results { align-items: center; flex-wrap: wrap; }
+.shelf-view-tools, .shelf-layout, .shelf-layout button { display: flex; align-items: center; }
+.shelf-view-tools { flex-wrap: wrap; gap: 10px 20px; }
+.shelf-layout { gap: 2px; padding: 3px; border-radius: var(--radius-md); background: var(--color-surface); border: 1px solid var(--color-divider); }
+.shelf-layout button {
+  justify-content: center; gap: 7px; min-width: var(--tap-min); min-height: var(--tap-min); padding: 0 12px;
+  border: 0; border-radius: var(--radius-sm); background: none; color: var(--color-text-2); font: 500 14px/1.4 var(--font-body);
+}
+.shelf-layout button:is(:hover, :focus-visible) { color: var(--color-primary); background: var(--color-primary-soft); }
+.shelf-layout button[aria-pressed="true"] { background: var(--color-action-bg); color: var(--color-on-action); font-weight: 700; }
+.shelf-layout svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-linecap: round; stroke-width: 1.8; }
+.author-library .library-list-heading { align-items: center; justify-content: flex-start; }
+.author-library .shelf-layout { margin-left: auto; }
+
+#shelf-results:is([data-layout="list"], [data-layout="compact"]) { grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 760px) {
+  #shelf-results[data-layout="list"] .public-book { grid-template-columns: 102px minmax(0, 1fr); gap: 24px; }
+  #shelf-results[data-layout="list"] .reader-library-card { grid-template-columns: 108px minmax(0, 1fr) minmax(240px, 28%); align-items: center; }
+  #shelf-results[data-layout="list"] .reader-library-cover { grid-row: auto; }
+  #shelf-results[data-layout="list"] .reader-library-copy { align-self: center; }
+  #shelf-results[data-layout="list"] .reader-library-footer { align-self: center; }
+}
+#shelf-results[data-layout="compact"] { gap: 0; border-top: 1px solid var(--color-divider); }
+#shelf-results[data-layout="compact"] > article {
+  grid-template-columns: minmax(0, 1fr); align-items: center; gap: 6px; padding: 14px 8px;
+  border: 0; border-bottom: 1px solid var(--color-divider); border-radius: 0; background: transparent; box-shadow: none;
+}
+#shelf-results[data-layout="compact"] > article:is(:hover, :focus-within) { background: var(--color-surface-soft); }
+#shelf-results[data-layout="compact"] :is(.book-cover-stage, .reader-library-cover, .card-body, .catalog-work-tags, .reader-library-blurb, .reader-library-progress time) { display: none; }
+#shelf-results[data-layout="compact"] :is(.book-card-copy, .reader-library-copy) { gap: 4px; justify-content: center; }
+#shelf-results[data-layout="compact"] :is(.card-title, .reader-library-copy h3) { font-size: 18px; }
+#shelf-results[data-layout="compact"] .reader-library-progress { padding: 0; background: none; }
+#shelf-results[data-layout="compact"] .book-card-foot { margin: 0; padding: 0; }
+@media (min-width: 760px) {
+  #shelf-results[data-layout="compact"] .book-card-copy { display: grid; grid-template-columns: minmax(0, 1fr) 22% minmax(270px, 34%); align-items: center; gap: 4px 20px; }
+  #shelf-results[data-layout="compact"] :is(.book-card-tags, .book-card-foot) { grid-row: 1 / 3; }
+  #shelf-results[data-layout="compact"] .book-card-tags { grid-column: 2; }
+  #shelf-results[data-layout="compact"] .book-card-foot { grid-column: 3; }
+  #shelf-results[data-layout="compact"] .reader-library-card { grid-template-columns: minmax(0, 1fr) minmax(300px, 48%); gap: 14px; }
+  #shelf-results[data-layout="compact"] .reader-library-footer { display: flex; gap: 14px; align-items: center; align-self: center; justify-content: flex-end; }
+  #shelf-results[data-layout="compact"] .reader-library-progress { min-width: 80px; flex: 1; }
+  #shelf-results[data-layout="compact"] .reader-library-actions { justify-content: flex-end; }
+}
+/* 格狀檢視讓封面直接排成書牆。清單檢視保留完整簡介。 */
+#shelf-results[data-layout="grid"] {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(min(180px, 100%), 1fr)); gap: 32px clamp(18px, 2.2vw, 30px);
+}
+#shelf-results[data-layout="grid"] > article {
+  display: flex; flex-direction: column; gap: 14px; padding: 0; min-width: 0;
+  border: 0; border-radius: 0; box-shadow: none; background: none;
+}
+#shelf-results[data-layout="grid"] :is(.book-cover-stage, .reader-library-cover) {
+  align-self: center; width: 100%; box-shadow: var(--cover-shadow); transition: transform .18s, box-shadow .18s;
+}
+#shelf-results[data-layout="grid"] .cover-title { --cover-title-size: clamp(14px, 1.3vw, 17px); }
+#shelf-results[data-layout="grid"] :is(.reader-library-footer, .book-card-copy, .reader-library-copy) { width: 100%; gap: 6px; }
+#shelf-results[data-layout="grid"] :is(.card-title, .reader-library-copy h3) { font-size: 19px; }
+#shelf-results[data-layout="grid"] :is(.card-body, .reader-library-blurb, .book-card-update) { display: none; }
+#shelf-results[data-layout="grid"] .book-card-foot { gap: 2px 6px; padding: 0; }
+#shelf-results[data-layout="grid"] .book-card-stat-row { gap: 2px 8px; }
+#shelf-results[data-layout="grid"] .book-card-read { padding: 0 2px; font-size: 14px; background: transparent; }
+#shelf-results[data-layout="grid"] .book-card-read:hover { text-decoration: underline; text-underline-offset: 4px; }
+#shelf-results[data-layout="grid"] .reader-library-actions { gap: 6px; }
+#shelf-results[data-layout="grid"] .reader-library-actions :is(form, .btn) { flex: auto; }
+#shelf-results[data-layout="grid"] .reader-library-actions .btn { width: 100%; padding-inline: 6px; font-size: 14px; }
+#shelf-results[data-layout="list"] :is(.reader-library-card, .public-book) {
+  border: none; border-radius: 0; border-bottom: 1px solid var(--color-divider); background: none; padding: 0 0 20px; box-shadow: none;
+}
+/* 篩選到單部作品時，空出的欄寬留給簡介。 */
+#shelf-results[data-layout="grid"] :is(.public-book, .reader-library-card):only-child {
+  grid-column: 1 / -1; display: grid; grid-template-columns: min(28%, 240px) minmax(0, 1fr);
+  gap: clamp(18px, 3vw, 42px); align-items: center;
+}
+#shelf-results[data-layout="grid"] .public-book:only-child .book-card-copy { align-self: center; gap: 12px; }
+#shelf-results[data-layout="grid"] .reader-library-card:only-child { max-width: 860px; row-gap: 16px; }
+#shelf-results[data-layout="grid"] .reader-library-card:only-child .reader-library-copy { align-self: end; }
+#shelf-results[data-layout="grid"] .reader-library-card:only-child .reader-library-footer { align-self: start; max-width: 440px; gap: 14px; }
+#shelf-results[data-layout="grid"] .reader-library-card:only-child .reader-library-actions :is(form, .btn) { width: auto; padding-inline: 12px; flex: none; }
+#shelf-results[data-layout="grid"] .reader-library-card:only-child .reader-library-actions form { padding: 0; }
+#shelf-results[data-layout="grid"] :is(.public-book, .reader-library-card):only-child :is(.card-title, h3) { font-size: clamp(21px, 2.2vw, 30px); }
+#shelf-results[data-layout="grid"] :is(.public-book, .reader-library-card):only-child :is(.card-body, .reader-library-blurb) { display: -webkit-box; -webkit-line-clamp: 5; }
+#shelf-results[data-layout="grid"] .public-book:only-child .book-card-update { display: inline-flex; }
+#shelf-results[data-layout="grid"] .public-book:only-child .book-card-foot { justify-content: flex-start; gap: 10px 20px; }
+#shelf-results[data-layout="grid"] .public-book:only-child .book-card-read { background: var(--color-action-bg); color: var(--color-on-action); padding-inline: 18px; }
+#shelf-results[data-layout="grid"] .public-book:only-child .book-card-read:hover { background: var(--color-action-hover); text-decoration: none; }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  #shelf-results[data-layout="grid"] article:is(:hover, :focus-within) :is(.book-cover-stage, .reader-library-cover) {
+    transform: translateY(-4px); box-shadow: 0 12px 22px -6px #031c124d;
+  }
+}
+@media (max-width: 700px) {
+  .shelf-view-tools { margin-left: auto; }
+  .author-library .library-list-heading { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 8px; }
+  .author-library .library-list-heading h2 { font-size: 21px; }
+  .author-library .library-list-heading > span { grid-column: 1; font-size: 13px; }
+  .author-library .library-list-heading .shelf-layout { grid-column: 2; grid-row: 1 / span 2; }
+  .shelf-layout button { position: relative; padding: 0; }
+  .shelf-layout button span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .shelf-view-tools:has(.shelf-layout:not([hidden])) .discovery-current-sort { display: none; }
+  #shelf-results[data-layout="grid"] { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 18px; }
+  #shelf-results[data-layout="grid"] :is(.card-title, .reader-library-copy h3) { font-size: 17px; }
+  #shelf-results[data-layout="grid"] .catalog-work-tags { display: none; }
+  #shelf-results[data-layout="grid"] :is(.public-book, .reader-library-card):only-child { grid-template-columns: 41% minmax(0, 1fr); align-items: start; }
+  #shelf-results[data-layout="grid"] :is(.public-book, .reader-library-card):only-child :is(.book-cover-stage, .reader-library-cover) { align-self: start; }
+  #shelf-results[data-layout="grid"] .reader-library-card:only-child .reader-library-copy { align-self: center; }
+  #shelf-results[data-layout="grid"] .public-book:only-child .book-card-copy { gap: 6px; }
+  #shelf-results[data-layout="grid"] :is(.public-book, .reader-library-card):only-child :is(.card-body, .reader-library-blurb) { -webkit-line-clamp: 2; }
+  #shelf-results[data-layout="grid"] .public-book:only-child .book-card-update { display: none; }
+  #shelf-results[data-layout="grid"] .book-card-read { width: 100%; background: var(--color-primary-soft); margin-top: 4px; }
+  #shelf-results[data-layout="grid"] .reader-library-actions :is(form, .btn) { width: 100%; }
+  #shelf-results[data-layout="list"] .public-book { grid-template-columns: clamp(90px, 28vw, 122px) minmax(0, 1fr); }
+  #shelf-results[data-layout="list"] .book-card-copy { gap: 4px; }
+  #shelf-results[data-layout="list"] .book-card-foot { gap: 4px 6px; }
+  #shelf-results[data-layout="compact"] .book-card-copy { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; }
+  #shelf-results[data-layout="compact"] .book-card-tags { grid-column: 2; grid-row: 1 / 3; align-self: center; }
+  #shelf-results[data-layout="compact"] .book-card-tags .card-kicker { display: none; }
+  #shelf-results[data-layout="compact"] .book-card-foot { grid-column: 1 / -1; }
+  #shelf-results[data-layout="compact"] .reader-library-footer { gap: 6px; }
+}
+
+/* 作者書櫃的排序握把、鍵盤按鈕和作品操作在各檢視沿用同一批節點。 */
+@media (min-width: 701px) {
+  .author-library #shelf-results[data-layout="grid"] { grid-template-columns: repeat(auto-fill, minmax(188px, 1fr)); }
+}
+#shelf-results[data-layout="grid"] .library-book-cover { align-self: start; width: 100%; }
+.author-library .library-book-cover .book-cover { box-shadow: var(--cover-shadow); }
+.author-library #shelf-results[data-layout="grid"] .book-row-content { flex: 1; }
+.author-library #shelf-results[data-layout="grid"] .book-row-actions { align-self: stretch; }
+#shelf-results[data-layout="grid"] .book-reorder {
+  display: flex; align-self: stretch; align-items: center; justify-content: flex-end;
+  padding: 0; border: 0;
+}
+#shelf-results[data-layout="grid"] .book-grip { margin-right: auto; }
+#shelf-results[data-layout="grid"] .book-row-content { align-content: start; grid-template-columns: minmax(0, 1fr); }
+#shelf-results[data-layout="grid"] .library-book-blurb { -webkit-line-clamp: 2; }
+#shelf-results[data-layout="grid"] .book-row-actions { gap: 6px; }
+#shelf-results[data-layout="grid"] .book-row-actions .btn { flex: 1 1 auto; padding-inline: 6px; }
+#shelf-results[data-layout="grid"] .book-read-hint { order: 1; flex-basis: 100%; }
+#shelf-results[data-layout="compact"] :is(.library-book-cover, .library-book-blurb) { display: none; }
+#shelf-results[data-layout="compact"] .author-book-card:has(.book-reorder) { grid-template-columns: auto minmax(0, 1fr); column-gap: 14px; }
+#shelf-results[data-layout="compact"] .book-reorder {
+  display: grid; grid-column: 1; grid-row: 1 / span 2; align-self: center; padding: 0; border: 0;
+}
+#shelf-results[data-layout="compact"] .book-row-content { gap: 4px; }
+#shelf-results[data-layout="compact"] .book-row-actions { grid-column: -2; }
+@media (min-width: 761px) {
+  #shelf-results[data-layout="compact"] .author-book-card { grid-template-columns: minmax(0, 1fr) auto; gap: 14px; }
+  #shelf-results[data-layout="compact"] .author-book-card:has(.book-reorder) { grid-template-columns: auto minmax(0, 1fr) auto; }
+  #shelf-results[data-layout="compact"] .book-reorder { display: flex; grid-row: 1; }
+  #shelf-results[data-layout="compact"] .book-row-content { grid-column: -3; }
+  #shelf-results[data-layout="compact"] .book-row-actions { max-width: 310px; }
+}
+@media (max-width: 700px) {
+  #shelf-results[data-layout="grid"] .library-book-blurb { display: none; }
+  #shelf-results[data-layout="grid"] .book-row-actions .btn { flex-basis: 100%; }
+  #shelf-results[data-layout="grid"] .book-row .card-meta { gap: 4px; font-size: 12px; }
+}
+@media (max-width: 640px) {
+  /* 將移動按鈕放在自己的封面下方，保留整列給創作操作。 */
+  #shelf-results[data-layout="list"] .author-book-card:has(.book-reorder) { grid-template-columns: 92px minmax(0, 1fr); grid-template-rows: auto 1fr auto; gap: 10px 14px; }
+  #shelf-results[data-layout="list"] .author-book-card:has(.book-reorder) .library-book-cover { grid-column: 1; width: 100%; }
+  #shelf-results[data-layout="list"] .author-book-card:has(.book-reorder) .book-row-content { grid-row: 1 / 3; }
+  #shelf-results[data-layout="list"] .book-reorder { grid-column: 1; grid-row: 2; justify-content: center; padding: 0; border: 0; }
+  #shelf-results[data-layout="list"] .library-book-blurb { -webkit-line-clamp: 2; }
+  #shelf-results[data-layout="grid"] .book-reorder { justify-content: center; }
+  #shelf-results[data-layout="grid"] .library-book-cover .cover-title { display: block; }
+}
+
+/* 作者書櫃的點數摘要和作品管理分開。 */
+.author-library .library-balance {
+  background: var(--forest); border: 0; border-radius: var(--radius-lg);
+  color: var(--ink-on-forest); box-shadow: var(--shadow-sm);
+}
+.author-library .library-balance .wallet-icon { fill: var(--honey); }
+.author-library .library-balance .balance-number { color: var(--honey); margin: 6px 0 14px; }
+.author-library .library-balance .balance-details > div { border-color: #ffffff26; }
+.author-library .library-balance .balance-details dt { color: #c6ded0; }
+.author-library .library-balance .btn { background: var(--honey); border-color: transparent; color: var(--forest); }
+.author-library .library-balance .btn:hover { background: #ffdf9e; }

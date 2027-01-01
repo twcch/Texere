@@ -53,3 +53,16 @@ class ChatConcurrencyTests(TestCase):
                 list(response.streaming_content)
                 response.close()
             self.assertEqual(slots.active(), 0)
+
+    def test_response_constructor_failure_withdraws_unread_reply_and_releases_slot(self):
+        slots = concurrency.GenerationSlots(global_limit=1, per_user_limit=0)
+        with patch.object(concurrency, "slots", slots):
+            with patch("chat.api.event_stream_response", side_effect=RuntimeError("response")):
+                with self.assertRaisesRegex(RuntimeError, "response"):
+                    self.client.post(self.url, {"text": "你好"}, content_type="application/json")
+            self.assertEqual(slots.active(), 0)
+        self.user.refresh_from_db()
+        self.conversation.refresh_from_db()
+        self.assertEqual(self.user.credits, 100)
+        self.assertFalse(self.conversation.messages.exists())
+        self.assertIsNone(self.conversation.responding_at)

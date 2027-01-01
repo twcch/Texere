@@ -6,7 +6,7 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#ffffff" data-light="#ffffff" data-dark="#0f1520">
+    <meta name="theme-color" content="#f6f8f5" data-light="#f6f8f5" data-dark="#101b19">
     <link rel="icon" type="image/svg+xml" href="{% static_v 'images/favicon.svg' %}">
     <script src="{% static_v 'js/theme.js' %}" nonce="{{ csp_nonce }}"></script>
     {% if adsense.verify %}<meta name="google-adsense-account" content="{{ adsense.publisher_id }}">{% endif %}
@@ -20,7 +20,7 @@
     {% include "partials/seo.html" %}
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@700..900&family=Noto+Sans+TC:wght@400..500;700;900&family=Noto+Serif+TC:wght@400..700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400..500;700;900&family=Noto+Serif+TC:wght@400..700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="{% static_v 'css/texere.css' %}">
     <link rel="stylesheet" href="{% static_v 'css/platform.css' %}">
     <link rel="stylesheet" href="{% static_v 'css/catalog.css' %}">
@@ -34,8 +34,8 @@
       {% with url_name=request.resolver_match.url_name namespace=request.resolver_match.namespace %}
         <header class="site-header">
           <nav class="nav" aria-label="{% t 'ui.nav_label' %}">
-            <a class="nav-brand" href="{% url 'books:home' %}">
-              <img class="brand-mark" src="{% static_v 'images/mascot/face.svg' %}" width="36" height="36" alt="">
+            <a class="nav-brand" href="{% url 'books:home' %}" aria-label="{{ site_config.site_name }} {{ site_config.site_name_latin }}">
+              <img class="brand-mark" src="{% static_v 'images/mark.svg' %}" width="36" height="36" alt="">
               <span class="brand-wordmark"><span>{{ site_config.site_name }}</span><small>{{ site_config.site_name_latin }}</small></span>
             </a>
             {# 主要導覽只放閱讀與創作的目的地；購買 credit 在右側錢包、帳號選單與頁尾。 #}
@@ -126,7 +126,7 @@
         <div class="footer-inner">
           <div class="footer-main">
             <div class="footer-brand">
-              <span class="footer-wordmark"><img src="{% static_v 'images/mascot/face.svg' %}" width="30" height="30" alt="">{{ site_config.site_name }} <small>{{ site_config.site_name_latin }}</small></span>
+              <span class="footer-wordmark"><img src="{% static_v 'images/mark.svg' %}" width="30" height="30" alt="">{{ site_config.site_name }} <small>{{ site_config.site_name_latin }}</small></span>
             </div>
             <nav class="footer-links" aria-label="{% t 'footer.nav_label' %}">
               <div class="footer-col">

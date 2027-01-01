@@ -8,9 +8,9 @@
 <main class="page-width page-pad samples-page" data-save-error="{% t 'ui.studio_save_failed' %}">
   <header class="page-heading">
     <div><p class="kicker">{{ book.title }}</p><h1>{% t "sample.title" %}</h1><p class="page-lede">{% t "sample.lede" %}</p></div>
+    {# 額度摘要隨自動儲存更新；儲存結果已由頂列的狀態播報，這裡不設 live region，以免每次存檔重複朗讀。 #}
+    <p class="samples-budget" data-samples-budget>{{ budget }}</p>
   </header>
-  {# 額度摘要隨自動儲存更新；儲存結果已由頂列的狀態播報，這裡不設 live region，以免每次存檔重複朗讀。 #}
-  <p class="samples-budget" data-samples-budget>{{ budget }}</p>
   {% if confirm %}
   <section class="samples-card samples-confirm" id="sample-confirm" aria-labelledby="sample-confirm-title" tabindex="-1">
     <h2 id="sample-confirm-title">{% t "sample.delete_confirm_title" %}</h2>
@@ -42,6 +42,7 @@
       <form method="post" action="{% url 'books:sample_save' book.pk row.sample.pk %}" data-form-assist
             data-sample-autosave="{% url 'api:sample' book.pk row.sample.pk %}">
         {% csrf_token %}
+        <input type="hidden" name="expected_version" value="{{ row.version }}" autocomplete="off">
         <p class="samples-errors" data-sample-error role="alert" hidden></p>
         {% include "books/partials/sample_fields.html" with form=row.form errors_id=row.errors_id %}
         <div class="samples-actions">

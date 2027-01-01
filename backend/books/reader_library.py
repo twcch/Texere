@@ -19,16 +19,31 @@ from core.texts import site_text
 
 from .age_access import enforce_book_access
 from .chapter_publication import PUBLISHED_METADATA_FIELDS, as_published_chapter, published_number
-from .models import Book, Chapter
+from .models import Book
 from .reader_models import BookBookmark, ReadingProgress
 
 
 def _book(request, book_id):
     # 寫入端點進入 IMMEDIATE 交易後才讀作品與分類，先確認本人／公開，再檢查年齡。
-    queryset = Book.objects.readable_by(request.user).with_published_chapter().select_related("genre")
+    queryset = (
+        Book.objects.readable_by(request.user).with_published_chapter()
+        .select_related("genre").only("pk", "genre_id", "genre__name", "genre__is_age_restricted")
+    )
+    if "X-Reading-Version" in request.headers:
+        # 與授權一併讀取最近一次同步時間，寫入交易內不會被另一台裝置插隊。
+        version = _readable_progress(request.user).filter(book_id=OuterRef("pk")).order_by()
+        queryset = queryset.annotate(progress_version=Subquery(version.values("updated_at")[:1]))
     book = get_object_or_404(queryset, pk=book_id)
     enforce_book_access(book, request.user)
     return book
+
+
+def _version_conflict(request, book):
+    """舊客戶端未帶版本時維持原有行為。前次沒有可讀進度時，新客戶端送 empty。"""
+    expected = request.headers.get("X-Reading-Version")
+    if expected is None:
+        return False
+    return expected != (book.progress_version.isoformat() if book.progress_version else "empty")
 
 
 def _chapter_url(book_id, number, *, resume=False):
@@ -156,48 +171,56 @@ class _ReadingPosition:
         return cls(chapter_id, float(ratio))
 
 
-def _snapshot(book, progress):
-    """以目前完成章次重解進度；不讀取任何章節正文。"""
-    chapters = list(Chapter.objects.published().filter(book=book).only("pk", "order").order_by("order"))
-    readable = []
-    result = None
-    for number, chapter in enumerate(chapters, start=1):
-        readable.append(str(chapter.pk))
-        if progress and progress.chapter_id == chapter.pk:
-            result = {
-                "chapterId": str(chapter.pk), "ratio": progress.ratio,
-                "updatedAt": progress.updated_at.isoformat(), "url": _chapter_url(book.pk, number),
-            }
-    return {"progress": result, "chapterIds": readable}
+def _progress_data(progress, number):
+    return {
+        "chapterId": str(progress.chapter_id), "ratio": progress.ratio,
+        "updatedAt": progress.updated_at.isoformat(), "url": _chapter_url(progress.book_id, number),
+    }
 
 
 def _load_progress(request, book_id):
+    """首次同步才回傳全部可讀章節 ID，讓瀏覽器剔除已失效的本機位置。"""
     book = _book(request, book_id)
     progress = ReadingProgress.objects.filter(user=request.user, book=book).first()
-    return JsonResponse(_snapshot(book, progress))
+    readable = []
+    result = None
+    ids = book.published_chapters().values_list("pk", flat=True)
+    for number, chapter_id in enumerate(ids.iterator(), start=1):
+        readable.append(str(chapter_id))
+        if progress and progress.chapter_id == chapter_id:
+            result = _progress_data(progress, number)
+    return JsonResponse({"progress": result, "chapterIds": readable})
 
 
-@transaction.atomic
 def _save_progress(request, book_id):
-    book = _book(request, book_id)
     position = _ReadingPosition.parse(json_body(request))
-    if position is None:
-        return api_error(
-            "invalid_reading_progress", site_text("reader_library.invalid_progress"), 400,
+    with transaction.atomic():
+        book = _book(request, book_id)
+        if position is None:
+            return api_error(
+                "invalid_reading_progress", site_text("reader_library.invalid_progress"), 400,
+            )
+        # 只取當前章節的公開章次，略過中間的草稿，不把全書目錄帶回應用程式。
+        chapter = get_object_or_404(
+            book.published_chapters().only("pk", "book_id").annotate(number=published_number()),
+            pk=position.chapter_id,
         )
-    chapter = get_object_or_404(
-        Chapter.objects.published().filter(book=book).only("pk", "order"),
-        pk=position.chapter_id,
-    )
-    progress, _ = ReadingProgress.objects.update_or_create(
-        user=request.user, book=book, defaults={"chapter": chapter, "ratio": position.ratio},
-    )
-    return JsonResponse(_snapshot(book, progress))
+        if _version_conflict(request, book):
+            return api_error("reading_progress_conflict", site_text("reader.sync_conflict"), 409)
+        # 依會員與作品的唯一限制一次新增或更新，頻繁同步時省去每次先查舊進度的往返。
+        progress = ReadingProgress(user=request.user, book=book, chapter=chapter, ratio=position.ratio)
+        ReadingProgress.objects.bulk_create(
+            [progress], update_conflicts=True, unique_fields=["user", "book"],
+            update_fields=["chapter", "ratio", "updated_at"],
+        )
+    return JsonResponse({"progress": _progress_data(progress, chapter.number)})
 
 
 @transaction.atomic
 def _clear_progress(request, book_id):
     book = _book(request, book_id)
+    if _version_conflict(request, book):
+        return api_error("reading_progress_conflict", site_text("reader.sync_conflict"), 409)
     ReadingProgress.objects.filter(user=request.user, book=book).delete()
     return JsonResponse({"progress": None})
 

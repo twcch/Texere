@@ -129,16 +129,20 @@ install -o root -g root -m 644 "$HERE/texere-digest.service" /etc/systemd/system
 install -o root -g root -m 644 "$HERE/texere-digest.timer" /etc/systemd/system/texere-digest.timer
 install -o root -g root -m 644 "$HERE/texere-publish-scheduled.service" /etc/systemd/system/texere-publish-scheduled.service
 install -o root -g root -m 644 "$HERE/texere-publish-scheduled.timer" /etc/systemd/system/texere-publish-scheduled.timer
+for unit in texere-{operations,reconcile,restore-drill}.{service,timer}; do
+  install -o root -g root -m 644 "$HERE/$unit" "/etc/systemd/system/$unit"
+done
+TIMERS=(texere-{purge-ai-logs,backup,digest,publish-scheduled,operations,reconcile,restore-drill}.timer)
 systemctl daemon-reload
-systemctl enable texere.service texere-purge-ai-logs.timer texere-backup.timer texere-digest.timer texere-publish-scheduled.timer
+systemctl enable texere.service "${TIMERS[@]}"
 # 移轉資料時舊版可能還在 current。若維護中已停機，保留排程的停用狀態。
 if systemctl is-active --quiet texere.service; then
   systemctl restart texere.service
 fi
 if [[ ! -e $ROOT/current ]] || systemctl is-active --quiet texere.service; then
-  systemctl start texere-purge-ai-logs.timer texere-backup.timer texere-digest.timer texere-publish-scheduled.timer
+  systemctl start "${TIMERS[@]}"
 else
-  echo "服務目前已停止。新版本上線後請執行 sudo systemctl start texere-{purge-ai-logs,backup,digest,publish-scheduled}.timer"
+  echo "服務目前已停止。新版本上線後請執行 sudo systemctl start ${TIMERS[*]}"
 fi
 
 step "設定 nginx"

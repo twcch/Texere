@@ -32,6 +32,7 @@ SAMPLE_SITE_TEXTS = {
     "sample.delete_confirm": ("參考範文：確認刪除按鈕", "確認刪除"),
     "sample.delete_cancel": ("參考範文：取消刪除", "取消"),
     "sample.added": ("參考範文：新增成功", "已新增範文。"),
+    "sample.conflict": ("參考範文：存檔衝突", "其他分頁已更新這篇範文，這裡的修改尚未儲存。請先複製要保留的文字，再重新載入頁面。"),
     "sample.saved": ("參考範文：儲存成功", "範文已儲存。"),
     "sample.deleted": ("參考範文：刪除成功", "已刪除範文。"),
     "sample.duplicate_existing": ("參考範文：重複新增提示", "這篇範文的內容已經在清單裡，沒有重複新增。"),

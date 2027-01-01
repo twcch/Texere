@@ -9,6 +9,7 @@ from core.texts import site_text
 
 from ..application.fill_targets import CharacterPromptFill
 from ..application.prompt_fill import run_prompt_fill
+from ..field_versions import FieldPatch, field_versions
 from ..models import Character
 from ..utils import (
     MAX_CHARACTER_AI_NOTES_CHARS,
@@ -19,6 +20,7 @@ from ..utils import (
 )
 from .common import (
     audit_target,
+    check_order,
     clean_order_ids,
     next_position,
     part_json,
@@ -67,6 +69,7 @@ def _another_lead_exists(character) -> bool:
 
 @login_required
 @require_POST
+@transaction.atomic
 def character_collection(request, book_id):
     """POST：新增一個角色。主角一本書只能有一個。"""
     book = own_book(request, book_id)
@@ -90,7 +93,9 @@ def character_collection(request, book_id):
     audit_target(
         request, "character", character.pk, details={"book_id": book.pk, "role": character.role},
     )
-    return JsonResponse(_character_json(character), status=201)
+    payload = _character_json(character)
+    payload["field_versions"] = field_versions(character, current=payload)
+    return JsonResponse(payload, status=201)
 
 
 def _delete_character(request, character) -> JsonResponse:
@@ -103,7 +108,10 @@ def _delete_character(request, character) -> JsonResponse:
 
 
 def _update_character(request, character) -> JsonResponse:
-    data = json_body(request)
+    patch = FieldPatch(character, json_body(request))
+    if patch.conflict:
+        return patch.conflict
+    data = patch.data
     fields = _character_fields(data, character)
     if _another_lead_exists(character):
         return _lead_taken()
@@ -121,11 +129,12 @@ def _update_character(request, character) -> JsonResponse:
         character.pk,
         details={"book_id": character.book_id, "changed_fields": fields},
     )
-    return JsonResponse(_character_json(character))
+    return JsonResponse(patch.result(_character_json(character)))
 
 
 @login_required
 @require_http_methods(["PATCH", "DELETE"])
+@transaction.atomic
 def character_detail(request, book_id, character_id):
     """PATCH 修改角色（送什麼改什麼）；DELETE 刪掉角色。"""
     character = own_character(request, book_id, character_id)
@@ -136,17 +145,16 @@ def character_detail(request, book_id, character_id):
 
 @login_required
 @require_http_methods(["PUT"])
+@transaction.atomic
 def character_order(request, book_id):
     """PUT：整批調整主要角色順序；主角固定排最前，不在此列。順序即寫進提示的順序。"""
     book = own_book(request, book_id)
-    ids = clean_order_ids(json_body(request).get("ids"))
-    mains = set(
-        book.characters.filter(role=Character.Role.MAIN).values_list("pk", flat=True)
-    )
-    if ids is None or set(ids) != mains:
-        return api_error("invalid_order", site_text("errors.invalid_order"), 400)
-    with transaction.atomic():
-        update_order(book.characters.filter(role=Character.Role.MAIN), ids)
+    data = json_body(request)
+    ids = clean_order_ids(data.get("ids"))
+    mains = book.characters.filter(role=Character.Role.MAIN)
+    if error := check_order(data, ids, list(mains.values_list("pk", flat=True))):
+        return error
+    update_order(mains, ids)
     audit_target(request, "book", book.pk, details={"character_ids": ids})
     return JsonResponse({"ids": ids})
 

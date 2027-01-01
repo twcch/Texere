@@ -23,6 +23,8 @@
     TEXERE_BOOTSTRAP_ADMIN_PASSWORD  bootstrap 建立預設管理員時的密碼；正式環境未設定就不建立
     TEXERE_AUDIT_LOG_READS        是否記錄讀取類請求，預設 1
     TEXERE_AUDIT_LOG_ANONYMOUS    是否記錄匿名訪客，預設 1
+    TEXERE_AUDIT_BROWSE_SECONDS   同一訪客重複瀏覽相同頁面的記錄間隔，預設 60 秒，0 為逐筆記錄
+    TEXERE_AI_LOG_CONTENT         AI 呼叫紀錄是否保留提示與回應原文，預設 1，設 0 只留統計與狀態
     TEXERE_ECPAY_ENABLED          是否以綠界收款，DEBUG 預設 1、正式環境預設 0
     TEXERE_ECPAY_ENV              stage／production；正式環境啟用時必須明確指定
     TEXERE_ECPAY_MERCHANT_ID      特店編號（stage 預設官方公開測試特店 3002607）
@@ -39,10 +41,11 @@
     TEXERE_EMAIL_PORT／TEXERE_EMAIL_USER／TEXERE_EMAIL_PASSWORD  SMTP 連線資料，預設 587
     TEXERE_EMAIL_USE_TLS／TEXERE_EMAIL_USE_SSL  STARTTLS 預設 1、SSL 預設 0
     TEXERE_EMAIL_FROM             寄件人地址，預設 SMTP 帳號；DEBUG 且未設定主機時信件印到終端機
-    TEXERE_CATALOG_CACHE_SECONDS  首頁集合的快取秒數，正式環境預設 120、開發預設 0（不快取）
+    TEXERE_CATALOG_CACHE_SECONDS  首頁集合的快取秒數，正式環境預設 120、開發預設 60，0 停用
     TEXERE_PUBLIC_BASE_URL        正式網站來源，不含路徑；canonical、sitemap 與信件連結用
     TEXERE_SEO_INDEXING_ENABLED   是否允許搜尋引擎收錄，預設 1；測試站設 0
     TEXERE_SQLITE_PATH            SQLite 檔案的絕對路徑，預設為專案內的 data/db.sqlite3
+    TEXERE_SQLITE_WAL             本機磁碟使用 WAL，預設 1。改成 0 會切回 DELETE
 """
 import logging
 import os
@@ -166,6 +169,7 @@ MIDDLEWARE = [
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "core.middleware.MaintenanceModeMiddleware",  # 關站維護：非 staff 一律導向維護頁
     "accounts.middleware.BirthDateRequiredMiddleware",  # 舊會員先補生日，API 與頁面均由後端把關
+    "accounts.middleware.CreditRecoveryMiddleware",
     "audit.middleware.ActivityLogMiddleware",  # 安全記錄所有頁面／API 操作（不保存 request body）
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
@@ -203,12 +207,18 @@ if os.environ.get("TEXERE_DATABASE_URL", "").strip():
     # 避免自動重載的子行程繼承舊網址及密碼。
     os.environ.pop("TEXERE_DATABASE_URL")
 
+_journal_mode = "WAL" if env_flag("TEXERE_SQLITE_WAL", default=True) else "DELETE"
 DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.sqlite3",
         "NAME": _sqlite_path,
         # SQLite 沒有列鎖。先取得寫入權再讀取，讓其他寫入者等待，避免讀完才升級鎖時立即失敗。
-        "OPTIONS": {"transaction_mode": "IMMEDIATE", "timeout": 20},
+        "OPTIONS": {
+            "transaction_mode": "IMMEDIATE",
+            "timeout": 20,
+            # 讓讀者持有快照時寫入也能提交。帳本與稿件每次提交仍同步至磁碟。
+            "init_command": f"PRAGMA journal_mode={_journal_mode}; PRAGMA synchronous=FULL",
+        },
     }
 }
 
@@ -278,6 +288,12 @@ CACHES = {
         # 登入節流的計數也放在這裡；預設上限 300 筆，用一批亂數帳號試登入就能把被鎖住的帳號擠出去。
         "OPTIONS": {"MAX_ENTRIES": 10_000},
     },
+    # 瀏覽去重獨立限量，避免大量不同頁面的瀏覽擠掉登入節流與首頁快照。
+    "browse": {
+        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+        "LOCATION": "texere-browse",
+        "OPTIONS": {"MAX_ENTRIES": 4096},
+    },
     "payments": {
         "BACKEND": "django.core.cache.backends.filebased.FileBasedCache",
         "LOCATION": (Path(_test_dir.name) if RUNNING_TESTS else DATA_DIR) / "cache" / "payments",
@@ -290,6 +306,8 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 # 會員的寫入、登入與註冊仍會保留。
 ACTIVITY_LOG_READS = env_flag("TEXERE_AUDIT_LOG_READS", default=True)
 ACTIVITY_LOG_ANONYMOUS = env_flag("TEXERE_AUDIT_LOG_ANONYMOUS", default=True)
+AUDIT_BROWSE_SECONDS = env_int("TEXERE_AUDIT_BROWSE_SECONDS", default=60)
+AI_LOG_CONTENT = env_flag("TEXERE_AI_LOG_CONTENT", default=True)
 
 # 綠界 ECPay 全方位金流。金鑰只放環境變數：不進資料庫、不進後台，也就不會跟著資料庫備份
 # 流出去，staff 也沒辦法在後台把正式站切到測試環境（那等於讓人用測試卡免費買點數）。
@@ -407,8 +425,8 @@ else:
 EMAIL_ENABLED = bool(EMAIL_HOST) or DEBUG
 
 # 首頁集合的快取（books.catalog_cache）：只存作品 ID 快照，讀取時重套公開與年齡權限。
-# 任何作品、章節發布、標籤、分類或會員狀態寫入都會讓版本號 +1，所以 TTL 只是兜底。
-CATALOG_CACHE_SECONDS = env_int("TEXERE_CATALOG_CACHE_SECONDS", default=0 if DEBUG else 120)
+# 同一行程更新作品、章節發布、分類或會員狀態會即時失效，其他行程的發布在 TTL 到期後重查。
+CATALOG_CACHE_SECONDS = env_int("TEXERE_CATALOG_CACHE_SECONDS", default=60 if DEBUG else 120)
 
 # AI 串流會佔住執行緒直到結束；名額數要低於 gunicorn 的執行緒數，一般頁面才有執行緒可用（core.concurrency）。
 AI_MAX_CONCURRENT_GENERATIONS = env_int("TEXERE_AI_MAX_CONCURRENT", default=12)

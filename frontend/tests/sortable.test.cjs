@@ -45,6 +45,32 @@ test('sortable passes the order captured at drag start, and can block drag durin
   assert.equal(blocked, true);
 });
 
+test('sort direction follows layout changes, ignoring a drop on the current side of the neighbour', () => {
+  const window = {}, handlers = {}, insertions = [];
+  const a = { classList: { add() {}, remove() {} }, closest: () => a };
+  const b = {
+    closest: () => b, previousElementSibling: a, nextSibling: null,
+    getBoundingClientRect: () => ({ left: 100, width: 100, top: 0, height: 250 }),
+  };
+  const container = {
+    addEventListener: (type, callback) => { handlers[type] = callback; },
+    querySelectorAll: () => [a, b],
+    insertBefore: (el, target) => insertions.push([el, target]),
+  };
+  evaluate('sortable.js', { window });
+  let grid = false, drops = 0;
+  window.makeSortable(container, '[data-item]', () => { drops++; }, { horizontal: () => grid });
+  const drag = { target: a, dataTransfer: { setData() {} }, preventDefault() {} };
+  for (const horizontal of [false, true]) {
+    grid = horizontal;
+    handlers.dragstart(drag);
+    handlers.dragover({ ...drag, target: b, clientX: 180, clientY: 20 });
+    handlers.dragend();
+    assert.equal(drops, grid ? 1 : 0);
+  }
+  assert.deepEqual(insertions, [[a, null]]);
+});
+
 test('library restores the drag-start order for HTTP and network failures and unlocks dragging', async () => {
   for (const networkFailure of [false, true]) {
     const original = [1, 2, 3].map(id => ({ dataset: { bookItem: String(id) }, querySelector: () => null }));
@@ -72,6 +98,10 @@ test('library restores the drag-start order for HTTP and network failures and un
       makeSortable(container, selector, callback, opts) { onDrop = callback; options = opts; },
     };
     evaluate('library.js', { window, document, clearTimeout() {}, setTimeout() {} });
+    for (const layout of ['grid', 'list', 'compact']) {
+      list.dataset.layout = layout;
+      assert.equal(options.horizontal(), layout === 'grid');
+    }
     onDrop(original);
     assert.equal(options.disabled(), true);
     settle();

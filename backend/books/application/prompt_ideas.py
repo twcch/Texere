@@ -218,18 +218,25 @@ def _fail(user, batch, *, code, message, status=502, expired=False):
     return changed
 
 
+def expired_ideas(user=None):
+    rows = PromptIdeaBatch.objects.filter(
+        status=PromptIdeaBatch.Status.PENDING, started_at__lt=timezone.now() - IDEA_LEASE,
+    )
+    if user is not None:
+        rows = rows.filter(user_id=user.pk)
+    return rows.order_by("started_at", "pk")
+
+
+def expire_idea(user, batch):
+    return _fail(user, batch, code="ideas_expired", message=site_text("ideas.expired"), expired=True)
+
+
 def recover_stale_idea_batches(user, limit=100):
     """會員重回工作台時退回中斷且過期的預扣，包含已刪作品的批次。"""
-    batches = list(PromptIdeaBatch.objects.filter(
-        user=user, status=PromptIdeaBatch.Status.PENDING,
-        started_at__lt=timezone.now() - IDEA_LEASE,
-    ).order_by("started_at", "pk")[:limit])
     recovered = 0
-    for batch in batches:
+    for batch in list(expired_ideas(user)[:limit]):
         try:
-            recovered += int(_fail(
-                user, batch, code="ideas_expired", message=site_text("ideas.expired"), expired=True,
-            ))
+            recovered += int(expire_idea(user, batch))
         except OperationalError as error:
             if not is_lock_conflict(error):
                 raise

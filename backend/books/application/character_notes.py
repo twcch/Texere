@@ -3,13 +3,15 @@ from typing import NamedTuple
 
 from django.db import transaction
 
+from accounts.models import CreditReservation
+from accounts.reservations import refund, renew, settle
 from audit.ai_log import start_call
 from audit.models import ActivityLog, AiCallLog
 from audit.services import log_event
 from core.texts import site_text
 
 from .. import services
-from ..models import Character
+from ..models import Chapter, Character
 from ..setting_history import record_note_change
 from ..utils import MAX_CHARACTER_AI_NOTES_CHARS, count_chars
 
@@ -60,12 +62,13 @@ def _append_character_ai_note(current: str, chapter, note: str) -> tuple[str, st
     return current + prefix + appended, appended
 
 
-def _require_author_reservation(user, book, chapter, characters, reserved_credits) -> None:
+def _require_author_reservation(user, book, chapter, characters, hold) -> None:
     """生成流程才有資格呼叫：作者本人、已預扣，角色與章節都屬於同一本作品。"""
     if (
-        isinstance(reserved_credits, bool)
-        or not isinstance(reserved_credits, int)
-        or reserved_credits <= 0
+        not isinstance(hold, CreditReservation)
+        or hold.purpose != CreditReservation.Purpose.NOTES
+        or hold.user_id != user.pk
+        or hold.target_id != chapter.pk
         or user.pk is None
         or user.pk != book.owner_id
         or chapter.book_id != book.pk
@@ -105,14 +108,21 @@ class _Checked(NamedTuple):
 class _NotesCheck:
     """一次角色檢查：哪一章、哪些角色、用哪個模型、預扣了多少。"""
 
-    def __init__(self, request, user, book, chapter, model, characters: list, reserved: int):
+    def __init__(self, request, user, book, chapter, model, characters: list, hold: CreditReservation):
         self.request = request
         self.user = user
         self.book = book
         self.chapter = chapter
         self.model = model
         self.characters = characters
-        self.reserved = reserved
+        self.hold = hold
+        self.reserved = hold.amount
+
+    def still_current(self):
+        return Chapter.objects.filter(
+            pk=self.chapter.pk, book_id=self.book.pk, book__owner_id=self.user.pk,
+            status=Chapter.Status.DONE, content=self.chapter.content,
+        ).exists()
 
     def run(self, config, ai_record) -> _Checked:
         """請模型檢查本章角色並寫入增補；註記、帳本與設定歷程一起提交。"""
@@ -131,9 +141,11 @@ class _NotesCheck:
         output_note_chars = sum(count_chars(note) for note in proposed.values())
         cost = min(model.cost_for_chars(output_note_chars), self.reserved)
         with transaction.atomic():
+            if not self.still_current():
+                raise ValueError("正文已變更，略過本次角色註記。")
             additions = _append_proposed_notes(book, chapter, proposed)
-            self.user.settle_credits(
-                self.reserved, cost,
+            settle(
+                self.user, self.hold, cost,
                 site_text("tx.character_ai_notes", no=chapter.display_no, title=chapter.title),
                 model.name,
             )
@@ -171,7 +183,7 @@ class _NotesCheck:
 
 
 def update_character_ai_notes(
-    request, user, book, chapter, model, config, characters, *, reserved_credits,
+    request, user, book, chapter, model, config, characters, *, hold,
 ) -> NotesOutcome:
     """用一次 JSON 呼叫檢查本章角色，原子性增補必要的進程註記。
 
@@ -180,23 +192,27 @@ def update_character_ai_notes(
     模型或註記資料庫失敗時退回註記預扣，已完成、已結算的正文不回滾。
     """
     characters = list(characters)
-    _require_author_reservation(user, book, chapter, characters, reserved_credits)
-    check = _NotesCheck(request, user, book, chapter, model, characters, reserved_credits)
-    ai_record = start_call(
-        request=request, actor=user, purpose=AiCallLog.Purpose.CHARACTER_AI_NOTES, model=model,
-        target_type="chapter", target_id=chapter.pk,
-        target_repr=f"章節 #{chapter.pk} {chapter.display_no}〈{chapter.title}〉的角色 AI 註記",
-        estimated_credits=reserved_credits,
-    )
+    _require_author_reservation(user, book, chapter, characters, hold)
+    check = _NotesCheck(request, user, book, chapter, model, characters, hold)
+    ai_record = None
     try:
+        if not check.still_current() or not renew(hold):
+            raise ValueError("正文已變更或預扣已結束，略過本次角色註記。")
+        ai_record = start_call(
+            request=request, actor=user, purpose=AiCallLog.Purpose.CHARACTER_AI_NOTES, model=model,
+            target_type="chapter", target_id=chapter.pk,
+            target_repr=f"章節 #{chapter.pk} {chapter.display_no}〈{chapter.title}〉的角色 AI 註記",
+            estimated_credits=hold.amount,
+        )
         additions, cost, output_note_chars = check.run(config, ai_record)
     except Exception as exc:
         # 註記失敗只影響註記，不破壞已完成且已結算的正文。
-        user.settle_credits(reserved_credits, 0, "")
-        ai_record.finish(
-            status=AiCallLog.Status.FAILED, charged_credits=0,
-            error_type=type(exc).__name__, error_message=str(exc),
-        )
+        refund(user, hold)
+        if ai_record is not None:
+            ai_record.finish(
+                status=AiCallLog.Status.FAILED, charged_credits=0,
+                error_type=type(exc).__name__, error_message=str(exc),
+            )
         check.log(succeeded=False, error_type=type(exc).__name__, charged_credits=0)
         return NotesOutcome([], site_text("studio.character_ai_notes_warning"), 0)
 

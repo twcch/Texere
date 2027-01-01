@@ -1,0 +1,10 @@
+[Unit]
+Description=Check Texere operations and send aggregate alerts
+
+[Timer]
+OnCalendar=*-*-* *:05/15:00
+AccuracySec=30s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,24 @@
+{% load sitetext %}
+<div class="story-columns">
+  <section>
+    <div class="story-metrics">
+      <div>{% t "story.today" %}<strong>{{ today.words|kcomma }} / {{ today.goal|kcomma }}</strong><progress max="100" value="{{ today.percent }}" aria-label="{% t 'story.today' %}"></progress> {{ today.percent }}%</div>
+      <div>{% t "story.total" %}<strong>{{ total|kcomma }}</strong></div>
+      <div>{% t "story.days" %}<strong>{{ successes }} / 28</strong></div>
+    </div>
+    <h2>{% t "story.calendar" %}</h2>
+    <ol class="story-calendar">
+      {% for day in days %}<li{% if day.met %} class="met"{% endif %}{% if forloop.last %} aria-current="date"{% endif %}>
+        <time datetime="{{ day.date|date:'Y-m-d' }}">{{ day.date|date:"n/j" }}</time>
+        <strong>{{ day.words|kcomma }}</strong>
+        {% if day.met %}<span class="sr-only">{% t "story.met" %}</span>✓{% endif %}
+      </li>{% endfor %}
+    </ol>
+  </section>
+  <form class="story-panel story-stack" method="post">{% csrf_token %}
+    <input type="hidden" name="action" value="goal">
+    <label>{% t "story.goal" %}（{% t "story.goal_unit" %}）<input class="input" type="number" name="goal" min="1" max="100000" value="{{ book.daily_goal }}" required></label>
+    <button type="submit" class="btn btn-primary">{% t "story.save" %}</button>
+    <small>{% t "story.stats_help" %}</small>
+  </form>
+</div>

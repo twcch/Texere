@@ -1,4 +1,4 @@
-/* 綴章 — 拖動排序：原生 HTML5 DnD 的垂直清單。
+/* 綴章 — 拖動排序：原生 HTML5 DnD 的垂直清單與書櫃格狀檢視。
 
    工作台（章節、角色、物件）與我的書櫃共用這一份。事件掛在容器上（事件委派），
    之後動態加進來的項目直接可拖；拖放結束瀏覽器不會補發 click，
@@ -7,6 +7,7 @@
    makeSortable(container, itemSelector, onDrop, options)
      onDrop(before) 接收拖動開始前的節點順序，供儲存失敗時還原。
      options.disabled() 回傳 true 時暫停拖動（例如前一次排序還在儲存）。
+     options.horizontal() 回傳 true 時以卡片左右半部判斷插入位置。
      options.handle  只有從這個選擇器裡按下去才能拖（沒給就是整個項目都能拖）。
                      項目內有按鈕或連結時務必指定，否則按鈕會變得很難按；
                      這種用法要把 draggable="true" 放在握把上而不是整個項目，
@@ -52,8 +53,11 @@
       var over = e.target.closest(itemSelector);
       if (!over || over === draggingEl) return;
       var rect = over.getBoundingClientRect();
-      var before = e.clientY < rect.top + rect.height / 2;
-      container.insertBefore(draggingEl, before ? over : over.nextSibling);
+      var insertFirst = options && options.horizontal && options.horizontal()
+        ? e.clientX < rect.left + rect.width / 2
+        : e.clientY < rect.top + rect.height / 2;
+      if ((insertFirst ? over.previousElementSibling : over.nextElementSibling) === draggingEl) return;
+      container.insertBefore(draggingEl, insertFirst ? over : over.nextSibling);
       moved = true;
     });
     container.addEventListener('drop', function (e) { if (draggingEl) e.preventDefault(); });

@@ -26,12 +26,14 @@ from . import (
     recap_views,
     sample_views,
     setting_views,
+    story_views,
     views,
 )
 
 app_name = "books"
 
 urlpatterns = [
+    path("my/books/<int:book_id>/story/", story_views.story_tools, name="story_tools"),
     path("my/inbox/", inbox.inbox, name="inbox"),
     path("my/inbox/preferences/", inbox.inbox_preferences, name="inbox_preferences"),
     path("my/inbox/<str:kind>/<int:source_id>/open/", inbox.inbox_open, name="inbox_open"),

@@ -26,7 +26,7 @@ function el(attributes = {}, props = {}) {
 
 function json(body, status = 200) { return new Response(JSON.stringify(body), { status }); }
 function saved(extra = {}) {
-  return json({ id: 5, label: '海風', chars: '8 字', is_active: false, updated_at: '2026/11/23 21:30', budget: '新額度', ...extra });
+  return json({ id: 5, version: 'v2', label: '海風', chars: '8 字', is_active: false, updated_at: '2026/11/23 21:30', budget: '新額度', ...extra });
 }
 
 function setup(responses = []) {
@@ -60,6 +60,7 @@ function setup(responses = []) {
     '[name="title"]': fields.title, '[name="focus"]': fields.focus, '[name="content"]': fields.content,
     '[name="is_active"]': fields.active, '[data-sample-error]': error, '[data-sample-save]': saveButton,
     'input[name="csrfmiddlewaretoken"]': el({}, { value: 'token' }),
+    'input[name="expected_version"]': el({}, { value: 'v1' }),
   };
   form.closest = selector => (selector === 'article' ? article : null);
   const doc = el();
@@ -108,7 +109,7 @@ test('editing saves every field once after the pause and refreshes the card and 
   await tick();
   assert.deepEqual(s.requests, [{
     method: 'PATCH', url: '/api/books/1/samples/5/',
-    data: { title: '海風', focus: '', content: '第一段', is_active: false },
+    data: { title: '海風', focus: '', content: '第一段', is_active: false, expected_version: 'v1' },
   }]);
   await settled();
   assert.equal(s.status.textContent, '已儲存');
@@ -119,6 +120,84 @@ test('editing saves every field once after the pause and refreshes the card and 
   assert.equal(s.card.inactive.hidden, false);
   assert.equal(s.budget.textContent, '新額度');
   assert.equal(s.error.hidden, true);
+});
+
+test('queued edits wait for the previous response body before choosing a version', async () => {
+  let release;
+  const first = { ok: true, status: 200, json: () => new Promise(resolve => { release = resolve; }) };
+  const s = setup([first, saved({ version: 'v3' })]);
+  s.fields.content.value = '第一版';
+  s.form.fire('input');
+  s.runTimers();
+  await tick();
+  s.fields.content.value = '第二版';
+  s.form.fire('input');
+  s.runTimers();
+  await tick();
+  assert.equal(s.requests.length, 1);
+  release({ label: '第一版', version: 'v2' });
+  await settled();
+  assert.deepEqual(s.requests.map(r => [r.data.content, r.data.expected_version]), [
+    ['第一版', 'v1'], ['第二版', 'v2'],
+  ]);
+  assert.equal(s.form.querySelector('input[name="expected_version"]').value, 'v3');
+  assert.equal(s.bar.getAttribute('data-save-state'), 'saved');
+});
+
+test('conflicts preserve typed text, block queued writes and keep warning when leaving', async () => {
+  const message = '其他分頁已更新這篇範文。請先複製，再重新整理。';
+  const s = setup([json({ error: { code: 'conflict', message } }, 409)]);
+  for (const value of ['第一版', '未送出的新稿']) {
+    s.fields.content.value = value;
+    s.form.fire('input');
+    s.runTimers();
+  }
+  await settled();
+  assert.equal(s.error.textContent, message);
+  assert.equal(s.error.hidden, false);
+  assert.equal(s.retry.hidden, true);
+  assert.equal(s.bar.getAttribute('data-save-state'), 'failed');
+  assert.equal(s.win.fire('beforeunload'), true);
+  assert.equal(s.fields.content.value, '未送出的新稿');
+  s.fields.content.value = '仍可繼續編輯和複製';
+  s.form.fire('input');
+  s.runTimers();
+  s.doc.fire('keydown', { key: 's', ctrlKey: true });
+  s.doc.fire('click', { target: s.link('/away/') });
+  s.win.fire('pagehide');
+  await settled();
+  assert.equal(s.requests.length, 1);
+  assert.equal(s.fields.content.value, '仍可繼續編輯和複製');
+  assert.equal(s.win.location.href, '/my/books/1/samples/');
+  assert.equal(s.form.querySelector('input[name="expected_version"]').value, 'v1');
+});
+
+test('a busy database can be retried with the same version and subsequent edits advance it', async () => {
+  const s = setup([json({ error: { code: 'busy', message: '稍後重試' } }, 409), saved()]);
+  s.fields.title.value = '海風';
+  s.form.fire('input');
+  s.runTimers();
+  await settled();
+  assert.equal(s.retry.hidden, false);
+  s.retry.fire('click');
+  await settled();
+  assert.equal(s.retry.hidden, true);
+  s.fields.content.value = '接著寫';
+  s.form.fire('input');
+  s.runTimers();
+  await settled();
+  assert.deepEqual(s.requests.map(r => r.data.expected_version), ['v1', 'v1', 'v2']);
+});
+
+test('a successful status without a version cannot mark the draft as saved', async () => {
+  const s = setup([saved({ version: '' })]);
+  s.fields.content.value = '先保留';
+  s.form.fire('input');
+  s.runTimers();
+  await settled();
+  assert.equal(s.bar.getAttribute('data-save-state'), 'failed');
+  assert.equal(s.fields.content.value, '先保留');
+  assert.equal(s.form.querySelector('input[name="expected_version"]').value, 'v1');
 });
 
 test('a rejected save shows the server message with a retry, and the next good save clears both', async () => {

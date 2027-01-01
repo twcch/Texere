@@ -158,7 +158,7 @@ class AdminDashboardTests(TestCase):
         ])
         accounts = next(app for app in app_list if app["app_label"] == "accounts")
         self.assertEqual([item["object_name"] for item in accounts["models"]], [
-            "User", "CreditTransaction", "SupportPack", "SupportPackPurchase", "InviteCode", "InviteRedemption",
+            "User", "CreditTransaction", "CreditReservation", "SupportPack", "SupportPackPurchase", "InviteCode", "InviteRedemption",
             "RecoveryRequest",
         ])
         books = next(app for app in app_list if app["app_label"] == "books")

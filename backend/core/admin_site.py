@@ -3,13 +3,13 @@ from django.contrib.admin import AdminSite
 
 from accounts.forms import ThrottledAdminAuthenticationForm
 
-from .admin_dashboard import build_admin_dashboard
+from .admin_dashboard import admin_operations, build_admin_dashboard
 
 # 未列出的新 app/model 仍保留 Django 權限與預設名稱，接在已知項目之後。
 APP_ORDER = ("advertising", "payments", "accounts", "books", "chat", "core", "audit", "auth", "admin")
 MODEL_ORDER = {
     "advertising": ("AdSenseConfiguration", "AdPlacement"),
-    "accounts":("User", "CreditTransaction", "SupportPack", "SupportPackPurchase", "InviteCode", "InviteRedemption"),
+    "accounts":("User", "CreditTransaction", "CreditReservation", "SupportPack", "SupportPackPurchase", "InviteCode", "InviteRedemption"),
     "books": ("Book", "Chapter", "Character", "Prop", "LlmModel", "Genre", "GenreStyleSample", "PromptPresetField"),
     "core": ("SiteConfiguration", "SystemPrompt", "SiteText"),
     "audit": ("ActivityLog", "AiCallLog"),
@@ -40,5 +40,6 @@ class TexereAdminSite(AdminSite):
         context = {
             **(extra_context or {}),
             "admin_dashboard": build_admin_dashboard(self, request),
+            "operations": admin_operations(self, request),
         }
         return super().index(request, extra_context=context)

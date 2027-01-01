@@ -1,38 +1,35 @@
-/* 書櫃：標題、分類捷徑與篩選表單依序排列。 */
-.shelf-page .discovery-heading { padding: 4px 0 20px; margin-bottom: 20px; border-bottom: 1px solid var(--color-divider); background: none; border-radius: 0; }
-.discovery-heading-copy .page-lede { margin: 0; max-width: none; font-size: 15px; text-wrap: pretty; }
-.discovery-heading-copy .page-lede strong { font-weight: 500; }
-.discovery-heading .page-hero-mascot { width: 104px; margin-right: 18px; }
-.discovery-library { display: inline-flex; align-items: center; gap: 8px; margin-top: 4px; min-height: 44px; font-weight: 700; text-decoration: none; }
+/* 分類捷徑與搜尋。側邊欄有足夠空間才和作品並排。 */
+.discovery-heading-copy .page-lede { margin: 0; }
+.discovery-library { display: inline-flex; align-items: center; gap: 8px; margin-top: 10px; min-height: var(--tap-min); font-weight: 700; text-decoration: none; }
 .discovery-library:hover { text-decoration: underline; }
 .discovery-library .ui-icon { width: 18px; height: 18px; }
-
-/* 分類：一列可換行的膠囊。 */
-.discovery-category { margin: 0 0 16px; }
-.shelf-page .filter-chips { gap: 10px; margin: 0; }
-.shelf-page .filter-chip { gap: 8px; max-width: 100%; overflow-wrap: anywhere; transition: color .15s, background-color .15s, border-color .15s; }
+.discovery-category { margin: 0 0 24px; }
+.shelf-page .filter-chips { gap: 8px; margin: 0; }
+.shelf-page .filter-chip { gap: 7px; padding-inline: 16px; max-width: 100%; overflow-wrap: anywhere; transition: color .15s, background-color .15s, border-color .15s; }
 .shelf-page .filter-chip[aria-current] { color: var(--color-on-action); background: var(--color-action-bg); }
 .shelf-page .filter-chip:focus-visible, .discovery-filter-panel > summary:focus-visible, .discovery-filter-token:focus-visible { outline: 3px solid var(--color-primary); outline-offset: 3px; }
 
-/* 搜尋與篩選卡 */
-.shelf-page .discovery-toolbar { display: block; margin-bottom: 26px; padding: 20px; border-radius: var(--radius-xl); background: var(--color-surface-soft); }
-.discovery-form { min-width: 0; }
-.discovery-form .search-form { position: relative; align-items: center; gap: 12px; margin-bottom: 0; padding-bottom: 0; }
-.discovery-search-icon { position: absolute; top: 0; bottom: 0; left: 16px; display: grid; place-items: center; color: var(--color-muted); pointer-events: none; }
-.discovery-search-icon .ui-icon { width: 20px; height: 20px; }
-.discovery-form .search-form input { height: 48px; padding-left: 46px; }
-.discovery-form .search-form > .btn { min-height: 48px; padding-inline: 24px; border-radius: var(--radius-btn); font-size: 16px; }
-.discovery-filter-panel { margin-top: 12px; }
-.discovery-filter-panel > summary { display: flex; align-items: center; gap: 9px; min-height: 48px; color: var(--color-text); font-size: 15px; font-weight: 700; list-style: none; cursor: pointer; }
+.discovery-body { display: grid; align-items: start; grid-template-columns: minmax(0, 1fr); gap: 24px; }
+.discovery-matches, .discovery-toolbar { min-width: 0; }
+.discovery-toolbar { background: var(--color-surface); border: 1px solid var(--color-divider); border-radius: var(--radius-lg); padding: 20px; }
+.discovery-form .search-form { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 8px; margin: 0; }
+.discovery-search-icon { position: absolute; top: 0; left: 12px; display: grid; place-items: center; height: 46px; color: var(--color-muted); pointer-events: none; }
+.discovery-search-icon .ui-icon { width: 18px; height: 18px; }
+.discovery-form .search-form input { width: 100%; height: 46px; min-width: 0; padding-left: 36px; }
+.discovery-form .search-form > .btn { min-height: 46px; padding-inline: 14px; }
+.discovery-form .search-form .btn-primary .ui-icon { display: none; }
+.discovery-form .search-form > .btn-ghost { grid-column: 1 / -1; }
+.discovery-filter-panel { border-top: 1px solid var(--color-divider); margin-top: 16px; }
+.discovery-filter-panel > summary { display: flex; align-items: center; gap: 9px; min-height: 52px; color: var(--color-text); font-size: 15px; font-weight: 700; list-style: none; cursor: pointer; }
 .discovery-filter-panel > summary::-webkit-details-marker { display: none; }
 .discovery-filter-panel > summary .ui-icon { width: 18px; height: 18px; color: var(--color-primary); }
 .discovery-filter-chevron { display: inline-flex; margin-left: auto; transition: transform .15s; }
 .discovery-filter-panel[open] .discovery-filter-chevron { transform: rotate(90deg); }
-.discovery-options { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) auto; align-items: end; gap: 12px; }
-.discovery-options label { display: grid; gap: 6px; min-width: 0; color: var(--color-text); font-size: 14px; font-weight: 700; }
+.discovery-options { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) auto; align-items: end; gap: 14px; }
+.discovery-options label { display: grid; gap: 6px; min-width: 0; color: var(--color-text-2); font-size: 14px; font-weight: 600; }
 .discovery-options .input { width: 100%; min-width: 0; font-weight: 400; }
-.discovery-options .btn { min-height: 48px; padding-inline: 24px; }
-.discovery-search-help { margin: 14px 0 0; color: var(--color-muted); font-size: 13px; line-height: 1.7; overflow-wrap: anywhere; }
+.discovery-options .btn { min-height: 46px; }
+.discovery-search-help { margin: 16px 0 0; color: var(--color-muted); font-size: 13px; line-height: 1.7; overflow-wrap: anywhere; }
 
 /* 結果標題列與已套用的篩選 */
 .shelf-page .results-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 16px; margin-bottom: 20px; }
@@ -47,35 +44,46 @@
 .discovery-applied .discovery-filter-token:hover { border-color: var(--color-action-bg); }
 .discovery-applied .discovery-reset { display: inline-flex; align-items: center; min-height: var(--tap-min); margin-left: auto; color: var(--color-primary); font-size: 14px; font-weight: 700; }
 
-@media (min-width: 761px) {
-  /* 寬螢幕篩選常駐展開，摘要列只在手機出現。 */
-  .discovery-filter-panel > summary { display: none; }
+@media (min-width: 960px) {
+  .discovery-body { grid-template-columns: clamp(276px, 23vw, 288px) minmax(0, 1fr); column-gap: clamp(26px, 3vw, 42px); }
+  .discovery-options { grid-template-columns: minmax(0, 1fr); }
+  .discovery-toolbar { padding-inline: 16px; }
+  .discovery-form .search-form input { padding-inline: 9px; font-size: 15px; }
+  .discovery-form .search-form .btn-primary { width: 48px; min-height: 48px; padding: 0; }
+  .discovery-form .search-form .btn-primary .ui-icon { display: inline-block; }
+  .discovery-form .search-form .btn-primary span { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
+  .discovery-form .discovery-search-icon { display: none; }
 }
-@media (max-width: 760px) {
-  .shelf-page .discovery-toolbar { padding: 16px 16px 4px; margin-bottom: 20px; }
-  .discovery-filter-panel[open] { padding-bottom: 12px; }
-  .discovery-options .btn { grid-column: 1 / -1; }
-  .discovery-filter-panel { margin-top: 12px; padding: 0 4px; border-top: 1px solid var(--color-divider); }
-  .discovery-filter-panel[open] .discovery-options { padding-top: 4px; }
-  .discovery-options { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-}
-@media (max-width: 560px) {
-  /* 分類改為橫向捲動，不折成好幾列。 */
-  .shelf-page .discovery-heading { padding-bottom: 14px; margin-bottom: 12px; }
-  .discovery-heading-copy .page-lede { font-size: var(--text-ui); }
-  .shelf-page .discovery-category { margin-inline: -16px; margin-bottom: 10px; }
-  .shelf-page .filter-chips { flex-wrap: nowrap; overflow-x: auto; padding: 6px 16px; scroll-padding-inline: 16px; scroll-snap-type: x proximity; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
-  .shelf-page .filter-chips::-webkit-scrollbar { display: none; }
+@media (max-width: 959px) {
+  .shelf-page .discovery-heading { margin-bottom: 12px; }
+  .discovery-heading-copy { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
+  .discovery-heading-copy h1 { margin: 0; }
+  .discovery-heading-copy .page-lede { order: 1; width: 100%; font-size: 14px; }
+  .discovery-library { margin: 0 0 0 auto; font-size: 14px; }
+  .discovery-body { gap: 12px; }
+  .discovery-category { margin-bottom: 8px; }
+  .discovery-form .search-form:has(.btn-ghost) { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .discovery-form .search-form > .btn-ghost { grid-column: auto; padding-inline: 4px; font-size: 14px; }
+  .discovery-applied { margin-bottom: 12px; }
+  .shelf-page .filter-chips { flex-wrap: nowrap; overflow-x: auto; padding: 6px 4px; margin-inline: -4px; scroll-padding-inline: 4px; scroll-snap-type: x proximity; scrollbar-width: thin; }
   .shelf-page .filter-chip { flex: none; padding: 0 14px; scroll-snap-align: start; }
-  .shelf-page .discovery-toolbar { padding: 12px 12px 0; }
-  .discovery-form .search-form { flex-wrap: wrap; gap: 8px; }
-  .discovery-form .search-form input { flex-basis: 0; }
-  .discovery-search-icon { bottom: auto; height: 48px; }
-  .discovery-form .search-form > .btn { padding-inline: 16px; }
-  .discovery-form .search-form > .btn-ghost { flex-basis: 100%; justify-content: flex-start; padding-left: 0; }
-  .discovery-options { gap: 10px; }
+  .discovery-toolbar { padding: 0; background: none; border: none; }
+  .discovery-filter-panel { margin-top: 2px; border: 0; border-bottom: 1px solid var(--color-divider); }
+  .discovery-filter-panel[open] { padding-bottom: 12px; }
+  .discovery-options { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .discovery-options .btn { grid-column: 1 / -1; }
   .discovery-options .input { padding-left: 9px; }
-  .shelf-page .results-heading h2 { font-size: 22px; }
+  .shelf-page .results-heading { gap: 10px; margin-bottom: 16px; }
+  .discovery-results-copy { gap: 4px 8px; }
+  .shelf-page .results-heading h2 { font-size: 21px; }
+  .shelf-page .results-heading p { font-size: 13px; }
+}
+@media (max-width: 370px) {
+  .discovery-results-copy { flex-direction: column; gap: 0; }
+  .shelf-page .results-heading h2 { font-size: 19px; }
+  .discovery-library .ui-icon:last-child { display: none; }
+  .discovery-form .search-form .discovery-search-icon { display: none; }
+  .discovery-form .search-form input { padding-left: 10px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .shelf-page .filter-chip, .discovery-filter-chevron { transition: none; }

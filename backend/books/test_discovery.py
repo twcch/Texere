@@ -13,6 +13,7 @@ from django.utils import timezone
 
 from books.testing import publish_chapters
 
+from .catalog_models import BookTag, BookTagLink
 from .models import Book, Chapter, Genre
 
 
@@ -92,6 +93,27 @@ class DiscoveryTests(TestCase):
         self.author.pen_name = ""
         self.author.save(update_fields=["pen_name"])
         self.assertIn(self.serial.pk, self.ids(q="discovery-author"))
+
+    def test_short_terms_match_across_genre_author_title_blurb_and_tags(self):
+        for tag in ("冒險", "冒險小說"):
+            BookTagLink.objects.create(book=self.serial, tag=BookTag.objects.create(name=tag))
+        self.assertEqual(self.ids(q="旅"), [self.serial.pk])
+        self.assertEqual(self.ids(q="奇幻　山海 渡海 冒"), [self.serial.pk])
+        self.assertEqual(self.ids(q="冒 旅"), [self.serial.pk])
+        self.assertFalse(self.ids(q="冒 完稿"))
+        self.assertFalse(self.ids(q="公開連載章"))
+
+    def test_relevance_prioritizes_exact_title_and_respects_explicit_sort(self):
+        for name in ("海", "海上旅程續篇"):
+            book = Book.objects.create(owner=self.author, title=name, is_public=True)
+            publish_chapters(Chapter.objects.create(book=book, status=Chapter.Status.DONE))
+        self.assertEqual(self.ids(q="海上旅程")[0], self.serial.pk)
+        self.assertEqual(self.ids(q="海", sort="newest")[0], book.pk)
+        response = self.client.get(self.url, {"q": "海"})
+        self.assertEqual(response.context["current_sort"], "relevance")
+        self.assertContains(response, "最相關")
+        self.assertContains(response, "data-shelf-layout")
+        self.assertEqual(self.client.get(self.url, {"sort": "relevance"}).context["current_sort"], "updated")
 
     def test_updated_sort_includes_new_chapter_edits_and_length_ignores_drafts(self):
         old = timezone.now() - timedelta(days=5)

@@ -14,8 +14,8 @@
     </div>
   </div>
   <div class="workspace-actions">
-    <a class="btn btn-secondary" href="{% url 'books:setting_history' book.pk %}"{% if topbar_current == 'history' %} aria-current="page"{% endif %}>{% t "settings.history" %}</a>
-    <a class="btn btn-secondary" href="{% url 'books:book_recaps' book.pk %}"{% if topbar_current == 'recaps' %} aria-current="page"{% endif %}>{% t "recap.title" %}</a>
+    <a class="btn btn-secondary" href="{% url 'books:setting_history' book.pk %}"{% if topbar_current == 'history' %} aria-current="page"{% endif %}>{% include "partials/icon.html" with name="settings" %}{% t "settings.history" %}</a>
+    <a class="btn btn-secondary" href="{% url 'books:book_recaps' book.pk %}"{% if topbar_current == 'recaps' %} aria-current="page"{% endif %}>{% include "partials/icon.html" with name="book" %}{% t "recap.title" %}</a>
     {% if autosave %}
     {# 狀態文字給工作台以外的自動儲存頁使用（samples.js）；工作台由 studio.js 自帶文案。 #}
     <div class="workspace-savebar" data-save-state="ready"

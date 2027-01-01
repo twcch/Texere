@@ -29,6 +29,7 @@ from . import support_admin  # noqa: F401
 from .forms import InkAdminPasswordChangeForm
 from .lifecycle import anonymize_user
 from .models import (
+    CreditReservation,
     CreditTransaction,
     InviteCode,
     InviteRedemption,
@@ -515,11 +516,27 @@ class SupportPackPurchaseAdmin(ReadOnlyLedgerAdmin):
         return obj.support_pack.code
 
 
+@admin.register(CreditReservation)
+class CreditReservationAdmin(ReadOnlyLedgerAdmin):
+    """同一次生成可依作業識別碼核對正文、註記與摘要的結算狀態。"""
+
+    list_display = ("created_at", "user", "purpose", "amount", "charged_credits", "status", "expires_at")
+    list_filter = ("status", "purpose", "created_at")
+    list_select_related = ("user",)
+    search_fields = ("user__username", "user__pen_name", "operation_id")
+    search_help_text = "搜尋會員帳號、筆名或作業識別碼。"
+    ordering = ("-pk",)
+    readonly_fields = (
+        "operation_id", "user", "target_id", "purpose", "amount", "charged_credits",
+        "status", "created_at", "expires_at", "completed_at",
+    )
+
+
 @admin.register(CreditTransaction)
 class CreditTransactionAdmin(ReadOnlyLedgerAdmin):
     """點數流水：每一次 credits 的增減。唯讀。
 
-    餘額與流水互為對照——對不起來就是有地方繞過了服務層直接改 credits。
+    核帳時也要計入暫時從可用餘額扣除、尚未結算的預扣。
     """
 
     list_display = ("created_at", "user", "action", "model_name", "delta")

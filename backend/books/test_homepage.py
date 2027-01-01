@@ -15,8 +15,11 @@ from django.utils import timezone
 from books.testing import publish_chapters
 from core.models import SiteText
 
-from .homepage import home_collections
+from .experience_models import WorkspaceVisit
+from .follow_models import AuthorFollow
+from .homepage import home_collections, recommended_books
 from .models import Book, Chapter, Genre
+from .reader_models import BookBookmark, ReadingProgress
 
 
 class HomeCollectionsTests(TestCase):
@@ -49,6 +52,60 @@ class HomeCollectionsTests(TestCase):
         self.assertNotContains(response, self.private.title)
         self.assertNotContains(response, self.adult.title)
         self.assertNotContains(response, self.restricted.name)
+
+    def test_recommendations_use_visible_recent_activity_and_never_cross_accounts(self):
+        reader = get_user_model().objects.create_user(username="home-reader", birth_date="1990-01-01")
+        self.assertFalse(recommended_books(AnonymousUser()))
+        self.assertFalse(recommended_books(reader))
+        BookBookmark.objects.create(user=self.young, book=self.book)
+        self.client.force_login(self.young)
+        response = self.client.get(reverse("books:home"))
+        self.assertEqual(response.context["recommended_books"], [self.done])
+        self.assertContains(response, 'id="home-recommended"')
+        self.assertFalse(recommended_books(reader))
+        self.assertFalse(recommended_books(self.author))
+        ReadingProgress.objects.create(user=self.young, book=self.done, chapter=self.done.chapters.first(), ratio=0.6)
+        self.assertFalse(recommended_books(self.young))
+        BookBookmark.objects.filter(user=self.young).delete()
+        self.assertEqual(recommended_books(self.young), [self.book])
+        Book.objects.filter(pk=self.done.pk).update(is_public=False)
+        self.assertFalse(recommended_books(self.young))
+
+    def test_followed_author_and_matching_genre_are_bounded_without_private_text(self):
+        other = get_user_model().objects.create_user(username="home-other-author", birth_date="1990-01-01")
+        BookBookmark.objects.create(user=self.young, book=self.book)
+        followed = Book.objects.create(owner=other, title="追蹤作者的新作", is_public=True)
+        publish_chapters(Chapter.objects.create(book=followed, status=Chapter.Status.DONE))
+        AuthorFollow.objects.create(user=self.young, author=other)
+        genre_author = get_user_model().objects.create_user(username="home-genre-author", birth_date="1990-01-01")
+        for n in range(10):
+            book = Book.objects.create(owner=genre_author, genre=self.genre, title=f"另一部故事{n}", is_public=True)
+            publish_chapters(Chapter.objects.create(book=book, status=Chapter.Status.DONE))
+        with CaptureQueriesContext(connection) as queries:
+            selected = recommended_books(self.young)
+        self.assertEqual(len(selected), 6)
+        self.assertEqual(selected[:2], [followed, self.done])
+        self.assertTrue(all(b.owner_id == genre_author.pk for b in selected[2:]))
+        self.assertLessEqual(len(queries), 5)
+        for query in queries:
+            self.assertNotIn('"books_chapter"."content"', query["sql"])
+            self.assertNotIn('"books_chapter"."published_content"', query["sql"])
+            self.assertNotIn('"books_book"."global_prompt"', query["sql"])
+
+    def test_homepage_continuation_shows_only_the_authors_own_current_chapter(self):
+        chapter = self.private.chapters.first()
+        Chapter.objects.filter(pk=chapter.pk).update(title="私人續寫章節")
+        WorkspaceVisit.objects.create(book=self.private, chapter=chapter, tab="settings")
+        self.client.force_login(self.author)
+        response = self.client.get(reverse("books:home"))
+        self.assertContains(response, "私人續寫章節")
+        self.assertRedirects(
+            self.client.get(response.context["resume_studio_url"]),
+            reverse("books:studio_chapter", args=[self.private.pk, chapter.pk]) + "?tab=settings",
+            fetch_redirect_response=False,
+        )
+        self.client.force_login(self.young)
+        self.assertNotContains(self.client.get(reverse("books:home")), "私人續寫章節")
 
     def test_adult_author_still_cannot_publish_private_manuscripts_through_home_sections(self):
         context = home_collections(self.author)
@@ -88,6 +145,16 @@ class HomeCollectionsTests(TestCase):
         self.assertEqual((before, after), (4, 4))
         self.assertEqual([len(context[key]) for key in ["featured", "completed_books", "long_books"]], [8, 8, 5])
         self.assertEqual(context["home_genres"][0].public_count, 37)
+
+    def test_public_cards_load_only_public_author_data_without_extra_queries(self):
+        book = home_collections(AnonymousUser())["featured"][0]
+        self.assertIn("global_prompt", book.get_deferred_fields())
+        self.assertTrue({"email", "password", "birth_date", "credits"} <= book.owner.get_deferred_fields())
+        with self.assertNumQueries(0):
+            self.assertEqual(book.author_name, self.author.author_name)
+            self.assertTrue(book.owner.is_active)
+            self.assertEqual(book.owner.avatar, self.author.avatar)
+            self.assertFalse(book.genre.is_age_restricted)
 
     def test_platform_migration_preserves_custom_text_and_restores_missing_key(self):
         SiteText.objects.filter(key="platform.hero_title").update(text="自訂主標題", description="自訂說明")

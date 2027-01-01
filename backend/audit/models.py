@@ -142,6 +142,8 @@ class AiCallLog(models.Model):
         CHAPTER_EXPANSION = "chapter_expansion", "章節擴寫"
         CHARACTER_AI_NOTES = "character_ai_notes", "AI 更新角色進程註記"
         CHAPTER_RECAP = "chapter_recap", "AI 前情摘要"
+        STORY_REVIEW = "story_review", "故事一致性檢查"
+        SELECTION_EDIT = "selection_edit", "段落改寫"
         BOOK_PROMPT_FILL = "book_prompt_fill", "AI 補全局提示"
         CHARACTER_PROMPT_FILL = "character_prompt_fill", "AI 補角色設定"
         PROP_PROMPT_FILL = "prop_prompt_fill", "AI 補物件設定"

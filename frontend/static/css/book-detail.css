@@ -1,4 +1,4 @@
-/* 公開作品介紹：柔和藍底的主視覺（大封面＋出版資料）、故事簡介與章節目錄，右欄是作者。 */
+/* 公開作品介紹：書封、出版資料、故事簡介與章節目錄，右欄是作者。 */
 .book-detail { display: flex; flex-direction: column; gap: 28px; }
 .book-detail-breadcrumb { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; margin-bottom: -12px; color: var(--color-muted); font-size: 14px; }
 .book-detail-breadcrumb a { display: inline-flex; align-items: center; min-height: 44px; color: var(--color-muted); text-decoration: none; }
@@ -9,21 +9,23 @@
 .book-detail-hero {
   display: grid; grid-template-columns: 214px minmax(0, 1fr); align-items: center;
   gap: 22px clamp(28px, 5vw, 76px); padding: 36px clamp(32px, 5vw, 72px);
-  border-radius: var(--radius-panel); background: var(--color-primary-soft);
+  border-radius: var(--radius-panel); background: var(--forest); color: var(--ink-on-forest);
+  outline: 1px solid #f5cd7954; outline-offset: -9px;
 }
-.book-detail-cover { grid-row: span 2; width: 100%; overflow: visible; background: none; box-shadow: var(--shadow-lg); }
-.book-detail-cover .book-cover { --cover-title-size: 15px; }
+.book-detail-cover { grid-row: span 2; width: 100%; overflow: visible; background: none; box-shadow: 6px 12px 26px -4px #031411a6, 1px 2px 4px #0004; }
+.book-detail-cover .book-cover { --cover-title-size: 18px; }
 .book-detail-summary { display: grid; align-self: end; gap: 10px; min-width: 0; }
 .book-detail-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.book-detail-genre { background: var(--color-surface); color: var(--color-text-2); white-space: normal; overflow-wrap: anywhere; }
+.book-detail-chips .tag { background: #ffffff1f; color: var(--ink-on-forest); }
+.book-detail-chips .book-detail-genre { background: none; border: 1px solid #f5cd7980; color: var(--honey); white-space: normal; overflow-wrap: anywhere; }
 .book-detail-summary h1 { margin: 0; font: 700 clamp(30px, 3.5vw, 42px)/1.4 var(--font-reading); letter-spacing: .03em; overflow-wrap: anywhere; text-wrap: balance; }
-.book-detail-author { margin: 0; color: var(--color-text-2); font-size: 16px; overflow-wrap: anywhere; }
-.book-detail-author a { color: var(--color-primary); font-weight: 700; text-decoration: none; }
+.book-detail-author { margin: 0; color: #c6ded0; font-size: 16px; overflow-wrap: anywhere; }
+.book-detail-author a, .book-detail-summary .catalog-work-tags a, .book-detail-facts a { color: var(--honey); font-weight: 700; text-decoration: none; }
 .book-detail-author a:hover, .book-detail-facts a:hover { text-decoration: underline; }
 .book-detail-info { display: grid; align-self: start; gap: 24px; min-width: 0; }
 .book-detail-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); max-width: 510px; margin: 0; }
-.book-detail-facts > div + div { padding-left: clamp(16px, 2vw, 32px); border-left: 1px solid var(--color-accent-200); }
-.book-detail-facts dt { margin-bottom: 4px; color: var(--color-muted); font-size: var(--text-sm); }
+.book-detail-facts > div + div { padding-left: clamp(16px, 2vw, 32px); border-left: 1px solid #ffffff30; }
+.book-detail-facts dt { margin-bottom: 4px; color: #c6ded0; font-size: var(--text-sm); }
 .book-detail-facts dd { margin: 0; font: 700 18px/1.45 var(--font-display); overflow-wrap: anywhere; }
 .book-detail-facts a { display: inline-flex; align-items: center; gap: 2px; min-height: var(--tap-min); margin-block: -9px; text-decoration: none; }
 .book-detail-facts .ui-icon { width: 16px; height: 16px; transform: rotate(90deg); }
@@ -32,13 +34,19 @@
 .book-detail-actions form { margin: 0; }
 .book-detail-actions .btn { max-width: 100%; white-space: normal; text-align: center; }
 
+.book-detail-actions .book-detail-start { background: var(--honey); color: var(--forest); border-color: transparent; }
+.book-detail-actions .book-detail-start:hover { background: #ffdf9e; }
+.book-detail-actions .btn-secondary { color: var(--ink-on-forest); border-color: #ffffff80; background: transparent; }
+.book-detail-actions .btn-secondary:is(:hover, [aria-pressed="true"]) { background: #ffffff1c; }
+.book-detail-hero :is(a, button):focus-visible { outline: 3px solid var(--honey); outline-offset: 3px; }
+
 /* — 簡介、目錄與右欄 — */
 .book-detail-sections { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 32px; }
 .book-detail-main { display: flex; flex: 999 1 560px; flex-direction: column; gap: 32px; min-width: 0; }
 .book-detail-aside { display: flex; flex: 1 1 300px; flex-direction: column; gap: 20px; min-width: 0; }
 .book-detail-sections h2 { margin: 0; font: 700 23px/1.45 var(--font-reading); letter-spacing: .03em; }
 .book-detail-synopsis { min-width: 0; }
-.book-detail-blurb { max-width: 40em; margin-top: 12px; color: var(--color-text-2); font-size: 17px; line-height: 1.9; overflow-wrap: anywhere; }
+.book-detail-blurb { max-width: 40em; margin-top: 12px; color: var(--color-text-2); font: 500 18px/2 var(--font-reading); overflow-wrap: anywhere; }
 .book-detail-blurb p { margin: 0; }
 .book-detail-blurb p + p { margin-top: 14px; }
 .book-detail-section-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
@@ -58,7 +66,7 @@
 .book-detail-author-card { flex-direction: row; align-items: center; gap: 14px; padding: 18px 20px; color: var(--color-text); text-decoration: none; }
 .book-detail-author-card:hover { border-color: var(--color-accent-200); color: var(--color-text); }
 .book-detail-author-card > .ui-icon { flex: none; color: var(--color-muted); }
-.book-detail-avatar { display: grid; place-items: center; flex: none; width: 52px; height: 52px; border-radius: 50%; background: var(--color-chip-bg); color: var(--color-chip-text); font-size: 20px; font-weight: 700; }
+.book-detail-avatar { display: grid; place-items: center; flex: none; width: 52px; height: 52px; border-radius: 50%; background: var(--forest); color: var(--honey); font: 700 21px/1.4 var(--font-reading); }
 .book-detail-author-copy { display: flex; flex: 1; flex-direction: column; min-width: 0; }
 .book-detail-author-copy strong { overflow: hidden; font-size: 16px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
 .book-detail-author-copy small { color: var(--color-muted); font-size: 13px; }
@@ -89,7 +97,7 @@
   .book-detail-blurb { font-size: 16px; }
 }
 @media (max-width: 480px) {
-  .book-detail-hero { padding: 18px 16px; }
+  .book-detail-hero { padding: 20px 16px; outline-offset: -6px; }
   .book-detail-actions { align-items: stretch; }
 }
 @media (max-width: 370px) {

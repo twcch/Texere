@@ -12,7 +12,7 @@
   /* 同一網址的寫入依序送出，避免較慢的舊請求覆蓋新值；不同網址維持並行。 */
   function inOrder(send) {
     var chains = new Map();
-    return function (method, url, data) {
+    function write(method, url, data) {
       var writing = (chains.get(url) || Promise.resolve()).catch(function () {}).then(function () {
         return send(method, url, data);
       });
@@ -20,7 +20,14 @@
       function clear() { if (chains.get(url) === writing) chains.delete(url); }
       writing.then(clear, clear);
       return writing;
+    }
+    // 解決衝突前先讓已入列的舊稿都收到衝突回應，避免它們獲得作者剛接受的新版本。
+    write.settled = function (url) {
+      var chain = chains.get(url);
+      if (!chain) return Promise.resolve();
+      return chain.catch(function () {}).then(function () { return write.settled(url); });
     };
+    return write;
   }
 
   function createCoordinator(client, options) {
@@ -81,6 +88,16 @@
       notify();
     }
 
+    // 作者採用了伺服器提供的值，舊稿不能再由 flush 排入重試。
+    function forget(url, field) {
+      [failed, latest].forEach(function (saves) {
+        saves.forEach(function (save, key) {
+          if (save.url === url && Object.prototype.hasOwnProperty.call(save.data, field)) saves.delete(key);
+        });
+      });
+      notify();
+    }
+
     function debounce(key, callback) {
       cancel(key);
       callbacks.set(key, callback);
@@ -133,7 +150,7 @@
       return flushing;
     }
 
-    return { request: request, debounce: debounce, cancel: cancel, flush: flush };
+    return { request: request, debounce: debounce, cancel: cancel, forget: forget, flush: flush };
   }
 
   return { createCoordinator: createCoordinator, inOrder: inOrder };

@@ -33,14 +33,14 @@ from payments.views import begin_checkout
 from .age_access import enforce_book_access, enforce_genre_access
 from .chapter_publication import PUBLISHED_CONTENT_FIELDS, as_published_chapter
 from .discovery import discovery_context
-from .homepage import home_collections
-from .journeys import TABS, home_journeys, workspace_destination
+from .homepage import home_collections, recommended_books
+from .journeys import TABS, home_journeys, workspace_position
 from .models import Book, Chapter, Genre
 from .navigation import journey_context
 from .navigation import reader_return_url as _reader_return_url
 from .publication import table_of_contents
 from .reader_library import reader_context
-from .studio_page import StudioPage, open_workspace
+from .studio_page import StudioPage, ensure_first_chapter, open_workspace
 from .utils import MAX_BLURB_CHARS, active_models, own_book
 
 # 新增作品表單的內容會暫存在瀏覽器。作品建立後，轉往工作台的網址帶著這個簽章，
@@ -55,7 +55,10 @@ def home(request):
     return render(
         request,
         "home.html",
-        {**home_collections(request.user), **home_journeys(request.user)},
+        {
+            **home_collections(request.user), **home_journeys(request.user),
+            "recommended_books": recommended_books(request.user),
+        },
     )
 
 
@@ -280,12 +283,17 @@ def studio(request, book_id, chapter_id=None):
     """
     book = own_book(request, book_id)
     draft_token = _completed_newbook_draft(request, book)
-    chapters = open_workspace(request, book)
     if chapter_id is None:
-        return redirect(_studio_entry_url(request, book, chapters, draft_token))
+        return redirect(_studio_entry_url(request, book, draft_token))
+    # 只在真正開啟章節時回收過期作業並比對全書的草稿與發布版。
+    chapters = open_workspace(request, book)
     chapter = next((c for c in chapters if c.pk == chapter_id), None)
     if chapter is None:
         raise Http404
+    try:
+        chapter.refresh_from_db(fields=["prompt", "content"], from_queryset=Chapter.objects.filter(book=book))
+    except Chapter.DoesNotExist:
+        raise Http404 from None
     return render(
         request,
         "studio.html",
@@ -296,16 +304,21 @@ def studio(request, book_id, chapter_id=None):
     )
 
 
-def _studio_entry_url(request, book, chapters, draft_token):
+def _studio_entry_url(request, book, draft_token):
     """沒指名章節時要轉去哪裡：上次停留的章節與分頁，網址上的 ?tab= 優先。"""
-    destination = workspace_destination(book, chapters)
+    chapter_id, tab = workspace_position(book)
+    if chapter_id is None:
+        chapter_id = ensure_first_chapter(request, book).pk
+    destination = reverse("books:studio_chapter", args=[book.pk, chapter_id])
+    params = {}
     if request.GET.get("tab") in TABS:
-        destination = destination.split("?", 1)[0] + "?" + urlencode({"tab": request.GET["tab"]})
+        params["tab"] = request.GET["tab"]
+    elif tab != "write":
+        params["tab"] = tab
     if draft_token:
         # 草稿訊號要跟著帶到章節頁，那一頁才會請瀏覽器清掉草稿。
-        signal = urlencode({"created_draft": request.GET["created_draft"]})
-        destination += ("&" if "?" in destination else "?") + signal
-    return destination
+        params["created_draft"] = request.GET["created_draft"]
+    return destination + "?" + urlencode(params) if params else destination
 
 
 def _support_pack_card(pack, user, now, payable):
@@ -354,7 +367,6 @@ def support_packs(request):
         {
             **task_return_context(request),
             "pack_cards": pack_cards,
-            "ecpay_is_stage": payable and ecpay.EcpayConfig.from_settings().is_stage,
             "rates": rates,
             "config": {"default_chapter_chars": config.default_chapter_chars},
         },

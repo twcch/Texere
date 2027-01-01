@@ -7,12 +7,15 @@ from django.db import DatabaseError
 from django.test import RequestFactory, TestCase
 from django.utils import timezone
 
+from accounts.models import CreditReservation
+from accounts.reservations import recover_expired
 from audit.models import AiCallLog
 from books.llm.contracts import LlmError
 from books.models import LlmModel
 from core.models import SiteConfiguration
 from core.streaming import event_stream_response
 from core.testing import keep_database_connection
+from core.texts import site_text
 
 from .models import RESPONSE_CLAIM_TIMEOUT, Conversation, Message
 from .responding import InsufficientCredits, ReplyBusy, prepare_reply
@@ -52,6 +55,59 @@ class ReplyLifecycleTests(TestCase):
         self.assert_released(100)
         self.assertFalse(self.conversation.messages.exists())
         self.assertEqual(self.conversation.title, "")
+        self.assertFalse(CreditReservation.objects.exists())
+
+    def test_unexpected_recorder_error_rolls_back_everything_before_handover(self):
+        with patch("chat.responding.start_call", side_effect=RuntimeError("recorder")):
+            with self.assertRaisesRegex(RuntimeError, "recorder"):
+                self.prepare()
+        self.assert_released(100)
+        self.assertFalse(self.conversation.messages.exists())
+        self.assertFalse(CreditReservation.objects.exists())
+
+    def test_abandoned_stream_recovery_only_removes_its_question_and_cannot_charge_later(self):
+        prior = self.conversation.messages.create(role=Message.Role.USER, content="前文")
+        with patch("chat.responding.llm.stream_chat", return_value=iter(["暫存片段"])):
+            reply = self.prepare()
+            next(reply)
+            hold = CreditReservation.objects.get()
+            self.assertEqual(hold.target_id, self.conversation.messages.last().pk)
+            with patch("chat.responding.timezone.now", return_value=hold.expires_at + timezone.timedelta(seconds=1)):
+                self.assertEqual(recover_expired(), (1, 10))
+                self.assertEqual(recover_expired(), (0, 0))
+                self.conversation.refresh_from_db()
+                self.assertIsNone(self.conversation.responding_at)
+                body = "".join(reply)
+            reply.close()
+        self.assertIn('"restore": "hello"', body)
+        self.assertIn('"balance": 100', body)
+        self.assertIn(site_text("gen.reservation_closed"), body)
+        self.assert_released(100)
+        self.assertEqual(self.conversation.messages.get(), prior)
+        self.assertFalse(self.user.transactions.exists())
+        hold.refresh_from_db()
+        self.assertEqual(hold.status, CreditReservation.Status.EXPIRED)
+
+    def test_active_stream_extends_both_deadlines_then_settles_once(self):
+        with patch("chat.responding.llm.stream_chat", return_value=iter(["第一段", "第二段"])):
+            reply = self.prepare()
+            hold = CreditReservation.objects.get()
+            original_deadline = hold.expires_at
+            next(reply)
+            later = original_deadline - timezone.timedelta(seconds=10)
+            with patch("chat.responding.timezone.now", return_value=later):
+                next(reply)
+            with patch("chat.responding.timezone.now", return_value=original_deadline + timezone.timedelta(seconds=1)):
+                self.assertEqual(recover_expired(), (0, 0))
+                with self.assertRaises(ReplyBusy):
+                    self.prepare()
+                reply.close()
+                reply.close()
+        hold.refresh_from_db()
+        self.assertGreater(hold.expires_at, original_deadline)
+        self.assertEqual((hold.status, hold.charged_credits), (CreditReservation.Status.SETTLED, 1))
+        self.assert_released(99)
+        self.assertEqual(self.user.transactions.get().delta, -1)
 
     def test_closing_unread_response_refunds_once_without_calling_provider(self):
         with patch("chat.responding.llm.stream_chat") as provider:

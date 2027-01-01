@@ -1,10 +1,14 @@
 #!/usr/bin/env bash
-# 使用 SQLite 線上備份取得一致的快照，完成後再以 integrity_check 驗證。
+# 每日封存 SQLite 線上快照與 media，核對每個檔案的 SHA-256 和資料庫完整性。
 # 每日備份只保留最近幾份；設定 TEXERE_BACKUP_BUCKET 時再上傳一份到 GCS，
 # 讓單台 VM 的磁碟損壞不會帶走所有資料。上傳用 VM 服務帳號的 metadata token 與 curl，不需安裝 gcloud。
 # 安裝位置：/usr/local/sbin/texere-backup（由 setup-server.sh 安裝），排程見 texere-backup.timer。
 # 用法：sudo texere-backup [--no-upload]
-#       sudo texere-backup --to 檔案    只匯出到指定檔案，不清理也不上傳；texere-deploy 在遷移前使用
+#       sudo texere-backup --archive 檔案.zip   手動完整備份，不清理也不上傳
+#       sudo texere-backup --to 檔案.sqlite3    只匯出 SQLite，不清理也不上傳；texere-deploy 在遷移前使用
+#       sudo texere-backup --verify 備份
+#       sudo texere-backup --drill [完整備份.zip]   預設演練回讀最近 48 小時內的最新每日備份
+#       sudo texere-backup --restore 備份 新目錄
 # 還原方式見 README〈部署〉。
 # 設定（/etc/texere/deploy.conf）：TEXERE_BACKUP_BUCKET、TEXERE_BACKUP_PREFIX（預設 texere）、
 # TEXERE_KEEP_DAILY_BACKUPS（預設 14）。
@@ -25,26 +29,38 @@ PYTHON=${TEXERE_BACKUP_PYTHON:-$ROOT/current/.venv/bin/python}
 step() { printf '==> %s\n' "$*"; }
 die() { printf '!!! %s\n' "$*" >&2; exit 1; }
 
-UPLOAD=1 OUTPUT=""
+HELPER="$(dirname "$0")/texere-sqlite.py"
+umask 077
+UPLOAD=1 OUTPUT="" MODE=""
 while (($#)); do
   case $1 in
     --no-upload) UPLOAD=0; shift ;;
-    --to) OUTPUT=${2:-}; [[ -n $OUTPUT ]] || die "--to 後面要接檔案路徑。"; shift 2 ;;
+    --to|--archive)
+      [[ -z $MODE && -n ${2:-} ]] || die "請指定一個備份模式與目標檔案。"
+      MODE=$1 OUTPUT=$2
+      shift 2 ;;
+    --drill)
+      [[ -z $MODE && $# -le 2 ]] || die "用法：texere-backup --drill [完整備份.zip]"
+      if [[ $# == 1 ]]; then
+        exec "$PYTHON" -I "$HELPER" drill-daily "$DEST"
+      fi
+      exec "$PYTHON" -I "$HELPER" drill "$2" ;;
+    --verify)
+      [[ -z $MODE && $# == 2 ]] || die "用法：texere-backup --verify 備份"
+      exec "$PYTHON" -I "$HELPER" verify "$2" ;;
+    --restore)
+      [[ -z $MODE && $# == 3 ]] || die "用法：texere-backup --restore 備份 新目錄"
+      export TEXERE_ROOT="$ROOT"
+      exec "$PYTHON" -I "$HELPER" restore "$2" "$3" ;;
     *) die "看不懂的參數：$1" ;;
   esac
 done
 
 [[ -r $ENV_FILE ]] || die "讀不到 $ENV_FILE。"
-HELPER="$(dirname "$0")/texere-sqlite.py"
-umask 077
-dump_database() {
-  "$PYTHON" -I "$HELPER" "$ROOT" "$ENV_FILE" "$1"
-}
-
-if [[ -n $OUTPUT ]]; then
-  dump_database "$OUTPUT"
-  exit 0
-fi
+case $MODE in
+  --to) exec "$PYTHON" -I "$HELPER" "$ROOT" "$ENV_FILE" "$OUTPUT" ;;
+  --archive) exec "$PYTHON" -I "$HELPER" archive "$ROOT" "$ENV_FILE" "$OUTPUT" ;;
+esac
 
 [[ $KEEP =~ ^[1-9][0-9]*$ ]] || die "TEXERE_KEEP_DAILY_BACKUPS 必須是正整數。"
 [[ -d $DEST ]] || install -d -m 700 "$DEST"
@@ -54,17 +70,17 @@ mkdir "$DEST/.lock" 2>/dev/null || die "另一個備份正在進行（$DEST/.loc
 LOCK="$DEST/.lock"
 trap 'rmdir "$LOCK" 2>/dev/null || true' EXIT
 
-NAME="db-$(date -u +%Y%m%dT%H%M%SZ).sqlite3"
+NAME="db-$(date -u +%Y%m%dT%H%M%SZ).zip"
 ARCHIVE="$DEST/$NAME"
-step "備份 SQLite → $ARCHIVE"
-TEXERE_DAILY_DIR="$DEST" dump_database "$ARCHIVE"
+step "備份 SQLite 與媒體 → $ARCHIVE"
+TEXERE_DAILY_DIR="$DEST" "$PYTHON" -I "$HELPER" archive "$ROOT" "$ENV_FILE" "$ARCHIVE"
 step "已完成備份與完整性檢查（$(du -h "$ARCHIVE" | cut -f1)）"
 
-# 只保留最近 KEEP 份；檔名以 UTC 時間開頭，排序即時間順序。
+# 新舊格式合併排序，只清理符合每日命名規則的項目。
 shopt -s nullglob
 ARCHIVES=()
-for path in "$DEST"/db-*.sqlite3; do
-  [[ ${path##*/} =~ ^db-[0-9]{8}T[0-9]{6}Z\.sqlite3$ ]] && ARCHIVES+=("$path")
+for path in "$DEST"/db-*; do
+  [[ -f $path && ! -L $path && ${path##*/} =~ ^db-[0-9]{8}T[0-9]{6}Z\.(sqlite3|zip)$ ]] && ARCHIVES+=("$path")
 done
 for ((i = 0; i < ${#ARCHIVES[@]} - KEEP; i++)); do
   rm -f "${ARCHIVES[i]}"
@@ -81,7 +97,7 @@ if [[ -n $BUCKET && $UPLOAD -eq 1 ]]; then
   ENCODED=$("$PYTHON" -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$OBJECT")
   curl -sf -o /dev/null -X POST \
     -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/octet-stream' \
-    --data-binary @"$ARCHIVE" \
+    --upload-file "$ARCHIVE" \
     "https://storage.googleapis.com/upload/storage/v1/b/$BUCKET/o?uploadType=media&name=$ENCODED" ||
     die "上傳失敗；本機備份 $ARCHIVE 已保留。請確認 bucket 名稱與服務帳號的 storage.objectCreator 權限。"
   step "異地備份完成。"

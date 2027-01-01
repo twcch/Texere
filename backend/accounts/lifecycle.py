@@ -51,6 +51,8 @@ def _prompt_details(owner) -> list[dict]:
 
 def _exported_book(book) -> dict:
     """一本作品連同它的設定、角色、道具、文風範本與全部章節（草稿也在內）。"""
+    people = {row.pk: row.name for row in book.characters.all()}
+    chapters = {row.pk: row.order for row in book.chapters.all()}
     return {
         "id": book.pk,
         "title": book.title,
@@ -61,6 +63,20 @@ def _exported_book(book) -> dict:
         "created_at": book.created_at,
         "updated_at": book.updated_at,
         "global_prompt": book.global_prompt,
+        "smart_context": book.smart_context,
+        "daily_goal": book.daily_goal,
+        "writing_days": [
+            {"date": day.date, "words": day.words, "goal": day.goal} for day in book.writing_days.all()
+        ],
+        "story_threads": [
+            {"text": row.text, "chapter": chapters.get(row.chapter_id), "resolved": row.resolved}
+            for row in book.threads.all()
+        ],
+        "character_links": [
+            {"source": row.name, "target": people[link.target_id], "label": link.label}
+            for row in book.characters.all() for link in row.outgoing_links.all() if link.target_id in people
+        ],
+        "story_reports": [run.report for run in book.story_runs.all() if run.report],
         "prompt_details": _prompt_details(book),
         "characters": [
             {
@@ -86,7 +102,7 @@ def _exported_book(book) -> dict:
         ],
         "chapters": [
             {
-                "order": row.order, "title": row.title, "status": row.status,
+                "order": row.order, "volume": row.volume, "title": row.title, "status": row.status,
                 "word_count": row.word_count, "prompt": row.prompt, "content": row.content,
                 "published_at": row.published_at, "published_title": row.published_title,
                 "published_content": row.published_content,
@@ -105,6 +121,7 @@ def _exported_books(user) -> list[dict]:
         .prefetch_related(
             "prompt_details", "chapters__prompt_details", "characters__prompt_details",
             "props__prompt_details", "style_samples",
+            "writing_days", "threads", "characters__outgoing_links", "story_runs",
         )
         .select_related("genre")
         .order_by("pk")

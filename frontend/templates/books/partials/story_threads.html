@@ -1,0 +1,30 @@
+{% load sitetext %}
+<div class="story-columns">
+  <section>
+    <h2>{% t "story.threads" %}</h2>
+    {% for thread in threads %}
+      <article class="story-row">
+        <div>
+          <small>{% if thread.resolved %}{% t "story.resolved" %}{% else %}{% t "story.open" %}{% endif %} ·
+          {% if thread.chapter %}<a href="{% url 'books:studio_chapter' book.pk thread.chapter.pk %}">{{ thread.chapter.display_no }} {{ thread.chapter.title }}</a>
+          {% else %}{% t "story.any" %}{% endif %}</small>
+          <p>{% if thread.resolved %}<s>{{ thread.text }}</s>{% else %}{{ thread.text }}{% endif %}</p>
+        </div>
+        <form method="post">{% csrf_token %}<input type="hidden" name="id" value="{{ thread.pk }}">
+          {% if thread.resolved %}<button class="btn btn-secondary" name="action" value="reopen">{% t "story.reopen" %}</button>
+          <button class="btn btn-ghost" name="action" value="remove">{% t "story.remove" %}</button>
+          {% else %}<button class="btn btn-secondary" name="action" value="resolve">{% t "story.resolve" %}</button>{% endif %}
+        </form>
+      </article>
+    {% empty %}<p>{% t "story.empty_threads" %}</p>{% endfor %}
+  </section>
+  <form method="post" class="story-panel story-stack" id="story-add">{% csrf_token %}
+    <input type="hidden" name="action" value="thread">
+    <label>{% t "story.thread_label" %}<textarea class="input" required name="text" rows="4" maxlength="400"></textarea></label>
+    <label>{% t "story.thread_chapter" %}<select name="chapter" class="input">
+      <option value="">{% t "story.any" %}</option>
+      {% for c in chapters %}<option value="{{ c.pk }}"{% if chapter_id == c.pk %} selected{% endif %}>{{ c.display_no }} {{ c.title }}</option>{% endfor %}
+    </select></label>
+    <button class="btn btn-primary" type="submit">{% t "story.add" %}</button>
+  </form>
+</div>

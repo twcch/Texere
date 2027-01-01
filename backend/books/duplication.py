@@ -8,6 +8,7 @@ from core.texts import site_text
 from .catalog_models import BookTagLink
 from .models import Book, Chapter
 from .sample_models import StyleSample
+from .story_models import CharacterLink, StoryThread
 
 CHARACTER_FIELDS = ("role", "name", "summary", "profile", "ai_notes", "sort_order")
 PROP_FIELDS = ("name", "summary", "profile", "sort_order")
@@ -72,6 +73,7 @@ def _copy_cast(relation, copied, fields, chapter_ids):
         for source, target in pairs for chapter in source.chapters.all()
         if chapter.pk in chapter_ids
     ])
+    return {source.pk: target.pk for source, target in pairs}
 
 
 def _read_source(book) -> list:
@@ -96,6 +98,8 @@ def _copy_book_row(book):
         genre_id=book.genre_id,
         blurb=book.blurb,
         global_prompt=book.global_prompt,
+        daily_goal=book.daily_goal,
+        smart_context=book.smart_context,
         default_model_id=book.default_model_id,
         is_public=False,
         is_finished=book.is_finished,
@@ -136,6 +140,7 @@ def _copy_chapters(chapters, copied) -> dict:
         Chapter(
             book=copied,
             order=chapter.order,
+            volume=chapter.volume,
             title=chapter.title,
             prompt=chapter.prompt,
             content=chapter.content,
@@ -160,6 +165,14 @@ def duplicate_book(book):
     _copy_tags(book, copied)
     _copy_style_samples(book, copied)
     chapter_ids = _copy_chapters(chapters, copied)
-    _copy_cast(book.characters, copied, CHARACTER_FIELDS, chapter_ids)
+    cast = _copy_cast(book.characters, copied, CHARACTER_FIELDS, chapter_ids)
     _copy_cast(book.props, copied, PROP_FIELDS, chapter_ids)
+    CharacterLink.objects.bulk_create([
+        CharacterLink(source_id=cast[link.source_id], target_id=cast[link.target_id], label=link.label)
+        for link in CharacterLink.objects.filter(source__book=book, target__book=book)
+    ])
+    StoryThread.objects.bulk_create([
+        StoryThread(book=copied, text=row.text, resolved=row.resolved, chapter_id=chapter_ids.get(row.chapter_id))
+        for row in book.threads.all()
+    ])
     return copied

@@ -15,7 +15,6 @@ from audit.services import set_audit_context
 from core.db_errors import is_lock_conflict
 from core.texts import site_text
 
-from .catalog_cache import bump_catalog_version
 from .catalog_models import MAX_BOOK_TAGS, BookTag, BookTagLink, normalize_tag_name
 from .models import Book
 from .utils import own_book
@@ -24,6 +23,19 @@ from .utils import own_book
 def normalize_tag_filter(raw):
     """搜尋名稱採與作者標籤相同的 Unicode／大小寫整理。"""
     return unicodedata.normalize("NFKC", str(raw)).strip().casefold()
+
+
+def public_book_cards(user):
+    """首頁與公開書櫃共用的書卡，作者只取公開署名、頭像及啟用狀態。"""
+    return (
+        Book.objects.listed_for(user).with_published_stats().with_discovery_date()
+        .select_related("owner", "genre").only(
+            "title", "blurb", "is_public", "is_finished", "created_at", "updated_at",
+            "default_cover_key", "cover_key", "cover_image",
+            "owner__username", "owner__pen_name", "owner__avatar", "owner__is_active",
+            "genre__name", "genre__is_age_restricted",
+        )
+    )
 
 
 def prefetch_public_tags(books, user):
@@ -36,7 +48,10 @@ def prefetch_public_tags(books, user):
             eligible.append(book)
         else:
             book.public_tag_links = []
-    public_books = Book.objects.for_age(user).filter(is_public=True, owner__is_active=True)
+    # 同樣限制權限子查詢的範圍，避免 SQLite 為每一頁先列舉全站公開作品。
+    public_books = Book.objects.for_age(user).filter(
+        pk__in=[book.pk for book in eligible], is_public=True, owner__is_active=True,
+    )
     links = BookTagLink.objects.filter(book_id__in=public_books.values("pk")).select_related("tag")
     prefetch_related_objects(eligible, Prefetch("tag_links", queryset=links, to_attr="public_tag_links"))
     return books
@@ -88,7 +103,6 @@ def edit_tags(request, book_id):
                 tags = [BookTag.objects.get_or_create(name=name)[0] for name in form.cleaned_data["tags"]]
                 book.tag_links.all().delete()
                 BookTagLink.objects.bulk_create([BookTagLink(book=book, tag=tag) for tag in tags])
-                bump_catalog_version()  # bulk_create 不發訊號
         except OperationalError as exc:
             if not is_lock_conflict(exc):
                 raise

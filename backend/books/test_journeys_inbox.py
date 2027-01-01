@@ -56,12 +56,43 @@ class JourneyInboxTests(TestCase):
         url = reverse("api:workspace_visit", args=[self.book.pk])
         response = self.client.post(url, {"chapter_id": self.second.pk, "tab": "characters"}, content_type="application/json")
         self.assertEqual(response.status_code, 200)
-        response = self.client.get(reverse("books:studio", args=[self.book.pk]))
+        entry = reverse("books:studio", args=[self.book.pk])
+        with CaptureQueriesContext(connection) as queries:
+            response = self.client.get(entry)
         self.assertEqual(response["Location"], reverse("books:studio_chapter", args=[self.book.pk, self.second.pk]) + "?tab=characters")
+        self.assertFalse(any('FROM "books_chapter"' in query["sql"] for query in queries))
+        self.assertEqual(
+            self.client.get(entry, {"tab": "settings"})["Location"],
+            reverse("books:studio_chapter", args=[self.book.pk, self.second.pk]) + "?tab=settings",
+        )
         self.assertEqual(list(self.book.chapters.values("id", "content", "prompt", "updated_at")), before)
         self.second.delete()
-        response = self.client.get(reverse("books:studio", args=[self.book.pk]))
-        self.assertIn(str(self.first.pk), response["Location"])
+        response = self.client.get(entry)
+        self.assertEqual(response["Location"], reverse("books:studio_chapter", args=[self.book.pk, self.first.pk]) + "?tab=characters")
+
+    def test_redirect_preserves_tab_when_recreating_the_first_chapter(self):
+        self.client.force_login(self.author)
+        WorkspaceVisit.objects.create(book=self.book, chapter=self.first, tab="props")
+        self.book.chapters.all().delete()
+        entry = reverse("books:studio", args=[self.book.pk])
+        response = self.client.get(entry, follow=True)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["active_tab"], "props")
+        self.assertEqual(self.book.chapters.get().order, 1)
+
+    def test_studio_recovers_expired_jobs_once_after_the_redirect(self):
+        self.client.force_login(self.author)
+        expired = timezone.now() - timedelta(minutes=12)
+        self.book.chapters.update(status=Chapter.Status.GENERATING, updated_at=expired, generation_token="舊作業")
+        Chapter.objects.filter(pk=self.first.pk).update(prior_status=Chapter.Status.DONE)
+        with patch("books.studio_page.recover_stale_idea_batches") as recover:
+            response = self.client.get(reverse("books:studio", args=[self.book.pk]), follow=True)
+        self.assertEqual(response.status_code, 200)
+        recover.assert_called_once_with(self.author)
+        self.assertEqual(
+            list(self.book.chapters.values_list("status", "generation_token")),
+            [(Chapter.Status.DONE, ""), (Chapter.Status.DRAFT, "")],
+        )
 
     def test_workspace_visit_rejects_other_owner_cross_book_tab_and_missing_csrf(self):
         url = reverse("api:workspace_visit", args=[self.book.pk])

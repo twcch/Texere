@@ -6,10 +6,14 @@ from django.core.cache import cache
 from django.db import DatabaseError
 from django.test import TestCase
 from django.urls import reverse
+from django.utils import timezone
 
-from accounts.models import User
+from accounts.models import CreditReservation, User
+from accounts.reservations import recover_expired
 from audit.models import AiCallLog
 from books.application.fill_targets import PromptFillTarget
+from books.experience_models import SettingChange
+from books.field_versions import field_versions
 from books.models import Book, Chapter, Character, LlmModel, Prop
 from books.utils import SUGGEST_ESTIMATE_CHARS, replace_prompt_details
 from core.models import SiteConfiguration
@@ -51,11 +55,11 @@ class PromptFillLifecycleTests(TestCase):
             replace_prompt_details(resource.prompt_details, [{"label": "作者欄位", "value": "保留原稿"}])
         self.client.force_login(self.user)
 
-    def fill(self, route, resource):
+    def fill(self, route, resource, **options):
         args = [self.book.pk] if resource is self.book else [self.book.pk, resource.pk]
         return self.client.post(
             reverse(f"api:{route}", args=args),
-            data=json.dumps({"instruction": "請補完", "labels": ["畫面欄位"], "values": ["尚未儲存"]}),
+            data=json.dumps({"instruction": "請補完", "labels": ["畫面欄位"], "values": ["尚未儲存"], **options}),
             content_type="application/json",
         )
 
@@ -73,6 +77,123 @@ class PromptFillLifecycleTests(TestCase):
             return raw
 
         return patch("books.services.complete_chat", side_effect=complete)
+
+    def test_stale_settings_fail_before_billing_and_provider(self):
+        with patch("books.services.complete_chat") as provider:
+            for route, resource, field, _ in self.targets:
+                with self.subTest(route=route):
+                    versions = field_versions(resource, ("prompt_details", field))
+                    resource.prompt_details.update(value="新的設定")
+                    response = self.fill(route, resource, expected_versions=versions)
+                    self.assertEqual(response.status_code, 409)
+                    error = response.json()["error"]
+                    self.assertEqual(error["code"], "field_conflict")
+                    self.assertEqual(error["current_values"]["prompt_details"][0]["value"], "新的設定")
+        provider.assert_not_called()
+        self.assertFalse(CreditReservation.objects.exists())
+        self.assertFalse(AiCallLog.objects.exists())
+
+    def test_settings_changed_while_waiting_are_preserved_and_refunded(self):
+        for route, resource, field, _ in self.targets:
+            with self.subTest(route=route):
+                def update_while_waiting(*args, **kwargs):
+                    type(resource).objects.filter(pk=resource.pk).update(**{field: "其他分頁"})
+                    return '{"supplement": "不能覆蓋"}'
+
+                with patch("books.services.complete_chat", side_effect=update_while_waiting):
+                    response = self.fill(route, resource)
+                self.assertEqual(response.status_code, 409)
+                self.assertEqual(response.json()["error"]["current_values"][field], "其他分頁")
+                self.assert_original(resource, field, "其他分頁")
+                self.user.refresh_from_db()
+                self.assertEqual(self.user.credits, 1000)
+        self.assertEqual(CreditReservation.objects.filter(status=CreditReservation.Status.REFUNDED).count(), 4)
+        self.assertFalse(self.user.transactions.exists())
+        self.assertFalse(SettingChange.objects.exists())
+
+    def test_versioned_fill_returns_only_versions_written_including_ai_naming(self):
+        route, resource, field, _ = self.targets[2]
+        resource.name = site_text("character.untitled")
+        resource.save(update_fields=["name"])
+        versions = field_versions(resource, ("prompt_details", field, "name", "summary"))
+        with self.provider_reply('{"name": "新名", "summary": "不應改寫摘要", "supplement": "新設定"}'):
+            response = self.fill(route, resource, expected_versions=versions)
+        self.assertEqual(response.status_code, 201)
+        resource.refresh_from_db()
+        written = field_versions(resource, ("prompt_details", field, "name"))
+        self.assertEqual(response.json()["field_versions"], written)
+        self.assertEqual(resource.summary, "作者角色摘要")
+        self.assertEqual(resource.name, "新名")
+
+    def test_cleared_summary_during_generation_is_neither_replaced_nor_charged(self):
+        route, resource, field, _ = self.targets[2]
+        versions = field_versions(resource, ("prompt_details", field, "name", "summary"))
+
+        def clear_summary(*args, **kwargs):
+            Character.objects.filter(pk=resource.pk).update(summary="")
+            return json.dumps({"summary": "新摘要" * 60, "supplement": "新設定"})
+
+        with patch("books.services.complete_chat", side_effect=clear_summary):
+            response = self.fill(route, resource, expected_versions=versions)
+        self.assertEqual(response.status_code, 201)
+        resource.refresh_from_db()
+        self.assertEqual(resource.summary, "")
+        self.assertNotIn("summary", response.json()["field_versions"])
+        self.assertEqual(self.user.transactions.get().delta, -1)
+
+    def test_timeout_recovery_while_waiting_prevents_late_write_or_second_refund(self):
+        route, resource, field, _ = self.targets[0]
+        before = getattr(resource, field)
+
+        def recover_while_waiting(*args, **kwargs):
+            hold = CreditReservation.objects.get()
+            CreditReservation.objects.update(expires_at=timezone.now())
+            self.assertEqual(recover_expired(), (1, hold.amount))
+            return '{"supplement": "已退還的結果"}'
+
+        with patch("books.services.complete_chat", side_effect=recover_while_waiting):
+            response = self.fill(route, resource)
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.json()["error"]["code"], "reservation_closed")
+        self.assertEqual(response.json()["error"]["message"], site_text("gen.reservation_closed"))
+        self.assertEqual(response.json()["error"]["balance"], 1000)
+        self.assert_original(resource, field, before)
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.credits, 1000)
+        self.assertFalse(self.user.transactions.exists())
+        self.assertFalse(SettingChange.objects.exists())
+        self.assertEqual(CreditReservation.objects.get().status, CreditReservation.Status.EXPIRED)
+
+    def test_owner_change_while_waiting_refunds_without_exposing_new_settings(self):
+        route, resource, _, _ = self.targets[1]
+        new_owner = User.objects.create_user(birth_date="1990-01-01", username="new-owner")
+
+        def transfer_book(*args, **kwargs):
+            Book.objects.filter(pk=self.book.pk).update(owner=new_owner)
+            Chapter.objects.filter(pk=resource.pk).update(prompt="新作者設定")
+            return '{"supplement": "舊作者的模型結果"}'
+
+        with patch("books.services.complete_chat", side_effect=transfer_book):
+            response = self.fill(route, resource)
+        self.assertEqual(response.status_code, 404)
+        self.assertNotIn("current_values", response.content.decode())
+        resource.refresh_from_db()
+        self.assertEqual(resource.prompt, "新作者設定")
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.credits, 1000)
+        self.assertFalse(self.user.transactions.exists())
+        self.assertEqual(CreditReservation.objects.get().status, CreditReservation.Status.REFUNDED)
+
+    def test_recorder_error_does_not_leave_an_open_reservation(self):
+        route, resource, field, _ = self.targets[0]
+        before = getattr(resource, field)
+        with patch("books.application.prompt_fill.start_call", side_effect=RuntimeError("recorder")):
+            with self.assertRaisesRegex(RuntimeError, "recorder"):
+                self.fill(route, resource)
+        self.assert_original(resource, field, before)
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.credits, 1000)
+        self.assertFalse(CreditReservation.objects.exists())
 
     def test_insufficient_balance_never_calls_the_provider_or_changes_content(self):
         self.user.credits = 0

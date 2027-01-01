@@ -1,7 +1,9 @@
 """以真實的 SQLite 鎖定與錯誤碼驗證重試判斷。"""
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 
+from django.contrib.auth.models import Group
 from django.db import OperationalError, connection, transaction
 from django.test import SimpleTestCase, TransactionTestCase
 
@@ -39,3 +41,20 @@ class RealLockTests(TransactionTestCase):
                 pool.submit(worker).result(timeout=5)
             self.assertTrue(is_lock_conflict(raised.exception))
             pool.submit(worker).result(timeout=5)
+
+    def test_wal_allows_commits_while_readers_keep_their_snapshot(self):
+        with connection.cursor() as cursor:
+            if "journal_mode=DELETE" in connection.settings_dict["OPTIONS"]["init_command"]:
+                self.skipTest("此環境已停用 WAL")
+            self.assertEqual(cursor.execute("PRAGMA journal_mode").fetchone(), ("wal",))
+            self.assertEqual(cursor.execute("PRAGMA synchronous").fetchone(), (2,))
+
+        with closing(sqlite3.connect(connection.settings_dict["NAME"])) as reader:
+            reader.execute("BEGIN")
+            query = "SELECT count(*) FROM auth_group"
+            before = reader.execute(query).fetchone()[0]
+            with transaction.atomic():
+                Group.objects.create(name="committed")
+            self.assertEqual(reader.execute(query).fetchone()[0], before)
+            reader.commit()
+            self.assertEqual(reader.execute(query).fetchone()[0], before + 1)

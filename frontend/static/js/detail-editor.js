@@ -99,6 +99,7 @@
         }) || null;
       }
       function flush() {
+        if (opts.changed) opts.changed();
         var over = overLimit();
         if (over) {
           if (options.onInvalid) options.onInvalid(opts.key, over);
@@ -181,6 +182,11 @@
           row.querySelector('[data-detail-label-input]').focus();
         }
       });
+      return function (save) {
+        clearUndo();
+        regrowDetails(block);
+        if (save) flush();
+      };
     }
 
     return {

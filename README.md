@@ -51,7 +51,9 @@ AI 逐章小說工坊。作者寫下世界觀、角色與每章提示，選一�
 
 需要 Python 3.13 和內建的 SQLite（含 JSON 支援）。只有跑前端測試時才需要 Node.js。
 
-新站執行 `migrate` 時會建立 `data/db.sqlite3`，資料庫與上傳檔都不進版控。已有 PostgreSQL 資料請先按[轉移步驟](#從-postgresql-轉移到-sqlite)操作。
+新站執行 `migrate` 時預設建立 `data/db.sqlite3`，資料庫與上傳檔都不進版控。已有 PostgreSQL 資料請先按[轉移步驟](#從-postgresql-轉移到-sqlite)操作。
+
+若專案在 Google Drive 或其他同步資料夾，請用 `TEXERE_SQLITE_PATH` 指向本機磁碟上的檔案。已有資料時，先做[備份與還原](#備份與還原)，核對還原結果後才切換路徑。請同步備份檔，勿讓同步程式合併正在使用的 SQLite、`-wal` 或 `-shm`。
 
 若轉移前開啟的終端機仍帶有 `TEXERE_DATABASE_URL`，可在該終端執行 `unset TEXERE_DATABASE_URL`。開發模式確認 SQLite 已有綴章的遷移紀錄、會員及作品資料表後，會提示並忽略舊網址。正式環境仍須移除舊設定才能啟動。
 
@@ -109,14 +111,17 @@ python manage.py runserver
 | 變數 | 說明 |
 | --- | --- |
 | `TEXERE_SQLITE_PATH` | SQLite 檔案的絕對路徑，預設 `data/db.sqlite3`。目錄必須可寫，禁止放入公開的 `media/` 或 `staticfiles/` |
+| `TEXERE_SQLITE_WAL` | 預設 `1`。使用 WAL 讓讀取快照和寫入並行，`0` 切回 DELETE。切換前請停止所有會開啟資料庫的服務與排程 |
 | `TEXERE_AI_MAX_CONCURRENT` | 全站同時進行的模型呼叫上限，預設 `12`，`0` 為不限 |
 | `TEXERE_AI_MAX_CONCURRENT_PER_USER` | 每位會員的上限，預設 `2`，`0` 為不限 |
 | `TEXERE_PUBLIC_BASE_URL` | 正式網站來源，用於 canonical、sitemap 與信件連結，不含路徑 |
 | `TEXERE_SEO_INDEXING_ENABLED` | 是否允許搜尋引擎收錄，預設 `1`，測試站請設 `0` |
 | `TEXERE_EMAIL_HOST` 等 `TEXERE_EMAIL_*` | SMTP 設定。正式環境未設定主機時不寄任何信，開發環境印在終端機 |
 | `DJANGO_ADMINS` | 伺服器錯誤通知的收件人，需同時設定 SMTP |
-| `TEXERE_CATALOG_CACHE_SECONDS` | 首頁作品集合的快取秒數，正式預設 `120`，開發預設 `0` |
+| `TEXERE_CATALOG_CACHE_SECONDS` | 首頁作品集合的快取秒數，正式預設 `120`，開發預設 `60`，`0` 停用 |
 | `TEXERE_AUDIT_LOG_READS`、`TEXERE_AUDIT_LOG_ANONYMOUS` | 是否記錄讀取類請求與匿名訪客，預設 `1` |
+| `TEXERE_AUDIT_BROWSE_SECONDS` | 一般瀏覽重複紀錄的間隔，預設 `60` 秒，`0` 逐筆記錄 |
+| `TEXERE_AI_LOG_CONTENT` | AI 呼叫紀錄預設保留原文，`0` 僅留狀態、用量與對象等資訊。全站設定可完全停用 AI 紀錄 |
 | `TEXERE_LOG_LEVEL` | 應用程式日誌等級，預設 `INFO`，輸出到 stderr |
 
 綠界的變數見[綠界金流](#綠界金流)。
@@ -142,7 +147,7 @@ frontend/
   static/        CSS、JavaScript、圖片（直接編輯，不需建置）
   tests/         前端測試（Node 內建 test runner）
 deploy/          VM 佈建、部署、備份腳本，systemd 與 nginx 設定
-data/            執行期資料：上傳檔、靜態檔產物、快取（不進版控，啟動時自動建立）
+data/            SQLite 預設位置、備份、上傳檔、靜態檔產物與快取（不進版控）
 ```
 
 `community`、`achievements`、`shop` 的 migration 仍在依賴圖裡，不能直接刪除目錄。
@@ -161,10 +166,28 @@ data/            執行期資料：上傳檔、靜態檔產物、快取（不進
 | 參考範文 | 希望模型模仿的文風範例 |
 | 全局設定 | 書名、分類、簡介、公開狀態、模型、全局提示、複製與刪除作品 |
 | 瀏覽全文 | 整本連讀 |
+| 長篇工具 | 故事檢查、伏筆簿、角色關係與寫作日曆 |
 
 另有前情摘要、AI 設定變更紀錄、作品標籤與作品封面等獨立頁面。
 
 全局、角色、物件、章節四處的提示都由「細項」（欄位名與內容）和「補充內容」組成。後台的「提示詞預設欄位」只是起手欄位，作者編輯過就以作者的為準。角色與物件可以勾選出現的章節，沒勾選代表全書都在。
+
+在「內文撰寫」按 `Ctrl / ⌘ + S` 儲存、`Ctrl / ⌘ + K` 搜尋章節。若瀏覽器攔截搜尋快捷鍵，可改用 `Alt + Shift + K`。按 `Alt + Shift + F` 進入專注寫作，`Esc` 退出，`Alt + Shift + ← / →` 切換章節。「管理章節」可按章名、章次或卷名篩選，選取多章後一次歸卷、移出分卷或調整順序。章節列表支援折疊分卷。
+
+#### 跨分頁存檔與復原
+
+- 工作台逐欄比對正文、章名、提示、作品設定、角色與物件。不同欄位可分別儲存。同一欄若已在另一分頁變更，會暫停寫入。按「查看差異」可選用伺服器稿或採用本機稿並儲存。預覽期間若再次有人改稿，儲存時會再檢查。版本紀錄仍可逐段比對歷史正文。
+- 章節、角色、物件排序及批次分卷也會檢查原本狀態。遇到衝突時請先存妥其他編輯，再重新載入並調整。參考範文遇到衝突會保留欄位輸入供複製，範文不寫入本機暫存。
+- 手動編輯的正文、章名、提示細項和設定文字預設在此瀏覽器暫存 24 小時，按帳號、作品、對象、欄位和分頁分開。斷線後回到工作台或原章節可逐筆比對並選擇是否採用。儲存成功清除對應暫存，過期資料在下次檢查時清除。公開狀態和預設模型等單選設定不會自動復原。
+- 暫存使用瀏覽器的 localStorage，不跨裝置同步。共用電腦建議從工作台的快捷鍵面板關閉，關閉會清除此帳號在這個瀏覽器的所有作品暫存。瀏覽器禁止寫入或空間不足時會顯示警告，離開前請確認已存到伺服器。
+
+### 長篇工具
+
+- **生成預覽**共用實際生成計畫，不呼叫模型也不扣款。可查看選用的角色、物件、範文標題與長度、前情摘要、伏筆、關係、基礎提示字元數和分項預扣上限。輸入字元數不等於供應商的 token 數，續寫與分段的提示會另加。
+- **智慧選取脈絡**預設關閉，按作品設定。開啟時保留主角、指定出場和本章點名的人物，沒有線索時回退到前四位可用角色。只使用正文仍相符的舊摘要，保留最新狀態，依本章標題、提示及正文開頭的連續兩字重合度選取過往事件。另附最多 8 條截至本章或未指定章節的待回收伏筆及 16 條人物關係。
+- **故事檢查**以選定章節、鄰章節錄、前情及相關設定查核人物、時地、物件與情節。超過 16,000 字的焦點章只取首尾。每部作品保留最近一次報告，待確認的線索可逐筆加入伏筆簿，再標記回收、重開或移除。這是模型建議，仍需作者核對。
+- **局部改寫**先在正文編輯區選取 1 至 3,000 字，選擇潤飾、擴寫、縮寫或指定語氣。送出選段以及前後各最多 500 字。取得建議後先看差異，點選套用才會改稿。建議不另外存進報告，請在關閉視窗前完成取捨。
+- **角色關係**可建立有方向的關係，點選人物查看出場設定、角色進程註記與有效摘要中的狀態。**寫作日曆**記錄啟用後手動存稿增加的字數，刪字不倒扣，版本還原與整章生成不計入。每日目標預設 1,000 字，變更後從當天起生效。
 
 ### 草稿與發布
 
@@ -231,7 +254,11 @@ credit 有三個來源：註冊贈額（預設 300）、免費禮包、以現金
 - 角色註記或前情摘要失敗，只退回該項預扣，不影響正文
 - 同時呼叫數超過上限時回 `429`，不會扣款
 
-帳本操作集中在 [billing.py](backend/accounts/billing.py)，新增付費功能請沿用「預扣、呼叫、結算」的流程。
+章節生成、角色註記、前情摘要、提示補完與對話的預扣會留下[預扣紀錄](backend/accounts/reservations.py)。正文和後續兩個步驟各自結算，儲存結果與實扣在同一筆交易提交。串流有進度會延長期限。若程序突然中斷，10 分鐘未續期且尚未結算的預扣可回收。構想建議沿用原有的 15 分鐘批次收據。逾時回收與實際結算只會成功一次，已提交的正文及費用會保留。
+
+回到工作台、書櫃或查看點數等操作會回收本人的逾時預扣。管理員可在後台「點數預扣」查閱各步驟，或使用 `python backend/manage.py recover_credit_reservations --dry-run` 預覽全站可退筆數及金額。正式站排程與手動回收見[營運手冊](deploy/OPERATIONS.md)。
+
+故事檢查與局部改寫採用限價報價。前者以 2,400 字估價，後者以選段字元數的兩倍估價，最低以 200 字估算。報價免費，10 分鐘有效。確認後才呼叫模型，取得有效建議就按輸出字數計費，最高為報價金額。套用與否不影響費用。模型失敗、稿件衝突或重送已結算的報價不會再次收費。這兩項工具在回覆有效後才於同一筆 SQLite 交易扣款、記帳並更新操作識別。帳本操作集中在 [billing.py](backend/accounts/billing.py)。
 
 ## 綠界金流
 
@@ -275,8 +302,12 @@ python manage.py reconcile_payment_orders             # 補查最近 72 小時�
 
 ## 閱讀端
 
+- **沉浸閱讀**支援瀏覽器全螢幕，無法進入全螢幕時會隱藏導覽列。手機在正文向左滑讀下一章，向右滑回上一章。同步失敗可手動重試，有版本差異時可選擇裝置或帳號進度。
+- **首頁**可回到上次編輯或閱讀的章節。個人推薦以最近閱讀、收藏及追蹤為依據，只列出有權閱讀的公開作品。
+- **首頁快取**按年齡權限分組，同一行程每組只讓一個請求重建。只快取作品 ID 與分類計數，每次顯示都會重查公開狀態和閱讀權限。排程等其他行程發布的作品，在快取到期後首次讀取時更新
+- **進度同步**首次 GET 取得可閱讀的章節清單與目前進度。後續 PUT 只回傳 `progress`，內含目前章節、閱讀比例、時間與續讀網址
 - **公開書櫃**：依分類、標籤、連載狀態篩選，依更新時間、建立時間或字數排序。只列出已公開且有已發布章節的作品
-- **搜尋**：直接在資料表比對書名、簡介、作者與標籤，不分英文大小寫
+- **搜尋**支援中文單字、空格分隔的多詞交集及相關度排序。以 SQLite 原生比對書名、簡介、作者、分類及標籤，最多分成六組。書櫃可切換格狀、清單、緊湊檢視，顯示偏好保存在瀏覽器。
 - **會員功能**：收藏、跨裝置續讀、書單（每份最多 100 部，可公開分享）、追蹤作者與更新通知
 - **封面**：24 款內建插畫隨機分配，也可以上傳 JPEG、PNG 或 WebP（3 MB 以內，至少 300×450）
 - **SEO**：`/robots.txt`、`/sitemap.xml`、canonical、Open Graph 與 JSON-LD。本機來源不開放收錄
@@ -326,7 +357,8 @@ python manage.py reconcile_payment_orders             # 補查最近 72 小時�
 ### 稽核與隱私
 
 - **使用者活動紀錄**只記錄操作脈絡，不存密碼、Email、提示詞與正文，IP 只保留網段。預設保留 180 天
-- **AI 呼叫記錄鏈**保存完整提示詞與模型輸出，**包含會員的創作內容**，因此限 superuser 查看。預設保留 90 天，可在全站設定關閉
+- 同一訪客在短時間重複讀取同一頁時，只保留第一次成功的瀏覽紀錄，每次請求仍有獨立的 `X-Request-ID`。僅針對首頁、書櫃、閱讀頁及部分常用查詢。帶參數的查詢、登入、管理、修改、付款及錯誤都不參與合併
+- **AI 呼叫記錄鏈**預設保存提示詞與模型輸出，**包含會員的創作內容**，限 superuser 查看。可在全站設定關閉或調整保存天數，預設 90 天。設 `TEXERE_AI_LOG_CONTENT=0` 後，新紀錄省略提示與回應原文、請求參數、對象標題與錯誤訊息，仍保留模型、會員與對象 ID、耗時、狀態、字數、用量與計費。既有紀錄不會因此被改寫
 
 ### 維護模式
 
@@ -346,6 +378,7 @@ python manage.py reconcile_payment_orders             # 補查最近 72 小時�
 | `/support-packs/` | 購買 credit |
 | `/my/books/` | 我的書櫃 |
 | `/my/books/<id>/` | 工作台 |
+| `/my/books/<id>/story/` | 限作者的長篇工具 |
 | `/my/reading/`、`/my/reading-lists/`、`/my/inbox/` | 閱讀書櫃、書單、更新通知 |
 | `/my/account/` | 會員中心 |
 | `/healthz` | 健康檢查，正常回 200，異常回 503 |
@@ -357,6 +390,9 @@ JSON 與 SSE API 都在 `/api/` 底下，完整清單見 [api_urls.py](backend/c
 | `PATCH`、`DELETE /api/books/<id>/` | 更新或刪除作品 |
 | `POST /api/books/<id>/duplicate/` | 複製作品 |
 | `POST /api/books/<id>/chapters/` | 新增章節 |
+| `POST /api/books/<id>/chapters/volumes/` | 批次設定分卷 |
+| `POST /api/books/<id>/chapters/<id>/preview/` | 預覽當次章節生成的資料與費用 |
+| `POST /api/books/<id>/chapters/<id>/assist/` | 故事檢查或局部改寫。先取得報價，再附上同一份輸入和 `quote` 確認 |
 | `PATCH`、`DELETE /api/books/<id>/chapters/<id>/` | 更新或刪除章節 |
 | `POST /api/books/<id>/chapters/<id>/generations/` | 生成章節（SSE），`mode` 為 `rewrite` 或 `expand` |
 | `GET`、`POST /api/books/<id>/chapters/<id>/publication/` | 預覽、發布、排程與取消排程 |
@@ -374,6 +410,16 @@ JSON 與 SSE API 都在 `/api/` 底下，完整清單見 [api_urls.py](backend/c
 常見狀態碼：`402` 餘額不足、`404` 不存在或非本人資源、`409` 生成中或版本衝突、`429` 同時呼叫數已滿、`502` 模型錯誤。
 
 ## 測試與檢查
+
+從專案根目錄執行 `bash deploy/checks` 可跑與 CI 相同的 Ruff、Django、Node 及 shell 語法檢查。可設定 `TEXERE_CHECK_PYTHON` 指向已安裝開發相依套件的 Python。推送前檢查的本機啟用方式見 [營運手冊](deploy/OPERATIONS.md)。
+
+瀏覽器驗證使用臨時 SQLite 與測試帳號，在本機連接隨機連接埠，AI 使用模擬回覆。可用以下指令跑過登入、建書、分卷、存檔、改寫、故事檢查、搜尋及手機閱讀流程。
+
+```bash
+npm install --no-save playwright@1.56.1
+npx playwright install chromium
+python frontend/e2e/smoke.py
+```
 
 在專案根目錄執行：
 
@@ -397,6 +443,8 @@ node --test frontend/tests/*.test.cjs
 - 登錄的文案 key 必須有程式或模板讀取，否則 `core.test_site_texts` 會失敗
 
 ## 部署
+
+推送及 Pull Request 會觸發 GitHub Actions。正式部署預設關閉，啟用條件、VM 升級方式、告警門檻和排程驗證見 [自動檢查、部署與營運監測](deploy/OPERATIONS.md)。既有主機需重新安裝部署腳本及 systemd 單元才會套用新排程。
 
 `deploy/` 使用單台 Ubuntu VM、SQLite、nginx、gunicorn 與 Let's Encrypt IP 憑證，推送 `main` 就會觸發上線。
 
@@ -430,12 +478,12 @@ texere-manage createsuperuser
 | `/srv/texere/current` | 目前上線的版本 |
 | `/srv/texere/shared/data/` | 各版本共用的 `db.sqlite3`、上傳檔與靜態檔 |
 | `/srv/texere/shared/backups/` | 部署前的資料庫備份，保留最近 10 份 |
-| `/srv/texere/shared/backups/daily/` | 每日資料庫備份，保留最近 14 份 |
+| `/srv/texere/shared/backups/daily/` | 每日 SQLite 與媒體備份，新舊格式合計保留最近 14 份 |
 
 ```bash
 texere-manage <指令>              # 以正式環境執行 manage.py
 sudo texere-deploy <提交或分支>    # 部署指定版本
-sudo texere-backup                # 立即備份資料庫
+sudo texere-backup                # 立即備份資料庫與媒體，套用每日保留與上傳設定
 sudo systemctl restart texere     # 修改環境變數後重啟
 journalctl -u texere -f           # 查看日誌
 ```
@@ -445,37 +493,65 @@ journalctl -u texere -f           # 查看日誌
 | 時間（台灣） | 工作 |
 | --- | --- |
 | 每 2 分鐘 | 發布到期的排程章節 |
-| 每天 03:30 | 備份資料庫 |
+| 每 15 分鐘 | 已啟用正式金流的網站核對綠界訂單 |
+| 每小時 05、20、35、50 分 | 檢查 AI 延遲與失敗率、點數、SQLite 鎖定與營運指標。通知需設定 SMTP 與管理員信箱 |
+| 每週日 04:50 | 在暫存目錄還原最新完整備份並核對資料表與媒體 |
+| 每天 03:30 起，隨機延後最多 20 分鐘 | 備份 SQLite、封面與頭像 |
 | 每天 04:30 | 清除超過保留天數的 AI 與活動紀錄，以及過期的登入工作階段 |
 | 每天 09:00 | 寄送更新摘要信，需設定 SMTP |
 
 ### 備份與還原
 
-部署與每日備份都用 SQLite 線上備份 API 產生獨立的 `.sqlite3` 檔案，通過 `PRAGMA integrity_check` 才保留。設定 `/etc/texere/deploy.conf` 的 `TEXERE_BACKUP_BUCKET` 後，每日備份另上傳 GCS。請分開備份 `shared/data/media/` 的封面與頭像，限制所有備份的存取權。舊版 `.dump` 檔需用 PostgreSQL 的 `pg_restore` 還原。
+完整備份將 SQLite 線上快照、`media/` 及檔案清單存成一份 ZIP。工具重新開啟成品，檢查 SQLite 完整性與外鍵，並核對每個檔案的大小和 SHA-256。媒體與資料庫的取樣時間可能不同。發現資料庫引用的封面或頭像缺失時，工具會警告並保留其餘資料。請先排查缺圖再切換。
 
-還原時先暫停所有寫入與排程，另外保留目前資料。以下使用預設路徑，先將 `snapshot` 換成要還原的檔案，逐步確認無誤再啟動。
+**本機使用**。從專案根目錄執行，預設備份放在 `data/backups/site/`。可用 `--output` 指定現有目錄中的新檔名。驗證和解開不會覆寫網站，還原目標必須尚不存在。
 
 ```bash
-snapshot=/srv/texere/shared/backups/daily/檔名.sqlite3
-db=/srv/texere/shared/data/db.sqlite3
-sudo sqlite3 -readonly "$snapshot" 'PRAGMA integrity_check; PRAGMA foreign_key_check;'
-# 應只印出 ok
+python backend/manage.py backup_site
+python backend/manage.py backup_site --verify data/backups/site/檔名.zip
+python backend/manage.py backup_site --restore data/backups/site/檔名.zip /tmp/texere-restore
+```
+
+停機後，可將 `TEXERE_SQLITE_PATH` 設為新位置的 `db.sqlite3` 絕對路徑，另將還原的 `media/` 放回 `data/media/`。先保留原檔及其交易日誌，避免新資料庫與舊日誌混用。請先核對資料與圖片，再恢復服務。
+
+**正式站**每天備份一次，設定 `/etc/texere/deploy.conf` 的 `TEXERE_BACKUP_BUCKET` 後另上傳 GCS。部署前的快照仍為單一 SQLite 檔。手動 `--archive` 會略過保留輪替及上傳。更新部署腳本後請依首次佈建說明重跑 `setup-server.sh`，讓服務與備份工具一併更新。
+
+```bash
+sudo texere-backup --archive /srv/texere/shared/backups/manual-$(date +%s).zip
+snapshot=/srv/texere/shared/backups/daily/檔名.zip
+stage=/srv/texere/shared/backups/restore-$(date +%s)
+sudo texere-backup --verify "$snapshot"
+sudo texere-backup --restore "$snapshot" "$stage"
+```
+
+人工核對後再執行下列切換流程。以下使用預設資料路徑及完整 ZIP。中途有錯請停止操作並保留舊檔，查明原因後再啟動服務。
+
+```bash
+data=/srv/texere/shared/data
 sudo systemctl stop texere-{purge-ai-logs,backup,digest,publish-scheduled}.timer
 sudo systemctl stop texere texere-{purge-ai-logs,backup,digest,publish-scheduled}.service
-sudo texere-backup --to "/srv/texere/shared/backups/before-restore-$(date +%s).sqlite3"
-sudo sqlite3 "$db" ".restore '$snapshot'"
-sudo chown texere:texere "$db"
-sudo chmod 600 "$db"
+sudo texere-backup --archive "/srv/texere/shared/backups/before-restore-$(date +%s).zip"
+sudo mkdir -m 700 "$stage/previous"
+for file in db.sqlite3 db.sqlite3-wal db.sqlite3-shm db.sqlite3-journal media; do
+  if sudo test -e "$data/$file"; then sudo mv "$data/$file" "$stage/previous/"; fi
+done
+sudo install -m 600 -o texere -g texere "$stage/db.sqlite3" "$data/db.sqlite3"
+sudo chown -R texere:texere "$stage/media"
+sudo find "$stage/media" -type d -exec chmod 755 {} +
+sudo find "$stage/media" -type f -exec chmod 644 {} +
+sudo mv "$stage/media" "$data/media"
 texere-manage migrate --noinput
 texere-manage check
 sudo systemctl start texere
 sudo systemctl start texere-{purge-ai-logs,backup,digest,publish-scheduled}.timer
 ```
 
+舊版 `.sqlite3` 可用同一指令驗證與解開，但只含資料庫，請保留現有媒體。PostgreSQL `.dump` 需用 `pg_restore` 還原。封存檔未加密，含帳號、作品及站台設定，請限制存取並另行保管環境設定。
+
 ### 注意事項
 
 - gunicorn 固定使用 1 個程序、16 條執行緒。AI 並行名額、登入節流與設定快取都存在程序記憶體，增加程序數前要先改成共用後端
-- SQLite 每次只允許一筆寫入交易。程式使用 `BEGIN IMMEDIATE`，最多等候 20 秒取得寫入權。外部 API 請求應在交易外進行。
+- SQLite 使用 WAL 和 `synchronous=FULL`，仍然每次只允許一筆寫入交易。程式使用 `BEGIN IMMEDIATE`，最多等候 20 秒取得寫入權。外部 API 請求應在交易外進行。
 - 資料庫放在本機磁碟，避免多台機器同時寫入或透過同步軟體合併資料庫。正式站若移到 `shared/data/` 之外，須調整服務帳號權限與 systemd 的 `ReadWritePaths`。
 
 ## 從 PostgreSQL 轉移到 SQLite

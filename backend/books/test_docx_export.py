@@ -1,16 +1,44 @@
 """Word 稿件的可編輯文字、有效封裝與作者授權邊界。"""
 from io import BytesIO
+from unittest.mock import patch
 from urllib.parse import unquote
 from xml.etree import ElementTree
 from zipfile import ZipFile
 
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
-from django.test import TestCase
+from django.db import connection
+from django.test import TestCase, TransactionTestCase
 from django.urls import reverse
 
-from .manuscript_docx import DOCX_TYPE, WORD_NS, docx_manuscript
+from .manuscript_docx import DOCX_TYPE, WORD_NS, _document, docx_manuscript
 from .models import Book, Chapter, Genre
+
+
+class ExportTransactionTests(TransactionTestCase):
+    def test_docx_rendering_releases_the_write_lock_and_keeps_the_snapshot(self):
+        cache.clear()
+        self.addCleanup(cache.clear)
+        author = get_user_model().objects.create_user(username="export-snapshot", birth_date="1990-01-01")
+        book = Book.objects.create(owner=author, title="匯出前的書名")
+        chapter = Chapter.objects.create(book=book, title="第一章", content="匯出前的內容")
+        self.client.force_login(author)
+
+        def render(snapshot, chapters):
+            self.assertFalse(connection.in_atomic_block)
+            Book.objects.filter(pk=book.pk).update(title="匯出中的新書名")
+            Chapter.objects.filter(pk=chapter.pk).update(content="匯出中的新內容")
+            return _document(snapshot, chapters)
+
+        with patch("books.manuscript_docx._document", side_effect=render) as document:
+            response = self.client.get(reverse("books:export_book", args=[book.pk]), {"format": "docx"})
+        document.assert_called_once()
+        self.assertEqual(response.status_code, 200)
+        with ZipFile(BytesIO(response.content)) as package:
+            xml = package.read("word/document.xml").decode()
+        self.assertIn(book.title, xml)
+        self.assertIn(chapter.content, xml)
+        self.assertNotIn("匯出中的", xml)
 
 
 class DocxExportTests(TestCase):

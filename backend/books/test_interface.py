@@ -43,6 +43,7 @@ class LibraryDiscoveryTests(TestCase):
         self.assertEqual(list(response.context["books"]), [self.finished])
         self.assertFalse(response.context["ordering_enabled"])
         self.assertContains(response, 'data-ordering-enabled="false"')
+        self.assertContains(response, "data-shelf-layout")
         self.assertNotContains(response, "data-book-move=")
         self.assertContains(response, 'value="星河"')
         self.assertNotContains(response, self.private.title)
@@ -76,6 +77,11 @@ class LibraryDiscoveryTests(TestCase):
         response = self.client.get(reverse("books:my_books"), {"state": "unknown"})
         self.assertEqual(set(response.context["books"]), {self.first, self.finished})
         self.assertTrue(response.context["ordering_enabled"])
+        self.assertContains(response, 'data-shelf-scope="author"')
+        self.assertContains(response, 'aria-controls="shelf-results"', count=3)
+        self.assertContains(response, 'id="shelf-results"', count=1)
+        self.assertContains(response, 'data-book-item=', count=2)
+        self.assertContains(response, 'data-book-grip', count=2)
         self.assertContains(response, 'data-book-move="up"')
         self.assertContains(response, 'data-book-move="down"')
 
@@ -85,6 +91,7 @@ class LibraryDiscoveryTests(TestCase):
         self.assertEqual(list(response.context["books"]), [])
         self.assertContains(response, "&lt;script&gt;")
         self.assertNotContains(response, '<script>alert("x")</script>')
+        self.assertNotContains(response, "data-shelf-layout")
         self.assertNotContains(response, "data-book-move=")
 
     def test_resume_is_the_authors_most_recent_work_and_absent_for_anonymous_visitors(self):

@@ -40,7 +40,7 @@ class GenerationMode:
     def target_chars(self, config: SiteConfiguration, chapter: Chapter) -> int:
         raise NotImplementedError
 
-    def messages(self, plan: "GenerationPlan") -> list[dict]:
+    def messages(self, plan: "GenerationPlan", sources=None) -> list[dict]:
         raise NotImplementedError
 
 
@@ -54,10 +54,10 @@ class Rewrite(GenerationMode):
     def target_chars(self, config, chapter):
         return config.default_chapter_chars
 
-    def messages(self, plan):
+    def messages(self, plan, sources=None):
         return services.generation_messages(
             plan.book, plan.chapter, plan.target_chars, plan.extra_prompt,
-            character_blocks=plan.character_blocks,
+            character_blocks=plan.character_blocks, sources=sources,
         )
 
 
@@ -74,10 +74,10 @@ class Expand(GenerationMode):
     def target_chars(self, config, chapter):
         return expansion_target_chars(config.default_chapter_chars, chapter.content)
 
-    def messages(self, plan):
+    def messages(self, plan, sources=None):
         return services.expansion_messages(
             plan.book, plan.chapter, plan.target_chars, plan.extra_prompt,
-            character_blocks=plan.character_blocks,
+            character_blocks=plan.character_blocks, sources=sources,
         )
 
 
@@ -168,8 +168,8 @@ class GenerationPlan:
             "character_ai_notes_estimated_credits": self.estimates.notes,
         }
 
-    def brief(self) -> WritingBrief:
-        messages = self.mode.messages(self)
+    def brief(self, *, sources=None) -> WritingBrief:
+        messages = self.mode.messages(self, sources=sources)
         # 重寫本章且本章提示有夠多「節拍」時，依節拍分段生成（每段一次呼叫），取代未達字數的自動續寫。
         label, segments = beat_segment_plan(
             self.chapter.prompt_details.all(), self.mode.name, self.target_chars,
@@ -177,7 +177,7 @@ class GenerationPlan:
         return WritingBrief(messages, BeatPlan(label, tuple(segments)))
 
 
-def plan_generation(request, chapter: Chapter) -> GenerationPlan:
+def plan_generation(request, chapter: Chapter, *, preview=False) -> GenerationPlan:
     """依請求內容決定這一次怎麼寫、預扣多少；不能生成時擲出 GenerationRejected。"""
     book = chapter.book
     adult = genre_is_restricted(book.genre)
@@ -185,7 +185,7 @@ def plan_generation(request, chapter: Chapter) -> GenerationPlan:
     model = suggest_model_for(book)
     if model is None:
         raise GenerationRejected("no_model", site_text("errors.no_model"))
-    if not config.openrouter_api_key:
+    if not preview and not config.openrouter_api_key:
         raise GenerationRejected("no_api_key", site_text("errors.no_api_key"))
     # 有模型也有金鑰才讀請求本文。
     data = json_body(request)

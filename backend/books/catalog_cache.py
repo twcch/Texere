@@ -1,8 +1,8 @@
 """首頁集合的版本化快取。
 
 只快取作品 ID 與計數的快照，不快取 Book 物件：讀取時以當下的公開、作者啟用與年齡條件重新查出作品，
-快取過期前失去資格的作品就不會出現。任何會改變目錄的寫入（作品、章節發布、標籤、分類、會員）
-都讓版本號 +1，舊快照自然失效；TTL（settings.CATALOG_CACHE_SECONDS）只是兜底。
+快取過期前失去資格的作品就不會出現。作品、章節發布、分類與會員啟用狀態的變動會更新本行程的版本號。
+其他行程（如排程發布）的變動會在 TTL（settings.CATALOG_CACHE_SECONDS）到期後的首次讀取時反映。
 """
 from time import time_ns
 
@@ -15,6 +15,11 @@ VERSION_KEY = "books.catalog.version"
 
 def cache_seconds() -> int:
     return int(getattr(settings, "CATALOG_CACHE_SECONDS", 0) or 0)
+
+
+def snapshots_enabled() -> bool:
+    """交易內的讀取可能看到未提交資料，必須完全略過共用快照。"""
+    return cache_seconds() > 0 and not connections[DEFAULT_DB_ALIAS].in_atomic_block
 
 
 def catalog_version() -> int:
@@ -47,12 +52,12 @@ def _key(name: str, version=None) -> str:
 
 def get_snapshot(name: str, *, version=None):
     """快取停用（秒數 0）時一律回 None，讓呼叫端走原本的完整查詢。"""
-    if cache_seconds() <= 0 or connections[DEFAULT_DB_ALIAS].in_atomic_block:
+    if not snapshots_enabled():
         return None
     return cache.get(_key(name, version))
 
 
 def set_snapshot(name: str, value, *, version=None) -> None:
-    if cache_seconds() <= 0 or connections[DEFAULT_DB_ALIAS].in_atomic_block:
+    if not snapshots_enabled():
         return
     cache.set(_key(name, version), value, cache_seconds())

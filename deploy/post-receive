@@ -8,7 +8,10 @@ while read -r _old new ref; do
     echo "main 已被刪除，略過部署。"
     continue
   fi
-  if ! sudo -n /usr/local/sbin/texere-deploy "$new"; then
+  if sudo -n /usr/local/sbin/texere-deploy "$new"; then
+    # post-receive 的失敗不會使 git push 失敗。CI 必須收到本次提交的上線確認。
+    echo "TEXERE_DEPLOYED=$new"
+  else
     echo "!!! 部署失敗，正在服務的版本沒有變動。修正後重新推送，或在伺服器執行 sudo texere-deploy。"
   fi
 done

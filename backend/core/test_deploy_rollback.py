@@ -16,6 +16,74 @@ def script_step(number: int) -> str:
     return script.split(f"\n# {number}. ", 1)[1].split(f"\n# {number + 1}. ", 1)[0].split("\n", 1)[1]
 
 
+class DeployGateTests(SimpleTestCase):
+    def test_optional_hook_checks_each_pushed_commit_once_and_propagates_errors(self):
+        with tempfile.TemporaryDirectory(prefix="texere-hook-test-") as directory:
+            project = Path(directory)
+            (project / ".githooks").mkdir()
+            (project / "deploy").mkdir()
+            hook = settings.PROJECT_ROOT / ".githooks/pre-push"
+            (project / ".githooks/pre-push").write_bytes(hook.read_bytes())
+            (project / "deploy/checks").write_text(r'''
+set -eu
+[[ ! -e "$1/.env" && ! -e "$1/data" && $(cat "$1/fixture") == staged ]]
+echo snapshot-checked
+exit "$CHECK_STATUS"
+''')
+            env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+            env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+            setup = subprocess.run(["bash", "-c", r'''
+set -eu
+git init -q
+mkdir data
+touch .env data/ignored
+echo staged >fixture
+git add -f .env data/ignored fixture
+git -c user.name=test -c user.email=test@example.invalid commit -q -m fixture
+echo unstaged >fixture
+git rev-parse HEAD
+'''], cwd=project, env=env, capture_output=True, text=True, timeout=10, check=True)
+            sha = setup.stdout.strip()
+            zeros = "0" * 40
+            refs = f"(delete) {zeros} refs/heads/old {sha}\n"
+            refs += "".join(f"HEAD {sha} refs/heads/{ref} {zeros}\n" for ref in ("main", "preview"))
+            for status in ("0", "7"):
+                result = subprocess.run(
+                    ["bash", ".githooks/pre-push"], input=refs, cwd=project, env={**env, "CHECK_STATUS": status},
+                    text=True, capture_output=True, timeout=10,
+                )
+                self.assertEqual(result.returncode, int(status), result.stderr)
+                self.assertEqual(result.stdout.count("snapshot-checked"), 1)
+
+    def test_post_receive_only_confirms_successful_main_deployment(self):
+        hook = (settings.PROJECT_ROOT / "deploy/post-receive").read_text()
+        sha = "a" * 40
+        for status, branch, new, success in (
+            (0, "main", sha, True), (1, "main", sha, False),
+            (0, "feature", sha, False), (0, "main", "0" * 40, False),
+        ):
+            with self.subTest(status=status, branch=branch, new=new):
+                result = subprocess.run(
+                    ["bash", "-c", f"sudo() {{ return {status}; }}\n" + hook],
+                    input=f"{'b' * 40} {new} refs/heads/{branch}\n",
+                    text=True, capture_output=True, timeout=5,
+                )
+                self.assertEqual(f"TEXERE_DEPLOYED={new}" in result.stdout, success)
+
+    def test_deploy_gate_rejects_unsafe_settings_or_missing_migrations_before_backup(self):
+        for command in ("check", "makemigrations"):
+            with self.subTest(command=command):
+                gate = script_step(2).split('step "部署前檢查', 1)[1].split("\n", 1)[1]
+                harness = 'set -e\nmanage() { echo "$*"; [[ "$2" != "$FAIL_ON" ]]; }\n'
+                result = subprocess.run(
+                    ["bash", "-c", harness + gate], env={**os.environ, "FAIL_ON": command},
+                    text=True, capture_output=True, timeout=5,
+                )
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("check --deploy --fail-level WARNING", result.stdout)
+                self.assertEqual("makemigrations --check --dry-run" in result.stdout, command == "makemigrations")
+
+
 class ReleaseCheckoutTests(SimpleTestCase):
     def test_extracted_files_look_newer_than_the_previous_deployment(self):
         """collectstatic 只複製比上次收集更新的檔案；沿用提交時間的話，較早提交的修改會被當成沒變而略過。"""

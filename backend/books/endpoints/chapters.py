@@ -1,11 +1,10 @@
 """章節新增、編輯、刪除與維持唯一章次的排序操作。"""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from django.contrib.auth.decorators import login_required
 from django.db import IntegrityError, transaction
 from django.db.models import F, Max
 from django.http import JsonResponse
-from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.views.decorators.http import require_http_methods, require_POST
 
@@ -15,9 +14,10 @@ from core.texts import site_text
 from ..application.fill_targets import ChapterPromptFill
 from ..application.prompt_fill import run_prompt_fill
 from ..chapter_publication import draft_matches_publication
+from ..field_versions import FieldPatch
 from ..models import Chapter
 from ..revision_models import ChapterRevision
-from ..revisions import RevisionStorageError, clean_edit_session, save_revision
+from ..revisions import RevisionStorageError, clean_edit_session, content_version, save_revision
 from ..utils import (
     MAX_CHAPTER_CONTENT_CHARS,
     MAX_CHAPTER_PROMPT_CHARS,
@@ -31,6 +31,8 @@ from .common import (
     audit_target,
     chapter_busy,
     chapter_url,
+    check_content,
+    check_order,
     clean_order_ids,
     next_position,
     studio_url,
@@ -156,6 +158,7 @@ def _apply_edit(chapter, edit: ChapterEdit) -> bool:
     呼叫端負責交易。版本存不下來會擲出 RevisionStorageError，整筆修改應隨之回滾。
     """
     generating = chapter.status == Chapter.Status.GENERATING
+    previous_count = chapter.word_count
     if generating and edit.content is not None:
         return False
     keeps_revision = edit.touches_manuscript and not generating
@@ -171,6 +174,9 @@ def _apply_edit(chapter, edit: ChapterEdit) -> bool:
             edit_session=edit.edit_session,
             baseline=baseline,
         )
+    if edit.content is not None:
+        from ..story_models import WritingDay
+        WritingDay.record(chapter, previous_count)
     return True
 
 
@@ -189,13 +195,27 @@ def _saved_json(chapter) -> dict:
 
 def _update_chapter(request, chapter):
     """PATCH：章名／本章提示／內文，送什麼改什麼。"""
-    edit = ChapterEdit.from_payload(json_body(request))
+    data = json_body(request)
+    guarded = "content" in data and ("expected_content_version" in data or "expected_content" in data)
     try:
         with transaction.atomic():
             # 不讓交易外的 ORM instance 把另一分頁的新稿寫回，更不能在刪除後 save() 復活。
-            chapter = get_object_or_404(Chapter, pk=chapter.pk)
+            chapter = own_chapter(request, chapter.book_id, chapter.pk)
+            patch = FieldPatch(chapter, data)
+            if patch.conflict:
+                return patch.conflict
+            edit = ChapterEdit.from_payload(patch.data)
+            if guarded:
+                if chapter.status == Chapter.Status.GENERATING:
+                    return chapter_busy()
+                # 重試已成功的請求或明確改用伺服器稿，不再新增歷史紀錄。
+                if edit.content == chapter.content:
+                    edit = replace(edit, content=None)
+                elif conflict := check_content(chapter, data):
+                    return conflict
             if not _apply_edit(chapter, edit):
                 return chapter_busy()
+            payload = patch.result(_saved_json(chapter))
     except RevisionStorageError:
         return api_error("revision_failed", site_text("revision.failed"), 503)
     audit_target(
@@ -209,7 +229,37 @@ def _update_chapter(request, chapter):
             "status": chapter.status,
         },
     )
-    return JsonResponse(_saved_json(chapter))
+    response = JsonResponse(payload)
+    if guarded:
+        response.headers["X-Content-Version"] = content_version(chapter)
+    return response
+
+
+@login_required
+@require_POST
+def chapter_volumes(request, book_id):
+    """作者批次歸卷。卷名為空即移出分卷，不更動章次、正文與已排定的發布。"""
+    data = json_body(request)
+    ids = clean_order_ids(data.get("chapter_ids"))
+    name = data.get("volume")
+    if not ids or not isinstance(name, str) or len(name.strip()) > 60 or len(name.strip().splitlines()) > 1:
+        return api_error("invalid_volume", site_text("studio.volume_invalid"), 400)
+    volume = name.strip()
+    with transaction.atomic():
+        book = own_book(request, book_id)
+        chapters = book.chapters.filter(pk__in=ids)
+        current = dict(chapters.values_list("pk", "volume"))
+        if len(current) != len(ids):
+            return api_error("invalid_volume", site_text("studio.volume_invalid"), 400)
+        if "expected_volumes" in data:
+            expected = data["expected_volumes"]
+            if not isinstance(expected, dict) or any(
+                old != volume and expected.get(str(pk)) != old for pk, old in current.items()
+            ):
+                return api_error("volume_conflict", site_text("studio.field_volume_changed"), 409)
+        chapters.exclude(volume=volume).update(volume=volume)
+    audit_target(request, "book", book.pk, details={"chapter_ids": ids, "changed_fields": ["volume"]})
+    return JsonResponse({"chapter_ids": ids, "volume": volume})
 
 
 def _close_order_gap(book, deleted_order: int) -> None:
@@ -271,12 +321,13 @@ def _delete_chapter(request, chapter):
 @require_http_methods(["PUT"])
 def chapter_order(request, book_id):
     """PUT：整批調整章節順序；ids 必須恰好是這本書的全部章節，章次照新順序重編。"""
-    book = own_book(request, book_id)
-    ids = clean_order_ids(json_body(request).get("ids"))
+    data = json_body(request)
+    ids = clean_order_ids(data.get("ids"))
     with transaction.atomic():
+        book = own_book(request, book_id)
         existing = dict(book.chapters.values_list("pk", "order"))
-        if ids is None or set(ids) != existing.keys():
-            return api_error("invalid_order", site_text("errors.invalid_order"), 400)
+        if error := check_order(data, ids, list(existing)):
+            return error
         # 兩段式換序：先整批位移到不會相撞的區間，再依新順序落回 1..n，
         # 避免踩到 (book, order) 的唯一約束（SQLite 逐列檢查）。
         # 位移量須超過現有最大章次及新章次上界，稀疏章次也不能撞到舊位置。
@@ -284,7 +335,7 @@ def chapter_order(request, book_id):
             offset = max(max(existing.values()), len(ids)) + 1
             book.chapters.update(order=F("order") + offset)
             update_order(book.chapters.all(), ids, field="order")
-    chapters = book.chapters.only("book", "order").order_by("order")
+        chapters = list(book.chapters.only("book", "order").order_by("order"))
     audit_target(request, "book", book.pk, details={"chapter_ids": ids})
     return JsonResponse(
         {"chapters": [{"id": c.pk, "display_no": c.display_no} for c in chapters]}

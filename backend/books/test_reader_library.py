@@ -120,6 +120,58 @@ class BookmarkTests(ReaderLibraryTestCase):
 
 
 class MemberProgressTests(ReaderLibraryTestCase):
+    def test_stale_devices_cannot_write_or_clear_a_newer_position_without_confirmation(self):
+        url = reverse("api:reading_progress", args=[self.book.pk])
+
+        def save(chapter, version):
+            return self.client.put(
+                url, {"chapterId": chapter.pk, "ratio": 0.7}, content_type="application/json",
+                headers={"X-Reading-Version": version},
+            )
+
+        first = save(self.first, "empty").json()["progress"]
+        self.assertEqual(save(self.last, "empty").status_code, 409)
+        next_position = save(self.last, first["updatedAt"]).json()["progress"]
+        for response in (
+            save(self.first, first["updatedAt"]),
+            self.client.delete(url, headers={"X-Reading-Version": first["updatedAt"]}),
+        ):
+            self.assertEqual(response.status_code, 409)
+            self.assertEqual(response.json()["error"]["code"], "reading_progress_conflict")
+        self.assertEqual(self.progress().json()["progress"], next_position)
+        clear = self.client.delete(url, headers={"X-Reading-Version": next_position["updatedAt"]})
+        self.assertEqual(clear.json(), {"progress": None})
+        self.assertEqual(save(self.last, next_position["updatedAt"]).status_code, 409)
+        self.assertFalse(ReadingProgress.objects.exists())
+
+    def test_changed_visibility_precedes_progress_version_check(self):
+        self.put(self.first)
+        self.book.is_public = False
+        self.book.save(update_fields=["is_public"])
+        response = self.client.delete(
+            reverse("api:reading_progress", args=[self.book.pk]), headers={"X-Reading-Version": "empty"},
+        )
+        self.assertEqual(response.status_code, 404)
+        self.assertTrue(ReadingProgress.objects.filter(user=self.reader).exists())
+
+    def test_put_returns_only_the_saved_position_without_loading_the_whole_directory(self):
+        Chapter.objects.bulk_create([
+            Chapter(book=self.book, order=n, published_at=self.first.published_at)
+            for n in range(4, 104)
+        ])
+        Chapter.objects.filter(pk=self.last.pk).update(order=104)
+        for number in (102, 101):
+            with patch.object(Chapter, "from_db", wraps=Chapter.from_db) as loaded:
+                response = self.put(self.last, ratio=number / 200)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(set(response.json()), {"progress"})
+            self.assertLessEqual(loaded.call_count, 1)
+            saved = response.json()["progress"]
+            self.assertEqual(saved["url"], reverse("books:reader_chapter", args=[self.book.pk, number]))
+            self.assertEqual(saved["ratio"], number / 200)
+            self.assertEqual(saved, self.progress().json()["progress"])
+            Chapter.objects.filter(pk=self.first.pk).update(order=105)
+
     def test_progress_is_member_specific_body_free_and_repeated_put_updates_one_row(self):
         ReadingProgress.objects.create(user=self.stranger, book=self.book, chapter=self.last, ratio=0.9)
         self.assertIsNone(self.progress().json()["progress"])

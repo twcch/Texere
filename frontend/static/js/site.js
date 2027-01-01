@@ -134,6 +134,26 @@
     setOpen(false);
   })();
 
+  /* 手機上把同一顆寫作助手按鈕放進頁首，保留對話、按鈕狀態和焦點。
+     工作台另有儲存狀態列，按鈕留在該列。 */
+  (function () {
+    var launcher = document.querySelector('[data-chat-launcher]');
+    if (!launcher || !window.matchMedia || document.querySelector('.workspace-savebar')) return;
+    var search = document.querySelector('[data-nav-search-disclosure]');
+    var panel = document.querySelector('[data-chat-panel]');
+    if (!search || !panel) return;
+    var narrow = window.matchMedia('(max-width: 760px)');
+    function placeLauncher() {
+      var focused = document.activeElement === launcher;
+      if (narrow.matches) search.after(launcher);
+      else panel.before(launcher);
+      if (focused) launcher.focus({preventScroll: true});
+    }
+    if (narrow.matches) placeLauncher();
+    if (narrow.addEventListener) narrow.addEventListener('change', placeLauncher);
+    else if (narrow.addListener) narrow.addListener(placeLauncher);
+  })();
+
   /* 手機導覽漸進增強：沒有 JS 時仍可直接使用所有連結。 */
   (function () {
     var trigger = document.querySelector('[data-nav-toggle]');
@@ -154,7 +174,7 @@
       if (open) links.querySelector('a[href]').focus({preventScroll: true});
     });
     nav.addEventListener('click', function (event) {
-      if (event.target.closest('[data-nav-search-disclosure], [data-nav-menu], [data-theme-control]')) setOpen(false);
+      if (event.target.closest('[data-nav-search-disclosure], [data-nav-menu], [data-theme-control], [data-chat-launcher]')) setOpen(false);
     });
     nav.addEventListener('keydown', function (event) {
       if (event.key === 'Escape' && nav.dataset.expanded === 'true') {

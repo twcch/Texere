@@ -1,4 +1,4 @@
-"""AI 呼叫記錄鏈：把每一次送給模型的提示與收回的輸出完整寫進資料庫。
+"""AI 呼叫記錄鏈。可保留原文，或只記模型、對象、狀態、用量與費用。
 
 用法（API 層開場、服務層填傳輸細節、API 層結案）：
 
@@ -20,6 +20,7 @@ import uuid
 from contextlib import contextmanager
 from typing import Any
 
+from django.conf import settings
 from django.db import DatabaseError
 from django.utils import timezone
 
@@ -147,11 +148,22 @@ class AiCallRecorder:
         self._meta: dict = {}
         self._http_status: int | None = None
         self._closed = False
+        self._keep_content = settings.AI_LOG_CONTENT
+        self._has_output = False
 
     def request_sent(self, *, endpoint: str = "", payload: dict | None = None,
                      streaming: bool | None = None) -> None:
         """真正送出 HTTP 請求的當下，補上傳輸細節。"""
         with _fail_open("Unable to persist AI call log"):
+            if not self._keep_content:
+                # 避免儲存或複製原文。統計與結案一併寫入，省去一次更新。
+                if payload is not None:
+                    messages = [m for m in payload.get("messages") or [] if isinstance(m, dict)]
+                    self.log.message_count = len(messages)
+                    self.log.prompt_chars = sum(len(str(m.get("content", ""))) for m in messages)
+                if streaming is not None:
+                    self.log.streaming = bool(streaming)
+                return
             limit = _limit()
             fields = []
             if endpoint:
@@ -180,16 +192,31 @@ class AiCallRecorder:
 
     def append_delta(self, delta: str) -> None:
         """串流逐段累積；不立刻寫入資料庫，結案時一次存。"""
-        self._pieces.append(str(delta))
+        if self._keep_content:
+            self._pieces.append(str(delta))
+        else:
+            self.log.response_chars += len(delta)
+            self._has_output = self._has_output or bool(delta.strip())
         self._chunks += 1
 
     def response_received(self, *, text: str | None = None, meta: dict | None = None,
                           http_status: int | None = None) -> None:
         """一次性呼叫收到完整回應，或串流收完之後。只放進記憶體，finish() 才落地。"""
         if text is not None:
-            self._pieces = [str(text)]
+            if self._keep_content:
+                self._pieces = [str(text)]
+            else:
+                self.log.response_chars = len(text)
+                self._has_output = bool(text.strip())
         if meta:
-            self._meta.update(meta)   # 分次補上的中繼資料要疊加，不是覆蓋
+            if self._keep_content:
+                self._meta.update(meta)
+            elif isinstance(meta.get("usage"), dict):
+                # 供應商自訂欄位、錯誤描述與 finish 原因都可能夾帶原文。
+                for key in ("prompt_tokens", "completion_tokens", "total_tokens"):
+                    count = meta["usage"].get(key)
+                    if type(count) is int and count >= 0:
+                        self._meta.setdefault("usage", {})[key] = count
         if http_status is not None:
             self._http_status = http_status
 
@@ -218,17 +245,20 @@ class AiCallRecorder:
             return
         self._closed = True
         with _fail_open("Unable to persist AI call log"):
-            limit = _limit()
-            if response_text is not None:
-                self._pieces = [str(response_text)]
-            body = "".join(self._pieces)
-            self._set_response(body, limit, meta)
+            self.response_received(text=response_text, meta=meta)
+            self.log.stream_chunks = self._chunks
+            if self._keep_content:
+                body = "".join(self._pieces)
+                self._set_response(body, _limit())
+                self._has_output = bool(body.strip())
+            else:
+                self.log.response_meta = {"content_saved": False, **self._meta}
             self.log.status = status or (
-                AiCallLog.Status.SUCCEEDED if body.strip() else AiCallLog.Status.FAILED
+                AiCallLog.Status.SUCCEEDED if self._has_output else AiCallLog.Status.FAILED
             )
             if error_type:
                 self.log.error_type = error_type[:80]
-            if error_message:
+            if error_message and self._keep_content:
                 self.log.error_message = storable_text(error_message, 2000)
             code = http_status if http_status is not None else self._http_status
             if code is not None:
@@ -241,16 +271,14 @@ class AiCallRecorder:
             self.log.duration_ms = int((time.monotonic() - self._started) * 1000)
             self.log.save()
 
-    def _set_response(self, body: str, limit: int, meta: dict | None) -> None:
+    def _set_response(self, body: str, limit: int) -> None:
         """收回的原文截到保存上限；真實字數、分段數與中繼資料照實記。"""
         clipped, truncated = _clip(body, limit)
         self.log.response_text = clipped
         self.log.response_chars = len(body)
-        self.log.stream_chunks = self._chunks
         self.log.truncated = self.log.truncated or truncated
-        combined = {**self._meta, **(meta or {})}
-        if combined:
-            self.log.response_meta = combined
+        if self._meta:
+            self.log.response_meta = self._meta
 
 
 def _acting_user(request, actor) -> tuple[int | None, str]:
@@ -292,7 +320,8 @@ def start_call(
             status=AiCallLog.Status.PENDING,
             target_type=str(target_type or "")[:40],
             target_id=str(target_id or "")[:64],
-            target_repr=str(target_repr or "")[:200],
+            target_repr=str(target_repr or "")[:200] if settings.AI_LOG_CONTENT else "",
+            response_meta={} if settings.AI_LOG_CONTENT else {"content_saved": False},
             provider=provider[:40],
             model_ref=str(model_ref or getattr(model, "openrouter_id", ""))[:100],
             model_name=str(getattr(model, "name", ""))[:60],

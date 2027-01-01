@@ -1,0 +1,46 @@
+{% load sitetext %}
+{% if focus %}
+<div class="story-columns">
+  <section>
+    <h2>{% t "story.links" %}</h2>
+    <p>{% t "story.cast_help" %}</p>
+    <nav class="story-people" aria-label="{% t 'story.cast' %}">
+      {% for person in people %}<a class="btn btn-secondary" href="?section=cast&amp;person={{ person.pk }}"{% if person.pk == focus.pk %} aria-current="page"{% endif %}>{{ person.name }}</a>{% endfor %}
+    </nav>
+    <div class="story-graph">
+      <strong>{{ focus.name }}</strong>
+      <div>
+        {% for edge in graph %}
+          <div class="story-edge">
+            <span>{% if not edge.out %}← {% endif %}{{ edge.link.label }}{% if edge.out %} →{% endif %}</span>
+            <a href="?section=cast&amp;person={{ edge.other.pk }}">{{ edge.other.name }}</a>
+            <form method="post">{% csrf_token %}<input type="hidden" name="id" value="{{ edge.link.pk }}">
+              <button name="action" value="unlink" class="btn btn-ghost">{% t "story.remove" %}</button>
+            </form>
+          </div>
+        {% empty %}<p>{% t "story.no_links" %}</p>{% endfor %}
+      </div>
+    </div>
+    {% if people|length > 1 %}
+    <form class="story-controls" method="post">{% csrf_token %}
+      <input type="hidden" name="source" value="{{ focus.pk }}">
+      <label>{% t "story.target" %}<select class="input" name="target">
+        {% for person in people %}{% if person.pk != focus.pk %}<option value="{{ person.pk }}">{{ person.name }}</option>{% endif %}{% endfor %}
+      </select></label>
+      <label>{% t "story.label" %}<input class="input" required name="label" maxlength="40"></label>
+      <button name="action" value="link" class="btn btn-primary">{% t "story.link" %}</button>
+    </form>
+    {% endif %}
+  </section>
+  <section class="story-panel">
+    <h2>{{ focus.name }}</h2><p>{{ focus.summary }}</p>
+    <h3>{% t "story.timeline" %}</h3>
+    <small>{% t "story.timeline_help" %}</small>
+    <ol class="story-timeline">
+      {% for row in timeline %}<li><a href="{% url 'books:studio_chapter' book.pk row.chapter.pk %}">{{ row.chapter.display_no }} {{ row.chapter.title }}</a>
+        {% if row.note %}<p>{{ row.note }}</p>{% endif %}</li>{% endfor %}
+    </ol>
+    {% if focus.ai_notes %}<details><summary>{% t "story.ai_notes" %}</summary><p>{{ focus.ai_notes }}</p></details>{% endif %}
+  </section>
+</div>
+{% else %}<p>{% t "story.cast_empty" %}</p>{% endif %}

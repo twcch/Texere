@@ -88,7 +88,10 @@
           applyContentState(data);
           setSaveNote(fmt(T.contentSaved, { n: num(data.word_count) }), false);
         }
-        if (payload.title !== undefined) applyChapterTitle(data.title);
+        if (payload.title !== undefined) {
+          applyChapterTitle(data.title);
+          if ($('title-edit-input').value.trim() === payload.title) closeTitleRow(false);
+        }
         applyPublicationState(data);
       }
       if (url === cfg.urls.book) applyBookState(data);
@@ -120,7 +123,14 @@
   }
   function saveBlockedMessage() {
     var invalid = firstInvalid();
+    var compare = pendingComparison();
+    if (compare) return compare.parentElement.dataset.conflict;
     return invalid ? invalid.message : T.saveFailed;
+  }
+  function pendingComparison() {
+    if (fieldDrafts && fieldDrafts.blocked()) return $('studio-field-view');
+    if (studioTools && studioTools.guard.blocked()) return $('studio-draft-view');
+    return null;
   }
   function focusFirstInvalid() {
     var invalid = firstInvalid();
@@ -147,7 +157,8 @@
     if (!status) return;
     if (state.queued || state.pending || state.failed) touched = true;
     var invalid = firstInvalid();
-    var name = invalid ? 'invalid' : state.failed ? 'failed'
+    var compare = pendingComparison();
+    var name = invalid ? 'invalid' : state.failed || compare ? 'failed'
       : state.pending ? 'saving'
       : state.queued ? 'pending' : touched ? 'saved' : 'ready';
     var labels = {
@@ -158,7 +169,12 @@
     // 只在文字真的改變時寫入，避免螢幕報讀器在每次按鍵重複播報同一句。
     if (status.textContent !== labels[name]) status.textContent = labels[name];
     if (status.parentElement) status.parentElement.dataset.saveState = name;
-    if (retry) retry.hidden = !!invalid || !state.failed;
+    if (retry) {
+      retry.hidden = !compare && (!!invalid || !state.failed);
+      if (retryLabel && retry.textContent !== (compare ? compare.textContent : retryLabel)) {
+        retry.textContent = compare ? compare.textContent : retryLabel;
+      }
+    }
     // 存檔恢復正常時，清掉先前「尚未儲存」的錯誤提示，不讓過期訊息留在畫面上。
     if (name === 'saved' || name === 'ready') clearSaveErrors();
   }
@@ -166,7 +182,17 @@
   /* 同一資源的設定、正文與重試依序寫入，避免較慢的舊請求覆蓋新值。
      不同資源保留並行；角色 AI 註記的合併佇列也透過此入口送出。 */
   var send = window.Texere.http.createClient({ csrf: cfg.csrf });
-  var write = window.Texere.autosave.inOrder(send);
+  var studioTools = null;
+  var fieldDrafts = null;
+  var write = window.Texere.autosave.inOrder(function (method, url, data) {
+    if (studioTools && method === 'PATCH' && url === cfg.urls.chapter && data && data.content !== undefined) {
+      return studioTools.guard.write(data, function (payload) { return send(method, url, payload); });
+    }
+    if (fieldDrafts && method === 'PATCH') {
+      return fieldDrafts.write(url, data, function (payload) { return send(method, url, payload); });
+    }
+    return send(method, url, data);
+  });
   function sendStudioRequest(method, url, data, init) {
     if (method === 'PATCH' || method === 'PUT') return write(method, url, data);
     return init === undefined ? send(method, url, data) : send(method, url, data, init);
@@ -196,21 +222,34 @@
   var errorOf = window.Texere.http.errorOf;
   var debounce = saves.debounce;
   var cancelDebounce = saves.cancel;
+  if (cfg.fieldVersions && window.Texere.studioFields) {
+    fieldDrafts = window.Texere.studioFields.mount({
+      cfg: cfg, session: editSession || Date.now() + '-' + Math.random(), busy: workspaceBusy, flush: flushEdits,
+      settled: write.settled,
+      onChange: function () { showSaveState(lastSaveState); },
+      cancel: function (slot) {
+        if (slot.timer) { cancelDebounce(slot.timer); clearInvalid(slot.timer); }
+        saves.forget(slot.url, slot.field);
+      },
+    });
+  }
 
   function flushEdits() {
+    if (titleDirty && document.activeElement === $('title-edit-input')) $('title-edit-input').blur();
     if (invalidFields.size) {
       // 其他合法欄位照常送出；有欄位不能存時仍回報失敗，導航、生成與匯出因此停下。
       return saves.flush().catch(function () { return false; }).then(function () { return false; });
     }
     return saves.flush().then(function (done) {
-      if (!done || invalidFields.size) return false;
+      if (!done || invalidFields.size || pendingComparison()) return false;
       // 續寫位置也要先存好，離開後回來才會停在同一章與分頁。
       return (workspaceVisitChain || Promise.resolve()).then(function () { return true; });
     });
   }
 
   function hasUnsavedEdits() {
-    return invalidFields.size || lastSaveState.queued || lastSaveState.pending || lastSaveState.failed;
+    return titleDirty || invalidFields.size || lastSaveState.queued || lastSaveState.pending || lastSaveState.failed
+      || pendingComparison();
   }
   window.addEventListener('beforeunload', function (event) {
     // 串流進行中離開也提醒：連線會中斷，已送出的文字仍會計費。等待伺服器確認結果時不再攔阻。
@@ -251,9 +290,13 @@
     if (document.visibilityState === 'hidden') flushInBackground();
   });
   window.addEventListener('pagehide', flushInBackground);
+  window.addEventListener('online', flushInBackground);
 
   var saveRetry = $('workspace-save-retry');
+  var retryLabel = saveRetry && saveRetry.textContent;
   if (saveRetry) saveRetry.addEventListener('click', function () {
+    var compare = pendingComparison();
+    if (compare) { compare.click(); return; }
     saveRetry.disabled = true;
     flushEdits().then(function () { saveRetry.disabled = false; });
   });
@@ -510,6 +553,10 @@
       var serverValue = update.ai_notes == null ? before : String(update.ai_notes);
       var localValue = field.value;
       var hadQueuedSave = !!characterAiNoteSaveChains[String(id)];
+      if (fieldDrafts && !hadQueuedSave && fieldDrafts.original(characterUrl(id), 'ai_notes') === before) {
+        // 只有生成前的文字與本頁基準相同時，才可把追加後的版本當作下一次編修的基準。
+        fieldDrafts.reset(characterUrl(id), 'ai_notes', serverValue);
+      }
       var merged;
       var needsPatch;
 
@@ -526,6 +573,9 @@
       setFieldValue(field, merged);
 
       if (needsPatch) {
+        if (fieldDrafts) field.dispatchEvent(new Event('input', { bubbles: true }));
+        cancelDebounce(timerKey);
+        if (invalidFields.has(timerKey)) return;
         setCharacterSaveNote(id, T.characterSaving);
         queueCharacterAiNotesSave(id, merged).then(function (result) {
           if (!result || !document.querySelector('[data-character-form="' + id + '"]')) return;
@@ -587,8 +637,60 @@
   });
   var detailRows = details.rows;
   var newDetailRow = details.createRow;
-  var bindDetailBlock = details.bind;
   var regrowDetails = details.regrow;
+
+  function resource(scope, id, url, context) {
+    return function (key, slot) {
+      var label = slot.label;
+      slot.label = function () { return context() + ' · ' + label; };
+      return fieldDrafts.register(scope, id, url, key, slot);
+    };
+  }
+  var bookFields = resource('book', cfg.bookId, cfg.urls.book, function () { return cfg.bookTitle; });
+  var chapterFields = resource('chapter', cfg.chapterId, cfg.urls.chapter, function () { return cfg.chapterDisplayNo; });
+  function trackText(register, el, key, timer, applied) {
+    if (!fieldDrafts) return;
+    el.addEventListener('input', register(key, {
+      label: el.labels[0].textContent.trim(), timer: timer,
+      read: function () { return el.value; },
+      apply: function (value, save) {
+        setFieldValue(el, value);
+        if (save) el.dispatchEvent(new Event('input', { bubbles: true }));
+        else if (applied) applied(value);
+      },
+    }));
+  }
+  function replaceDetails(block, values) {
+    var rows = block.querySelector('[data-detail-rows]');
+    var prepared = values.map(function (row) {
+      var el = newDetailRow(row.label);
+      el.querySelector('[data-detail-value]').value = row.value;
+      return el;
+    });
+    rows.textContent = '';
+    prepared.forEach(function (el) { rows.appendChild(el); });
+  }
+  function bindDetailBlock(opts) {
+    if (fieldDrafts && opts.block) {
+      opts.changed = opts.register('prompt_details', {
+        label: opts.block.querySelector('.detail-title').textContent.trim(), timer: opts.key,
+        read: function () { return detailRows(opts.block); },
+        valid: function (rows) {
+          return Array.isArray(rows) && rows.every(function (row) {
+            return row && typeof row.label === 'string' && typeof row.value === 'string';
+          });
+        },
+        format: function (rows) {
+          return rows.map(function (row) { return row.label + '：' + row.value; }).join('\n');
+        },
+        apply: function (values, save) {
+          replaceDetails(opts.block, values);
+          refresh(save);
+        },
+      });
+    }
+    var refresh = details.bind(opts);
+  }
 
   /* 四種設定共用長文編輯器，草稿依會員、作品與對象隔離。
      請求仍走原本補完端點；成功套用設定後才清除這次草稿。 */
@@ -617,14 +719,17 @@
       return flushEdits().then(function (saved) {
         if (!saved) return { ok: false, error: T.saveFailed };
         var rows = detailRows(target.block);
-        return api('POST', target.url, {
+        var payload = {
           instruction: instruction,
           labels: rows.map(function (r) { return r.label; }),
           values: rows.map(function (r) { return r.value; }),
           supplement: target.supplement.value,
-        }).then(readJSON).then(function (result) {
+        };
+        if (fieldDrafts) Object.assign(payload, fieldDrafts.expected(target.editUrl, target.fields));
+        return api('POST', target.url, payload).then(readJSON).then(function (result) {
           if (!result.ok) {
             var err = result.data && result.data.error || {};
+            if (fieldDrafts) fieldDrafts.conflict(target.editUrl, err);
             if (err.code === 'insufficient_credits') setBalance(err.balance);
             return { ok: false, error: errorOf(result, T.errSuggest), code: err.code, balance: err.balance };
           }
@@ -704,18 +809,19 @@
 
   /* 欄位由模型自己整理，數量、名稱與順序都可能變，整組重建才對得上 */
   function applyFill(target, data) {
-    var rows = target.block.querySelector('[data-detail-rows]');
-    var prepared = (data.details || []).map(function (row) {
-      var el = newDetailRow(row.label);
-      el.querySelector('[data-detail-value]').value = row.value;
-      return el;
-    });
-    rows.textContent = '';
-    prepared.forEach(function (el) { rows.appendChild(el); });
+    replaceDetails(target.block, data.details || []);
     regrowDetails(target.block);
     setFieldValue(target.supplement, data.supplement || '');
     // 細項之外的欄位（章名、角色名…）由各自的編輯區決定怎麼套
-    if (target.extras) target.extras(data);
+    if (target.extras) target.extras(data, data.field_versions || {});
+    if (fieldDrafts) {
+      var versions = data.field_versions || {};
+      fieldDrafts.reset(target.editUrl, 'prompt_details', data.details || [], versions.prompt_details);
+      fieldDrafts.reset(target.editUrl, target.fields[1], data.supplement || '', versions[target.fields[1]]);
+      target.fields.slice(2).forEach(function (name) {
+        if (versions[name]) fieldDrafts.reset(target.editUrl, name, data[name], versions[name]);
+      });
+    }
     if (target.note) {
       target.note.textContent = data.note;
       if (cfg.urls.settingHistory && T.aiFillHistoryLink && typeof document.createTextNode === 'function') {
@@ -746,16 +852,19 @@
   var chapterBlock = document.querySelector('[data-view-panel="prompt"] [data-detail-block="chapter"]');
   bindDetailBlock({
     block: globalBlock,
+    register: bookFields,
     key: 'global-details',
     save: function (rows) { api('PATCH', cfg.urls.book, { prompt_details: rows }); },
   });
   bindDetailBlock({
     block: chapterBlock,
+    register: chapterFields,
     key: 'chapter-details',
     save: function (rows) { api('PATCH', cfg.urls.chapter, { prompt_details: rows }); },
   });
   bindAiButton({
     key: 'global',
+    editUrl: cfg.urls.book, fields: ['prompt_details', 'global_prompt'],
     scope: 'global', resourceId: cfg.bookId,
     context: function () { return fmt(T.aiTargetGlobal, { title: cfg.bookTitle }); },
     block: globalBlock,
@@ -765,6 +874,7 @@
   });
   bindAiButton({
     key: 'chapter:' + cfg.chapterId,
+    editUrl: cfg.urls.chapter, fields: ['prompt_details', 'prompt', 'title'],
     scope: 'chapter', resourceId: cfg.chapterId,
     context: function () {
       return fmt(T.aiTargetChapter, { number: cfg.chapterDisplayNo, title: $('chapter-title').textContent });
@@ -774,7 +884,9 @@
     url: cfg.urls.promptSuggestions,
     note: $('suggest-note'),
     // 未命名的章由模型順便取名
-    extras: function (data) { applyChapterTitle(data.title); },
+    extras: function (data, versions) {
+      if (!fieldDrafts || versions.title) applyChapterTitle(data.title);
+    },
   });
 
   /* 單選設定一改就存；失敗時把畫面還原到最後一次存妥的選項並說明，不留下看似已存的錯誤狀態。 */
@@ -784,10 +896,38 @@
     var radios = Array.prototype.slice.call(document.querySelectorAll('input[name="' + name + '"]'));
     var savedValue = null;
     radios.forEach(function (radio) { if (radio.checked) savedValue = radio.value; });
+    var field = Object.keys(payloadFor(savedValue))[0], proposed = payloadFor(savedValue)[field];
+    function asValue(value) { return typeof value === 'boolean' ? (value ? '1' : '0') : String(value); }
+    function option(value) { return radios.find(function (radio) { return radio.value === asValue(value); }); }
+    function caption(value) {
+      var radio = option(value);
+      return radio ? radio.dataset.name || radio.labels[0].textContent.trim() : '—';
+    }
+    if (fieldDrafts && radios.length) {
+      bookFields(field, {
+        label: (name === 'model' ? $('studio-models-title') : radios[0].closest('fieldset').querySelector('legend')).textContent.trim(),
+        transient: true, read: function () { return proposed; }, format: caption,
+        apply: function (value, save) {
+          proposed = value;
+          savedValue = asValue(fieldDrafts.original(cfg.urls.book, field));
+          radios.forEach(function (radio) { radio.checked = radio === option(value); });
+          if (save && option(value)) { option(value).dispatchEvent(new Event('change')); return; }
+          if (handlers.changed) handlers.changed(asValue(value));
+          if (name === 'genre') applyBookState({ genre: option(value) ? caption(value) : '' });
+          if (name === 'pub' || name === 'fin') {
+            applyBookState({
+              is_public: !!document.querySelector('input[name="pub"][value="1"]:checked'),
+              is_finished: !!document.querySelector('input[name="fin"][value="1"]:checked'),
+            });
+          }
+        },
+      });
+    }
     choiceSequence[name] = 0;
     radios.forEach(function (radio) {
       radio.addEventListener('change', function () {
         var value = radio.value;
+        proposed = payloadFor(value)[field];
         var sequence = ++choiceSequence[name];
         if (handlers.changed) handlers.changed(value);
         api('PATCH', cfg.urls.book, payloadFor(value)).then(readJSON).then(function (result) {
@@ -816,6 +956,8 @@
   /* ── 提示自動儲存：超過上限時保留原文、不送出，回到上限內再存 ── */
   attachLimitCounter($('global-prompt'), limits.globalPrompt);
   attachLimitCounter($('chapter-prompt'), limits.chapterPrompt);
+  trackText(bookFields, $('global-prompt'), 'global_prompt', 'global');
+  trackText(chapterFields, $('chapter-prompt'), 'prompt', 'chapter');
   $('global-prompt').addEventListener('input', function () {
     var value = this.value;
     if (!withinLimit('global', this, limits.globalPrompt)) return;
@@ -885,6 +1027,7 @@
   /* 章名出現在標題、左欄清單、瀏覽全文的目錄與出場章節的勾選標籤裡，改了要一起同步 */
   function applyChapterTitle(title) {
     if (!title) return;
+    if (!titleDirty && $('title-edit-row').hidden) $('title-edit-input').value = title;
     $('chapter-title').textContent = title;
     var item = document.querySelector('[data-chapter-item="' + cfg.chapterId + '"] [data-ch-title]');
     if (item) item.textContent = title;
@@ -900,6 +1043,7 @@
 
   /* ── 章名編輯 ── */
   var titleCancelled = false;
+  var titleDirty = false;
   var titleClosedAt = 0;
   function setTitleError(message) {
     var box = $('title-edit-error');
@@ -913,6 +1057,20 @@
     titleClosedAt = Date.now();
     setTitleError('');
     if (returnFocus) $('edit-title-btn').focus();
+  }
+  var chapterTitle = $('title-edit-input');
+  if (fieldDrafts) {
+    var draftTitle = chapterFields('title', {
+      label: chapterTitle.getAttribute('aria-label'),
+      read: function () { return chapterTitle.value.trim(); },
+      valid: function (value) { return typeof value === 'string' && !!value.trim(); },
+      apply: function (value, save) {
+        chapterTitle.value = value;
+        if (save) saveChapterTitle(true);
+        else { titleDirty = false; applyChapterTitle(value); closeTitleRow(false); }
+      },
+    });
+    chapterTitle.addEventListener('input', function () { titleDirty = true; draftTitle(); });
   }
   $('edit-title-btn').addEventListener('click', function () {
     var row = $('title-edit-row');
@@ -937,11 +1095,21 @@
       this.blur();
     }
   });
-  $('title-edit-input').addEventListener('blur', function () {
-    var input = this;
-    if (titleCancelled) { titleCancelled = false; closeTitleRow(true); return; }
+  function saveChapterTitle(force) {
+    var input = chapterTitle;
     var title = input.value.trim();
-    if (!title || title === $('chapter-title').textContent) { closeTitleRow(false); return; }
+    titleDirty = false;
+    if (titleCancelled || !title || (!force && title === $('chapter-title').textContent)) {
+      if (fieldDrafts) {
+        fieldDrafts.clear(cfg.urls.chapter, 'title');
+        saves.forget(cfg.urls.chapter, 'title');
+      }
+      input.value = $('chapter-title').textContent;
+      closeTitleRow(titleCancelled);
+      titleCancelled = false;
+      return;
+    }
+    if (force) draftTitle();
     api('PATCH', cfg.urls.chapter, withSession({ title: title })).then(readJSON).then(function (result) {
       if (!result.ok) {
         // 失敗時保留編輯列與輸入的章名，讓作者可以直接再試。
@@ -952,13 +1120,16 @@
       }
       applyChapterTitle(result.data.title);
       applyPublicationState(result.data);
+      if (titleDirty || input.value.trim() !== title) return;
+      input.value = result.data.title;
       closeTitleRow(document.activeElement === document.body || !document.activeElement);
     }).catch(function () {
       $('title-edit-row').hidden = false;
       $('edit-title-btn').setAttribute('aria-expanded', 'true');
       setTitleError(T.titleSaveFailed || T.errNetwork);
     });
-  });
+  }
+  chapterTitle.addEventListener('blur', function () { saveChapterTitle(false); });
 
   function applyChapterOrder(chapters) {
     var list = document.querySelector('[data-chapter-list]');
@@ -998,6 +1169,7 @@
     refreshBook();
     // 「續寫下一章」照畫面上的新順序走
     cfg.chapters.sort(function (a, b) { return ids.indexOf(a.id) - ids.indexOf(b.id); });
+    if (studioTools) studioTools.headings();
   }
 
   function bindStudioOrder(list, selector, save, id, name) {
@@ -1012,11 +1184,17 @@
   (function () {
     var list = document.querySelector('[data-chapter-list]');
     if (!list) return;
-    bindStudioOrder(list, '[data-chapter-item]', function (items) {
-      var ids = items.map(function (el) { return Number(el.dataset.chapterItem); });
-      return api('PUT', cfg.urls.chapterOrder, { ids: ids }).then(readJSON).then(function (result) {
+    bindStudioOrder(list, '[data-chapter-item]', function (items, before) {
+      function id(el) { return Number(el.dataset.chapterItem); }
+      var payload = { ids: items.map(id) };
+      if (before) payload.expected_ids = before.map(id);
+      return api('PUT', cfg.urls.chapterOrder, payload).then(readJSON).then(function (result) {
         if (!result.ok) throw new Error(errorOf(result, T.errNetwork));
         applyChapterOrder(result.data.chapters);
+      }).catch(function (error) {
+        // 排序元件先放回原本的順序，再以最後的排列重建各卷標題。
+        if (studioTools) setTimeout(studioTools.headings, 0);
+        throw error;
       });
     }, function (el) { return el.dataset.chapterItem; }, function (el) {
       return el.querySelector('[data-ch-title]').textContent;
@@ -1190,6 +1368,14 @@
   }
   function costFor(mode) { return (mode === 'expand' ? expandEstimate() : bodyEstimate()) + notesEstimate() + recapEstimate(); }
 
+  function generationPayload(extraPrompt, mode) {
+    if (!arguments.length && cfg.chapterStatus === 'done') {
+      extraPrompt = regenPrompt.value;
+      mode = regenMode();
+    }
+    return { extra_prompt: extraPrompt || '', mode: mode === 'expand' ? 'expand' : 'rewrite' };
+  }
+
   function generate(extraPrompt, mode) {
     if (generating || generationPreparing) return;
     generationPreparing = true;
@@ -1258,10 +1444,9 @@
       watchOutcome({ before: snap.contentValue, stopped: kind === 'stopped', modelName: model.name });
     }
 
-    var payload = {
-      extra_prompt: extraPrompt || '',
-      mode: mode === 'expand' ? 'expand' : 'rewrite',
-    };
+    var payload = generationPayload(extraPrompt, mode);
+    if (studioTools) Object.assign(payload, studioTools.guard.expected());
+    if (fieldDrafts) Object.assign(payload, fieldDrafts.expected(cfg.urls.chapter, ['title', 'prompt', 'prompt_details']));
     var started_request = controller
       ? api('POST', cfg.urls.generations, payload, { signal: controller.signal })
       : api('POST', cfg.urls.generations, payload);
@@ -1278,6 +1463,8 @@
             window.showInsufficientDialog(err.balance);
           } else {
             fail(errorOf({ data: data }, T.errGenerate));
+            if (fieldDrafts) fieldDrafts.conflict(cfg.urls.chapter, err);
+            if (studioTools) studioTools.guard.conflict(err);
           }
         });
       }
@@ -1302,6 +1489,7 @@
       }
       function finishDone(event) {
         settle(event);
+        if (studioTools) studioTools.guard.reset(contentEditor.value, event.content_version);
         cfg.chapterModel = event.model;
         applyContentState({ status: 'done', word_count: event.words });
         // 已發布的章節重新生成後，草稿就與發布版本不同；第一次生成完成的章節則要在左欄標上「未發布」。
@@ -1312,6 +1500,7 @@
         showError(event.error);
         cfg.chapterStatus = event.status || 'draft';
         if (cfg.chapterStatus === 'done') { restoreChapterUI(snap); return; }   // 伺服器已還原原有內容，畫面同步復原
+        if (studioTools) studioTools.guard.reset(contentEditor.value, event.content_version);
         updateSidebarItem(T.statusDraft, T.notGenerated, 'tag tag-neutral');
         $('chapter-meta').textContent = fmt(T.draftEstimate, { n: num(cfg.defaultChars) });
         $('empty-state').hidden = !!buffer;
@@ -1387,6 +1576,7 @@
     }
     // 瀏覽器不給暫存提示時就地更新畫面，並提供重新整理取得最新餘額。
     renderContent(chapter.content || '');
+    if (studioTools) studioTools.guard.reset(contentEditor.value, chapter.content_version);
     applyContentState({ status: chapter.status, word_count: chapter.word_count });
     applyPublicationState(chapter);
     showGenerationNotice(notice);
@@ -1546,7 +1736,7 @@
         applyPublicationState(result.data);
         setSaveNote(fmt(T.contentSaved, { n: num(result.data.word_count) }), false);
       }
-      return true;
+      return content === contentEditor.value;
     }).catch(function () {
       if (content === contentEditor.value) setSaveNote(T.errNetwork, true);
       return false;
@@ -1859,6 +2049,7 @@
   /* 書名：在全局設定改，左欄與分頁標題跟著換。 */
   var titleInput = $('book-title');
   if (titleInput) {
+    trackText(bookFields, titleInput, 'title', 'booktitle', function (value) { applyBookState({ title: value }); });
     titleInput.addEventListener('input', function () {
       var value = titleInput.value;
       if (!value.trim()) {
@@ -1873,13 +2064,14 @@
         }).then(function (data) {
           if (!data) return;
           applyBookState(data);
-        });
+        }).catch(function () { showSaveError(T.saveFailed); });
       });
     });
   }
 
   /* 分類與簡介：書櫃卡片上看得到的兩個欄位，直接在工作台改。 */
   bindChoice('genre', function (value) { return { genre_id: value }; }, { saved: applyBookState });
+  trackText(bookFields, $('book-blurb'), 'blurb', 'blurb');
   $('book-blurb').addEventListener('input', function () {
     var value = this.value;
     debounce('blurb', function () {
@@ -1986,6 +2178,7 @@
           cancelDebounce(kind + id + field);
           clearInvalid(kind + id + field);
         });
+        if (fieldDrafts) fieldDrafts.unregister(urlOf(id));
         var item = itemOf(id), form = formOf(id);
         if (item) item.remove();
         if (form) form.remove();
@@ -2015,9 +2208,15 @@
 
     function bindForm(form) {
       var id = form.dataset[dataKey('Form')];
+      var register = resource(kind, id, urlOf(id), function () {
+        return form.querySelector('[data-field="name"]').value.trim() || T2.untitled;
+      });
       window.Texere.studioAccessibility.bindLabels(form, kind + '-' + id);
       form.querySelectorAll('[data-field="name"], [data-field="summary"], [data-field="profile"], [data-field="ai_notes"]').forEach(function (el) {
         var limit = fieldLimit(el.dataset.field);
+        trackText(register, el, el.dataset.field, kind + id + el.dataset.field, function () {
+          syncItem(id); note(id, '');
+        });
         if (limit) attachLimitCounter(el, limit);
         el.addEventListener('input', function () {
           var payload = {};
@@ -2031,12 +2230,14 @@
         askDelete(id, form.querySelector('[data-field="name"]').value.trim(), form.querySelector(sel('delete')));
       });
       bindDetailBlock({
+        register: register,
         block: form.querySelector('[data-detail-block="' + kind + '"]'),
         key: kind + id + 'details',
         save: function (rows) { save(id, { prompt_details: rows }); },
       });
       bindAiButton({
         key: kind + ':' + id,
+        editUrl: urlOf(id), fields: ['prompt_details', 'profile', 'name', 'summary'],
         scope: kind, resourceId: Number(id),
         context: function () {
           return fmt(kind === 'character' ? T.aiTargetCharacter : T.aiTargetProp, {
@@ -2048,24 +2249,50 @@
         url: opts.suggestUrl.replace('{id}', id),
         note: form.querySelector(sel('note')),
         // 全空的卡片由模型連名字與一句話一起給，左欄那一列也要跟著換
-        extras: function (data) {
-          if (data.name) form.querySelector('[data-field="name"]').value = data.name;
-          if (data.summary) form.querySelector('[data-field="summary"]').value = data.summary;
+        extras: function (data, versions) {
+          if (data.name && (!fieldDrafts || versions.name)) form.querySelector('[data-field="name"]').value = data.name;
+          if (data.summary && (!fieldDrafts || versions.summary)) form.querySelector('[data-field="summary"]').value = data.summary;
           syncItem(id);
         },
       });
       var picks = form.querySelector('[data-chapter-picks]');
       if (picks) {
-        picks.addEventListener('change', function (e) {
-          if (!e.target.hasAttribute('data-chapter-pick')) return;
-          var ids = Array.prototype.filter.call(
-            picks.querySelectorAll('[data-chapter-pick]'),
-            function (box) { return box.checked; }
-          ).map(function (box) { return Number(box.value); });
+        var boxes = Array.from(picks.querySelectorAll('[data-chapter-pick]'));
+        function selected() {
+          return boxes.filter(function (box) { return box.checked; }).map(function (box) { return Number(box.value); });
+        }
+        function updatePicks(save) {
+          var ids = selected();
           var count = picks.querySelector('[data-picks-count]');
           if (count) count.textContent = ids.length ? fmt(T.chapterScopeSelected, { n: ids.length }) : T.chapterScopeAll;
           if (kind === 'character') refreshCostUI();
-          debounce(kind + id + 'chapters', function () { save(id, { chapter_ids: ids }); });
+          if (save) {
+            if (track) track();
+            debounce(kind + id + 'chapters', function () { savePicks(ids); });
+          }
+        }
+        function savePicks(ids) { save(id, { chapter_ids: ids }); }
+        var track = fieldDrafts && register('chapter_ids', {
+          label: picks.querySelector('summary').firstChild.textContent.trim(),
+          timer: kind + id + 'chapters', read: selected,
+          valid: function (ids) {
+            return Array.isArray(ids) && ids.every(function (key) { return boxes.some(function (box) { return Number(box.value) === key; }); });
+          },
+          format: function (ids) {
+            return ids.length ? ids.map(function (key) {
+              var box = boxes.find(function (el) { return Number(el.value) === key; });
+              return box ? box.labels[0].textContent.trim() : '#' + key;
+            }).join('\n') : T.chapterScopeAll;
+          },
+          apply: function (ids, save) {
+            boxes.forEach(function (box) { box.checked = ids.indexOf(Number(box.value)) !== -1; });
+            updatePicks(save);
+            if (!save) note(id, '');
+          },
+        });
+        picks.addEventListener('change', function (e) {
+          if (!e.target.hasAttribute('data-chapter-pick')) return;
+          updatePicks(true);
         });
       }
     }
@@ -2090,9 +2317,11 @@
 
     /* 拖動排序：放開即存，新順序就是寫進提示的順序（角色的主角固定最前，不參與） */
     var sortable = lists[opts.sortable];
-    bindStudioOrder(sortable, sel('item'), function (items) {
-      var ids = items.map(function (el) { return Number(el.dataset[dataKey('Item')]); });
-      return api('PUT', opts.orderUrl, { ids: ids }).then(readJSON).then(function (result) {
+    bindStudioOrder(sortable, sel('item'), function (items, before) {
+      function id(el) { return Number(el.dataset[dataKey('Item')]); }
+      var payload = { ids: items.map(id) };
+      if (before) payload.expected_ids = before.map(id);
+      return api('PUT', opts.orderUrl, payload).then(readJSON).then(function (result) {
         if (!result.ok) throw new Error(errorOf(result, T.errNetwork));
       });
     }, function (el) { return el.dataset[dataKey('Item')]; }, function (el) {
@@ -2106,6 +2335,7 @@
           .then(readJSON).then(function (result) {
             if (!result.ok) { showError(errorOf(result, T.errNetwork)); return; }
             var entity = result.data;
+            if (fieldDrafts) cfg.fieldVersions[kind][entity.id] = entity.field_versions || {};
             var group = opts.groupOf(entity);
             var item = itemTpl.content.firstElementChild.cloneNode(true);
             item.dataset[dataKey('Item')] = entity.id;
@@ -2407,6 +2637,39 @@
     showView('content');
     setContentEditing(true, { focus: false });
   }
+  function workspaceBusy() { return generating || generationPreparing || cfg.chapterStatus === 'generating'; }
+  window.Texere.workspace = {
+    flush: flushEdits, isBusy: workspaceBusy, generationPayload: generationPayload, setBalance: setBalance,
+  };
+  if (window.Texere.studioTools && cfg.contentVersion && document.querySelector('[data-studio-tools]')) {
+    function enterEditor() {
+      if ($('workspace-grid').dataset.tab !== 'write') document.querySelector('[data-tab-link="write"]').click();
+      showView('content');
+      if (!editingContent) setContentEditing(true);
+      else contentEditor.focus({ preventScroll: true });
+    }
+    studioTools = window.Texere.studioTools.mount({
+      cfg: cfg, session: editSession, flush: flushEdits, busy: workspaceBusy, edit: enterEditor, settled: write.settled,
+      onChange: function () { showSaveState(lastSaveState); },
+      resize: function () { contentGrower.refresh(true); },
+      apply: function (value) {
+        enterEditor();
+        contentEditor.value = value;
+        contentEditor.dispatchEvent(new Event('input', { bubbles: true }));
+        flushEdits().then(function (ok) { if (!ok) showSaveError(saveBlockedMessage()); });
+      },
+      update: function (order, ids, name, before, volumes) {
+        var request = order ? api('PUT', cfg.urls.chapterOrder, { ids: order, expected_ids: before })
+          : api('POST', cfg.urls.chapterVolumes, { chapter_ids: ids, volume: name, expected_volumes: volumes });
+        return request.then(readJSON).then(function (result) {
+          if (!result.ok) throw new Error(errorOf(result, T.errNetwork));
+          return result.data;
+        });
+      },
+      relabel: applyChapterOrder,
+    });
+  }
+  if (fieldDrafts) fieldDrafts.refresh();
   (function () {
     var current = document.querySelector('[data-chapter-item="' + cfg.chapterId + '"]');
     var list = document.querySelector('[data-chapter-list]');

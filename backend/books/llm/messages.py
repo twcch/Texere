@@ -17,7 +17,7 @@ from ..samples import SAMPLE_REMINDER, style_sample_context
 from .context import book_context
 
 
-def _writing_messages(book, chapter, character_blocks, system_prompts, task: list[str], length: str) -> list[dict]:
+def _writing_messages(book, chapter, character_blocks, system_prompts, task: list[str], length: str, sources) -> list[dict]:
     """章節寫作訊息的共同骨架。
 
     user 訊息的順序是刻意的：作者貼的文風範例（長篇參考資料）擺在最前面並標出界線，
@@ -29,9 +29,9 @@ def _writing_messages(book, chapter, character_blocks, system_prompts, task: lis
     general, restricted = system_prompts
     adult = genre_is_restricted(book.genre)
     system = system_prompt(restricted if adult else general)
-    samples = style_sample_context(book)
+    samples = style_sample_context(book, sources=sources)
     user_parts = [samples] if samples else []
-    user_parts.append(book_context(book, chapter, character_blocks))
+    user_parts.append(book_context(book, chapter, character_blocks, sources=sources))
     user_parts.extend(task)
     if samples:
         user_parts.append(SAMPLE_REMINDER)
@@ -45,7 +45,7 @@ def _writing_messages(book, chapter, character_blocks, system_prompts, task: lis
 
 
 def generation_messages(
-    book, chapter, target_chars: int, extra_prompt: str = "", *, character_blocks=None,
+    book, chapter, target_chars: int, extra_prompt: str = "", *, character_blocks=None, sources=None,
 ) -> list[dict]:
     """章節生成要送出的 messages：指名要寫哪一章，接著是本章提示。
 
@@ -60,12 +60,12 @@ def generation_messages(
     return _writing_messages(
         book, chapter, character_blocks, (CHAPTER_GENERATE, CHAPTER_GENERATE_ADULT), task,
         f"篇幅：至少 {target_chars} 字，寧長勿短；把場景、對白與心理活動寫足，"
-        "不要為了收尾而縮短應有的鋪陳。",
+        "不要為了收尾而縮短應有的鋪陳。", sources,
     )
 
 
 def expansion_messages(
-    book, chapter, target_chars: int, extra_prompt: str = "", *, character_blocks=None,
+    book, chapter, target_chars: int, extra_prompt: str = "", *, character_blocks=None, sources=None,
 ) -> list[dict]:
     """把現有整章擴寫加長：劇情與脈絡原封不動，只補細節。輸出完整全文，不是續寫。
 
@@ -79,7 +79,7 @@ def expansion_messages(
         task.append(f"本次擴寫的額外要求：\n{extra_prompt.strip()}")
     return _writing_messages(
         book, chapter, character_blocks, (CHAPTER_EXPAND, CHAPTER_EXPAND_ADULT), task,
-        f"擴寫後的篇幅：至少 {target_chars} 字，必須比原文長；寧長勿短。",
+        f"擴寫後的篇幅：至少 {target_chars} 字，必須比原文長；寧長勿短。", sources,
     )
 
 

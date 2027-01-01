@@ -2,7 +2,7 @@
    章節與進度由 toc.js、reading-progress.js 控制，字級、行距與行寬交給 reader-settings.js。 */
 .reading-shell.reader-platform {
   --reader-font-size: 18px;
-  max-width: 1184px; grid-template-columns: 274px minmax(0, 1fr); gap: 32px; padding-inline: 32px;
+  max-width: 1264px; grid-template-columns: 280px minmax(0, 1fr); gap: 32px; padding-inline: 32px;
 }
 .reading-shell.reader-platform.reading-empty-book { grid-template-columns: minmax(0, 1fr); max-width: 1000px; }
 .reading-main { min-width: 0; width: 100%; padding: 24px 0 64px; }
@@ -15,6 +15,7 @@
 .reading-toolbar-nav .reading-back { color: var(--color-primary); font-weight: 700; }
 .reading-toolbar-nav a:hover { background: var(--color-primary-soft); color: var(--color-primary); }
 .reading-controls { gap: 4px; }
+.reading-controls [data-reader-font-step] { background: var(--color-surface); border: 1px solid var(--color-divider); font-family: var(--font-reading); }
 .reading-controls .btn { min-width: var(--tap-min); padding-inline: 10px; color: var(--color-text); }
 .reader-font-value { min-width: 44px; text-align: center; color: var(--color-text-2); font: 700 14px/1 var(--font-display); }
 .reading-controls .reader-settings-toggle { margin-left: 10px; padding-inline: 14px; background: var(--color-surface); border: 1px solid var(--color-line-strong); color: var(--color-primary); white-space: normal; }
@@ -22,7 +23,7 @@
 .reading-controls .reader-settings-toggle[aria-expanded="true"] { border-color: var(--color-accent-200); }
 
 /* — 閱讀設定 — */
-.reader-settings-panel { margin: 0 0 20px; padding: 18px 22px; border: 0; border-radius: var(--radius-xl); background: var(--color-surface-soft); box-shadow: none; }
+.reader-settings-panel { margin: 0 0 20px; padding: 18px 22px; border: 1px solid var(--color-divider); border-radius: var(--radius-lg); background: var(--color-surface); box-shadow: var(--shadow-sm); }
 .reader-settings-fields { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 14px 18px; }
 .reader-settings-fields > label { display: grid; flex: 1 1 150px; gap: 6px; min-width: 0; color: var(--color-text); font-size: 14px; font-weight: 700; }
 .reader-settings-fields select, .reader-chapter-jump select { min-width: 0; }
@@ -32,15 +33,15 @@
 /* 摘要預設收合，避免長簡介佔滿每一章的首屏。 */
 .reading-book-overview {
   display: grid; grid-template-columns: 84px minmax(0, 1fr); align-items: center; gap: 8px 22px;
-  padding: 20px 24px; border-radius: var(--radius-xl); background: var(--color-primary-soft);
+  padding: 18px 0; border-block: 1px solid var(--color-divider);
 }
 .reading-cover-stage { grid-row: span 2; align-self: start; }
-.reading-cover-stage .book-cover { width: 100%; border-radius: 3px 7px 7px 3px; box-shadow: var(--shadow-md); }
+.reading-cover-stage .book-cover { width: 100%; border-radius: 3px 7px 7px 3px; box-shadow: var(--cover-shadow); }
 .reading-cover-stage .cover-title { display: none; }
 .reading-book-copy { display: grid; gap: 5px; min-width: 0; }
 .reading-book-badges { display: flex; flex-wrap: wrap; gap: 6px; }
-.reading-genre-tag { background: var(--color-surface); color: var(--color-text-2); white-space: normal; overflow-wrap: anywhere; }
-.reading-book-header h1 { margin: 0; font: 700 26px/1.4 var(--font-reading); letter-spacing: .02em; overflow-wrap: anywhere; }
+.reading-genre-tag { background: var(--color-chip-bg); color: var(--color-chip-text); white-space: normal; overflow-wrap: anywhere; }
+.reading-book-header h1 { margin: 0; font: 700 27px/1.4 var(--font-reading); letter-spacing: .02em; overflow-wrap: anywhere; }
 .reading-book-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 0; color: var(--color-text-2); font-size: 14px; overflow-wrap: anywhere; }
 .reading-author-mark { display: flex; margin-right: -6px; color: var(--color-primary); }
 .reading-author-mark .ui-icon { width: 16px; height: 16px; }
@@ -75,21 +76,32 @@
 .reading-resume-actions:not(:has(> :not([hidden]))) { display: none; }
 .reading-resume-actions .btn { min-height: 44px; margin: 0; padding: 0 12px; font-size: 14px; white-space: normal; }
 
+/* 簡介收合時，寬螢幕讓收藏和摘要並排，留出更多正文空間。 */
+@media (min-width: 760px) {
+  .reading-book-overview:not(:has(.reading-synopsis[open])) { grid-template-columns: 84px minmax(0, 1fr) fit-content(42%); }
+  .reading-book-overview:not(:has(.reading-synopsis[open])) .reading-cover-stage { grid-row: auto; }
+  .reading-resume:not(:has(.reading-resume-actions > :not([hidden]))) .reading-sync-status { flex: 0 1 auto; }
+}
+
 /* 章名和正文共用讀者選擇的行寬。 */
 .reading-paper {
   margin-top: 16px; padding: clamp(26px, 5%, 52px) clamp(20px, 6%, 72px) 32px;
-  border: 1px solid var(--color-paper-border); border-radius: var(--radius-xl); background: var(--color-paper); box-shadow: var(--shadow-card);
+  border: 1px solid var(--color-paper-border); border-radius: var(--radius-md); background: var(--color-paper);
+  box-shadow: 0 3px 0 -1px var(--color-paper-stack), 0 4px 0 -1px var(--color-paper-border), var(--shadow-sm);
 }
 .reading-prose { max-width: var(--reader-measure, 42rem); margin-inline: auto; scroll-margin-top: calc(var(--nav-height) + 64px); }
-.reading-chapter-header { margin-bottom: 26px; padding-bottom: 22px; border-bottom: 1px solid var(--color-paper-rule); }
+.reading-chapter-header { margin-bottom: 30px; text-align: center; }
 .reading-chapter-header h2 { margin: 0; font: 700 clamp(26px, 3vw, 34px)/1.45 var(--font-reading); letter-spacing: .03em; overflow-wrap: anywhere; }
-.reading-chapter-header h2 > span { display: block; margin-bottom: 8px; color: var(--color-primary); font: 700 15px/1.4 var(--font-display); letter-spacing: .04em; }
+.reading-chapter-header h2 > span { display: flex; align-items: center; justify-content: center; gap: 16px; margin-bottom: 12px; color: var(--color-primary); font: 700 15px/1.4 var(--font-display); letter-spacing: .1em; }
+.reading-chapter-header h2 > span::before, .reading-chapter-header h2 > span::after, .reading-end::before, .reading-end::after {
+  content: ""; flex: 0 1 52px; height: 1px; background: var(--color-paper-rule);
+}
 .reading-model { margin: 8px 0 0; color: var(--color-muted); font-size: 13px; overflow-wrap: anywhere; }
 .reading-prose .reader-para { margin-bottom: 1em; color: var(--color-text); font-family: var(--reader-typeface, var(--font-reading)); font-size: var(--reader-font-size); line-height: var(--reader-line-height, 2.1); text-align: start; overflow-wrap: anywhere; line-break: strict; }
 /* 深色長文：正文略降亮度減少眩光，對比仍遠高於 7:1。 */
 html[data-color-scheme="dark"] .reader-platform .reading-prose .reader-para { color: color-mix(in srgb, var(--color-text) 90%, var(--color-paper)); }
-/* 章末：把原本的花飾換成一段紅線，呼應「綴」；純裝飾。 */
-.reader-platform .reading-end { height: 24px; margin: 28px 0 4px; padding: 0; overflow: hidden; color: transparent; font-size: 0; background: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='120' height='24' viewBox='0 0 120 24' fill='none' stroke='%23F0564A' stroke-width='2.5' stroke-linecap='round'><path d='M4 12h34M82 12h34' stroke-dasharray='7 7'/><path d='M48 12c4-10 10-10 12 0s8 10 12 0'/></svg>") center / 120px 24px no-repeat; }
+/* 章末以葉片和細線分隔正文與換章導覽。 */
+.reader-platform .reading-end { display: flex; align-items: center; justify-content: center; gap: 16px; margin: 32px 0; color: var(--color-primary); }
 
 /* — 換章 — */
 .reading-pagination { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; padding: 24px 0 4px; border-top: 1px solid var(--color-paper-rule); }
@@ -105,15 +117,20 @@ html[data-color-scheme="dark"] .reader-platform .reading-prose .reader-para { co
 
 /* 桌面目錄可收成窄欄，過長的書名、作者名要留空間給章節。 */
 .reader-platform .reader-toc { min-width: 0; padding: 24px 0 48px; }
-.reader-platform .toc-sticky { top: calc(var(--nav-height) + 20px); max-height: calc(100dvh - var(--nav-height) - 40px); padding: 14px; border: 1px solid var(--color-divider); border-radius: var(--radius-xl); background: var(--color-surface); }
-.reading-toc-book { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin-bottom: 8px; padding: 4px 6px 14px; border-bottom: 1px solid var(--color-divider); }
-.reading-toc-book .kicker { max-width: 100%; margin-bottom: 4px; overflow-wrap: anywhere; }
+.reader-platform .toc-sticky { top: calc(var(--nav-height) + 20px); max-height: calc(100dvh - var(--nav-height) - 40px); padding: 16px; border: 1px solid var(--color-divider); border-radius: var(--radius-lg); background: var(--color-surface); }
+.reading-toc-book { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin: -17px -17px 10px; padding: 20px 22px; border-radius: var(--radius-lg) var(--radius-lg) 0 0; background: var(--forest); color: var(--ink-on-forest); }
+.reading-toc-book .kicker { max-width: 100%; margin: 0; padding: 0; min-height: 0; background: none; color: var(--honey); overflow-wrap: anywhere; }
 .reading-toc-book > strong { display: -webkit-box; overflow: hidden; font: 700 18px/1.5 var(--font-reading); overflow-wrap: anywhere; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-.reading-toc-book > span:last-child { max-width: 100%; overflow: hidden; color: var(--color-muted); font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
+.reading-toc-book > span:last-child { max-width: 100%; overflow: hidden; color: #c6ded0; font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
 .reader-platform .toc-head { flex: none; margin-bottom: 8px; padding-left: 6px; }
 .reading-toc-title { display: flex; align-items: center; gap: 6px; margin: 0; font: 700 16px/1.4 var(--font-body); }
 .reading-toc-title .ui-icon { color: var(--color-primary); }
 .reading-toc-count { margin-left: auto; color: var(--color-muted); font-size: 13px; }
+/* 圖形化章次，數值由目錄標題的文字提供。 */
+.reading-toc-progress { display: block; flex: none; width: 100%; height: 3px; margin-bottom: 12px; appearance: none; border: 0; border-radius: var(--radius-pill); overflow: hidden; background: var(--color-neutral-200); }
+.reading-toc-progress::-webkit-progress-bar { background: var(--color-neutral-200); }
+.reading-toc-progress::-webkit-progress-value { background: var(--color-action-bg); }
+.reading-toc-progress::-moz-progress-bar { background: var(--color-action-bg); }
 .reader-platform .toc-toggle { min-width: 40px; min-height: 40px; border: 1px solid var(--color-divider); color: var(--color-primary); font-size: 18px; }
 .reader-platform .toc-toggle:hover { border-color: var(--color-accent-200); background: var(--color-primary-soft); }
 .reader-platform .toc-list { display: flex; flex-direction: column; gap: 3px; padding-right: 2px; scrollbar-width: thin; overscroll-behavior: contain; }
@@ -129,7 +146,7 @@ html[data-color-scheme="dark"] .reader-platform .reading-prose .reader-para { co
 @media (min-width: 1025px) {
   .reading-shell.reader-platform.toc-closed { grid-template-columns: 60px minmax(0, 1fr); }
   .reader-platform [data-toc].is-closed .toc-sticky { padding: 8px; }
-  .reader-platform [data-toc].is-closed :is(.reading-toc-title, .reading-toc-count, .reading-toc-book) { display: none; }
+  .reader-platform [data-toc].is-closed :is(.reading-toc-title, .reading-toc-count, .reading-toc-book, .reading-toc-progress) { display: none; }
   .reader-platform [data-toc].is-closed .toc-head { justify-content: center; margin: 0; padding: 0; }
 }
 @media (min-width: 1025px) and (max-width: 1180px) {
@@ -144,8 +161,9 @@ html[data-color-scheme="dark"] .reader-platform .reading-prose .reader-para { co
   .reader-platform .reader-toc { position: sticky; z-index: 20; top: var(--nav-height); padding: 0 24px; border-bottom: 1px solid var(--color-divider); background: var(--color-surface); }
   .reader-platform .toc-sticky { position: static; max-height: none; padding: 0; border: 0; }
   .reading-toc-book { display: none; }
+  .reading-toc-progress { margin: 0; height: 2px; }
   .reader-platform .toc-head { margin: 0; padding: 4px 0; }
-  .reader-platform .toc-list { max-height: 46vh; max-height: 46dvh; padding-bottom: 12px; }
+  .reader-platform .toc-list { padding-top: 8px; max-height: 46vh; max-height: 46dvh; padding-bottom: 12px; }
   .reader-platform .toc-toggle { min-width: var(--tap-min); min-height: var(--tap-min); transform: rotate(90deg); }
 }
 @media (max-width: 1024px) and (min-height: 481px) {
@@ -164,7 +182,7 @@ html[data-color-scheme="dark"] .reader-platform .reading-prose .reader-para { co
   .reading-controls .reader-settings-toggle { margin-left: auto; padding-inline: 10px; }
   .reader-settings-panel { margin-bottom: 14px; padding: 16px; }
   .reader-settings-fields > label { flex-basis: calc(50% - 9px); }
-  .reading-book-overview { grid-template-columns: 68px minmax(0, 1fr); gap: 12px 16px; padding: 16px; }
+  .reading-book-overview { grid-template-columns: 68px minmax(0, 1fr); gap: 10px 16px; padding: 14px 0; }
   .reading-cover-stage { grid-row: auto; }
   .reading-book-header h1 { font-size: 21px; }
   .reading-book-actions { grid-column: 1 / -1; }
@@ -172,11 +190,15 @@ html[data-color-scheme="dark"] .reader-platform .reading-prose .reader-para { co
   .reading-resume-actions { width: 100%; margin-left: 0; }
   .reading-resume-actions .btn { flex: 1 1 auto; }
   .reading-paper { margin-inline: -16px; padding: 24px 20px; border-inline: none; border-radius: 0; box-shadow: none; }
-  .reading-chapter-header { margin-bottom: 20px; padding-bottom: 18px; }
+  .reading-chapter-header { margin-bottom: 22px; }
   .reading-pagination { gap: 14px 10px; }
   .reader-platform .reading-pagination > .btn { flex: 1; padding-inline: 12px; white-space: normal; }
   .reading-pagination-center { flex-basis: 100%; order: 1; }
   .reader-chapter-jump { width: 100%; }
+}
+@media (min-width: 360px) and (max-width: 600px) {
+  .reading-book-overview:not(:has(.reading-synopsis[open])) .reading-cover-stage { grid-row: span 2; align-self: center; }
+  .reading-book-overview:not(:has(.reading-synopsis[open])) .reading-book-actions { grid-column: 2; }
 }
 @media (max-width: 420px) {
   .reader-settings-fields > label { flex-basis: 100%; }
@@ -184,3 +206,40 @@ html[data-color-scheme="dark"] .reader-platform .reading-prose .reader-para { co
 @media (prefers-reduced-motion: reduce) {
   .reader-platform .toc-item { transition: none; }
 }
+
+/* 沉浸模式仍使用頁面捲動，續讀定位、字級及章末導覽都維持相同操作。 */
+.reading-controls .reader-focus-toggle { gap: 6px; color: var(--color-primary); }
+.reader-focus-toggle svg { flex: none; }
+.reader-focus-toggle[aria-pressed="false"] path:last-child,
+.reader-focus-toggle[aria-pressed="true"] path:first-child { display: none; }
+.reader-swipe-hint { display: none; margin: 0; color: var(--color-muted); font-size: 13px; }
+@media (pointer: coarse) { .reader-swipe-hint { display: block; } }
+@media (max-width: 480px), (min-width: 1025px) and (max-width: 1200px) {
+  .reader-focus-toggle[aria-pressed="false"] span { display: none; }
+}
+@media (max-width: 420px) {
+  .reader-focus-toggle[aria-pressed="true"] span { display: none; }
+}
+@media (max-width: 350px) {
+  .reading-controls .reader-settings-toggle .ui-icon, .reader-focus-toggle span { display: none; }
+  .reading-controls .btn { padding-inline: 6px; }
+}
+.reader-focused, .reader-focused body, .reader-focused .site-shell { background: var(--color-paper); }
+.reader-focused :is(.site-header, .site-footer, .chat-launcher, .back-to-top, .reader-toc, .reading-toolbar-nav, .reading-book-header, .reading-model),
+.reader-focused .reading-resume:not(:has([data-state="failed"], [data-reading-choice]:not([hidden]))) { display: none; }
+.reader-focused .reading-shell.reader-platform { display: block; max-width: 1056px; margin-inline: auto; padding-inline: 0; }
+.reader-focused .reading-main { padding: 0 clamp(16px, 5vw, 64px) 40px; }
+.reader-focused .reading-toolbar {
+  position: sticky; top: 0; z-index: 22; justify-content: flex-end; margin-bottom: 10px;
+  padding-block: max(env(safe-area-inset-top), 6px) 6px; border-bottom: 1px solid var(--color-paper-rule);
+  background: var(--color-paper);
+}
+.reader-focused .reading-controls { justify-content: flex-end; }
+.reader-focused .reading-paper { margin: 0; padding: clamp(16px, 4vw, 48px) 0; border: 0; box-shadow: none; }
+.reader-focused .reading-prose { scroll-margin-top: 76px; }
+
+.reader-sync-choice { order: 3; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; width: 100%; }
+.reader-sync-choice p { grid-column: 1 / -1; margin: 4px 0; font-size: 15px; font-weight: 700; color: var(--color-text); }
+.reader-sync-choice .btn { display: grid; justify-items: start; justify-content: stretch; gap: 3px; padding: 12px 16px; text-align: left; white-space: normal; }
+.reader-sync-choice .btn span { min-width: 0; font-size: 14px; color: var(--color-text-2); font-weight: 400; overflow-wrap: anywhere; }
+@media (max-width: 480px) { .reader-sync-choice { grid-template-columns: minmax(0, 1fr); } }

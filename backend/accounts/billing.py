@@ -2,7 +2,8 @@
 
 User 上的同名方法委派到這裡。這裡僅負責 DB 帳務；估價、單次上限、
 何時退款與 request 生命週期由 books/chat 應用服務決定。
-settle_credits 不是跨請求冪等 API，呼叫端必須持有並釋放自己的生成權。
+跨交易等待模型時使用 reservations 的預扣收據或構想建議的批次收據。
+這裡的底層函式只操作餘額和流水，重送與回收由收據狀態把關。
 """
 from django.db import transaction
 from django.db.models import F

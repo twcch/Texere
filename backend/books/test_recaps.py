@@ -75,6 +75,20 @@ class RecapServiceTests(TestCase):
         log = AiCallLog.objects.get()
         self.assertEqual((log.purpose, log.status, log.charged_credits), ("chapter_recap", "succeeded", 1))
 
+    def test_second_tab_cannot_charge_for_a_recap_already_in_progress(self):
+        def reply(*args, **kwargs):
+            with self.assertRaises(RecapError) as busy:
+                self.generate()
+            self.assertEqual(busy.exception.code, "busy")
+            self.assertEqual(self.user.credit_reservations.count(), 1)
+            return recap_json()
+
+        with patch("books.services.complete_chat", side_effect=reply) as provider:
+            self.generate()
+        provider.assert_called_once()
+        self.assertEqual(self.user.credits, 999)
+        self.assertEqual(list(self.user.transactions.values_list("delta", flat=True)), [-1])
+
     def test_model_failure_refunds_and_keeps_the_previous_recap(self):
         ChapterRecap.objects.create(chapter=self.chapter, summary="舊摘要", state="- 舊狀態", source_fingerprint="x")
         with patch("books.services.complete_chat", side_effect=services.LlmError("boom", text_key="errors.llm_connection")):

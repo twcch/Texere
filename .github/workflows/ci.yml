@@ -1,0 +1,70 @@
+name: Texere
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Django, Ruff, Node and browser smoke tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: backend/requirements*.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: python -m pip install -r backend/requirements-dev.txt
+      - name: Ruff, Django checks and tests, Node tests, shell syntax
+        run: bash deploy/checks
+      - name: Chromium smoke tests
+        run: |
+          npm install --no-save playwright@1.56.1
+          npx playwright install --with-deps chromium
+          python frontend/e2e/smoke.py
+
+  deploy:
+    name: Deploy validated main to production
+    needs: checks
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.TEXERE_DEPLOY_ENABLED == 'true'
+    environment: production
+    concurrency:
+      group: texere-production
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Push to VM and require the hook's deployment confirmation
+        env:
+          REMOTE: ${{ secrets.TEXERE_DEPLOY_REMOTE }}
+          PRIVATE_KEY: ${{ secrets.TEXERE_DEPLOY_KEY }}
+          KNOWN_HOSTS: ${{ secrets.TEXERE_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          [[ -n "$PRIVATE_KEY" && -n "$KNOWN_HOSTS" ]]
+          [[ "$REMOTE" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_-]*@[a-zA-Z0-9.-]+:/[a-zA-Z0-9._/-]+$ ]]
+          umask 077
+          keydir=$(mktemp -d)
+          trap 'rm -rf "$keydir"' EXIT
+          printf '%s\n' "$PRIVATE_KEY" > "$keydir/key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$keydir/hosts"
+          unset PRIVATE_KEY KNOWN_HOSTS
+          export GIT_SSH_COMMAND="ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$keydir/hosts -o IdentitiesOnly=yes -i $keydir/key"
+          # 失敗時 VM 可能回傳 journalctl 的片段，不將正式站的紀錄寫入 Actions。
+          if ! git push "$REMOTE" "$GITHUB_SHA:refs/heads/main" > "$keydir/push.log" 2>&1 ||
+             ! grep -qF "TEXERE_DEPLOYED=$GITHUB_SHA" "$keydir/push.log"; then
+            echo "::error::No deployment confirmation for $GITHUB_SHA. Inspect the VM release and service logs."
+            exit 1
+          fi
+          echo "Deployment confirmed for $GITHUB_SHA"

@@ -47,7 +47,7 @@ class BookDuplicateTests(TestCase):
             default_model=cls.model, is_public=True, is_finished=True, sort_order=8,
         )
         cls.done = Chapter.objects.create(
-            book=cls.book, order=2, title="初遇", prompt="本章補充提示",
+            book=cls.book, order=2, title="初遇", volume="卷一", prompt="本章補充提示",
             content="第一段。\n\n第二段。", status=Chapter.Status.DONE,
             word_count=10, model_used=cls.model,
         )
@@ -120,7 +120,7 @@ class BookDuplicateTests(TestCase):
             self.assertEqual(getattr(copy, field), getattr(self.book, field), field)
         self.assert_details_copied(self.book, copy)
         self.assertEqual(copy.chapters.count(), 2)
-        chapter_fields = ("order", "title", "prompt", "content", "status", "word_count", "model_used_id")
+        chapter_fields = ("order", "volume", "title", "prompt", "content", "status", "word_count", "model_used_id")
         for original, copied in zip(self.book.chapters.all(), copy.chapters.all()):
             with self.subTest(chapter=original.order):
                 self.assertNotEqual(copied.pk, original.pk)

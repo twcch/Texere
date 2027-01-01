@@ -17,6 +17,10 @@ from ..utils import (
     MAX_GLOBAL_PROMPT_CHARS,
     MAX_PROP_PROFILE_CHARS,
     clean_prompt_details,
+    own_book,
+    own_chapter,
+    own_character,
+    own_prop,
     replace_prompt_details,
 )
 
@@ -71,9 +75,11 @@ class PromptFillTarget(ABC):
     def messages(self, fill: FillRequest) -> list[dict]:
         """依各資源允許的上下文建立提示。"""
 
-    def refresh_resource(self) -> None:
-        """模型等待期間不持鎖；套用前讀取最新欄位，保留作者剛補上的命名。"""
-        self.resource = type(self.resource).objects.get(pk=self.resource.pk)
+    def refresh_resource(self, request) -> None:
+        """模型等待期間不持鎖。套用前重查作者權限、作品分級及最新欄位。"""
+        load = {"chapter": own_chapter, "character": own_character, "prop": own_prop}[self.target_type]
+        self.resource = load(request, self.book.pk, self.resource.pk)
+        self.book = self.resource.book
 
     def usable_extras(self, extras: dict) -> dict:
         """只將此資源實際接受的命名輸出納入有效性判斷與計費。"""
@@ -125,9 +131,8 @@ class BookPromptFill(PromptFillTarget):
     def __init__(self, resource):
         self.resource = self.book = resource
 
-    def refresh_resource(self) -> None:
-        super().refresh_resource()
-        self.book = self.resource
+    def refresh_resource(self, request) -> None:
+        self.resource = self.book = own_book(request, self.book.pk)
 
     @property
     def audit_details(self) -> dict:

@@ -33,6 +33,39 @@ class BatchOrderingTests(TestCase):
         prefix = f'UPDATE {connection.ops.quote_name(model._meta.db_table)} '
         return [query["sql"] for query in queries if query["sql"].startswith(prefix)]
 
+    def test_batch_volumes_only_change_selected_chapters_and_can_be_cleared(self):
+        first, second, last = Chapter.objects.bulk_create([
+            Chapter(book=self.book, order=i, content="保留正文") for i in range(1, 4)
+        ])
+        url = reverse("api:chapter_volumes", args=[self.book.pk])
+        ids = [first.pk, last.pk]
+        for name in ("　卷一　", ""):
+            with CaptureQueriesContext(connection) as queries:
+                result = self.client.post(url, {"chapter_ids": ids, "volume": name}, content_type="application/json")
+            self.assertEqual(result.status_code, 200)
+            self.assertEqual(len(self.table_updates(queries, Chapter)), 1)
+            self.assertEqual(result.json(), {"chapter_ids": ids, "volume": name.strip()})
+            self.assertEqual(list(self.book.chapters.values_list("pk", "volume", "content")), [
+                (first.pk, name.strip(), "保留正文"), (second.pk, "", "保留正文"), (last.pk, name.strip(), "保留正文"),
+            ])
+
+    def test_bad_volume_requests_are_atomic_and_cannot_target_other_books(self):
+        first = Chapter.objects.create(book=self.book, order=1)
+        other = Book.objects.create(owner=self.author, title="另一本")
+        unrelated = Chapter.objects.create(book=other, order=1)
+        url = reverse("api:chapter_volumes", args=[self.book.pk])
+        for ids, name in (
+            ([first.pk, unrelated.pk], "卷一"), ([], "卷一"), ([first.pk, first.pk], "卷一"),
+            ([first.pk], None), ([first.pk], "正文\n換行"), ([first.pk], "字" * 61),
+        ):
+            with self.subTest(ids=ids, name=name):
+                result = self.client.post(url, {"chapter_ids": ids, "volume": name}, content_type="application/json")
+                self.assertEqual(result.status_code, 400)
+                self.assertFalse(Chapter.objects.exclude(volume="").exists())
+        self.client.force_login(get_user_model().objects.create_user(username="outsider", birth_date="1991-01-01"))
+        result = self.client.post(url, {"chapter_ids": [first.pk], "volume": "卷一"}, content_type="application/json")
+        self.assertEqual(result.status_code, 404)
+
     def test_shelf_order_is_one_batch_and_preserves_update_times(self):
         books = [self.book] + Book.objects.bulk_create([
             Book(owner=self.author, title=f"作品 {number}") for number in range(24)

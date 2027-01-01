@@ -42,6 +42,8 @@
     var tokenField = forms[0].querySelector('input[name="csrfmiddlewaretoken"]');
     var send = options.request || http.createClient({ csrf: tokenField ? tokenField.value : '' });
 
+    var cards = new Map();
+    var conflicts = new Set();
     var state = { queued: 0, pending: 0, failed: 0 };
     var touched = false;
     function showState(next) {
@@ -55,28 +57,34 @@
       // 只在文字真的改變時寫入，避免螢幕報讀器在每次按鍵重複播報同一句。
       setText(status, texts[name] || readyText);
       bar.setAttribute('data-save-state', name);
-      if (retry) retry.hidden = !next.failed;
+      // 衝突的原稿留在欄位裡，只有其他暫時性失敗仍需提供重試。
+      if (retry) retry.hidden = next.failed <= conflicts.size;
     }
 
-    var cards = new Map();
-    function settle(url, response) {
+    // 等前一筆回應解讀完才取得版本，連續輸入排隊時不會帶著第一筆的舊版本送出。
+    function write(method, url, fields) {
       var card = cards.get(url);
-      return http.readJSON(response).then(function (result) {
-        if (!card) return;
+      if (conflicts.has(url)) return { ok: false };
+      var payload = Object.assign({}, fields, { expected_version: card.version.value });
+      return send(method, url, payload).then(function (response) {
+        return response.redirected ? { ok: false, data: {} } : http.readJSON(response);
+      }).then(function (result) {
         var data = result.data;
-        if (!result.ok || response.redirected || typeof data.label !== 'string') {
+        if (!result.ok || typeof data.label !== 'string' || typeof data.version !== 'string' || !data.version) {
+          if (result.status === 409 && data.error && data.error.code === 'conflict') conflicts.add(url);
           card.showError(http.errorOf(result, fallbackError));
-          return;
+          return { ok: false };
         }
+        card.version.value = data.version;
         card.showError('');
         card.update(data);
         if (typeof data.budget === 'string') setText(budget, data.budget);
+        return { ok: true };
       });
     }
 
-    var saves = autosave.createCoordinator(autosave.inOrder(send), {
+    var saves = autosave.createCoordinator(autosave.inOrder(write), {
       onStateChange: showState,
-      onRetrySuccess: function (method, url, data, response) { return settle(url, response); },
       setTimeout: options.setTimeout,
       clearTimeout: options.clearTimeout,
     });
@@ -88,6 +96,7 @@
       var saveButton = form.querySelector('[data-sample-save]');
       if (saveButton) saveButton.hidden = true;
       cards.set(url, {
+        version: form.querySelector('input[name="expected_version"]'),
         showError: function (message) {
           if (!error) return;
           setText(error, message);
@@ -102,11 +111,9 @@
         },
       });
       function save() {
-        return saves.request('PATCH', url, fieldValues(form)).then(function (response) {
-          return settle(url, response);
-        }, function () {});
+        return saves.request('PATCH', url, fieldValues(form)).catch(function () {});
       }
-      function schedule() { saves.debounce(url, save); }
+      function schedule() { if (!conflicts.has(url)) saves.debounce(url, save); }
       form.addEventListener('input', schedule);
       form.addEventListener('change', schedule);
       // 在欄位按 Enter 會送出表單：改成立即儲存，不重新載入頁面。

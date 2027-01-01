@@ -53,7 +53,7 @@
     function submit(before) {
       if (busy) return;
       busy = true; status.textContent = options.saving; refresh();
-      return Promise.resolve().then(function () { return save(items()); }).then(function () {
+      return Promise.resolve().then(function () { return save(items(), before); }).then(function () {
         status.textContent = options.saved;
       }).catch(function (error) {
         before.forEach(function (item) { if (item.parentNode === list) list.appendChild(item); });

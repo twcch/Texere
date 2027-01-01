@@ -33,6 +33,7 @@
                 data-label-close="{% t 'reader.toc_collapse' %}"
                 data-label-open="{% t 'reader.toc_expand' %}">«</button>
       </div>
+      <progress class="reading-toc-progress" aria-hidden="true" value="{{ current }}" max="{{ chapters|length }}"></progress>
       <nav id="reader-chapters" class="toc-list" data-toc-scroll aria-label="{% t 'reader.toc_title' %}">
         {% for ch, chapter_url in links.chapters %}
         <a class="toc-item {% if forloop.counter == current %}is-current{% endif %}"
@@ -73,10 +74,20 @@
                 title="{% t 'ui.reader_font_larger' %}" aria-label="{% t 'ui.reader_font_larger' %}">A+</button>
         <button type="button" class="btn btn-ghost reader-settings-toggle" data-reader-settings-toggle
                 aria-expanded="false" aria-controls="reader-settings-panel">{% include "partials/icon.html" with name="settings" %}{% t "reader.settings_title" %}</button>
+        <button type="button" class="btn btn-ghost reader-focus-toggle" data-reader-focus hidden
+                aria-controls="reader-prose" aria-describedby="reader-focus-hint" aria-pressed="false" aria-label="{% t 'reader.focus' %}" title="{% t 'reader.focus' %}"
+                data-enter="{% t 'reader.focus' %}" data-exit="{% t 'reader.focus_exit' %}">
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" stroke="currentColor" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9 4H4v5m11-5h5v5M9 20H4v-5m11 5h5v-5"/>
+            <path d="M4 9h5V4m11 5h-5V4M4 15h5v5m11-5h-5v5"/>
+          </svg>
+          <span data-reader-focus-label>{% t "reader.focus" %}</span>
+        </button>
       </div>
       {% endif %}
     </div>
     {% if chapter %}
+    <p id="reader-focus-hint" class="sr-only" data-reader-focus-hint hidden>{% t "reader.focus_hint" %}</p>
     <section id="reader-settings-panel" class="reader-settings-panel" data-reader-settings-panel hidden
              aria-label="{% t 'reader.settings_title' %}">
       <div class="reader-settings-fields">
@@ -145,11 +156,24 @@
              data-cleared-text="{% t 'reader.resume_cleared' %}" data-unavailable-text="{% t 'reader.resume_unavailable' %}">
       <p class="reading-resume-title">{% t "reader.resume_title" %}<span data-reading-resume-target></span></p>
       <p class="reading-resume-note">{% if reading_sync_enabled %}{% t "reader_library.sync_note" %}{% else %}{% t "reader.resume_note" %}{% endif %}</p>
-      {% if reading_sync_enabled %}<p class="reading-resume-note reading-sync-status" data-reading-sync-status role="status" aria-live="polite">{% t "reader_library.sync_loading" %}</p>{% endif %}
+      {% if reading_sync_enabled %}<p class="reading-resume-note reading-sync-status" data-reading-sync-status role="status" aria-live="polite" tabindex="-1">{% t "reader_library.sync_loading" %}</p>{% endif %}
       <div class="reading-resume-actions">
+        {% if reading_sync_enabled %}<button type="button" class="btn btn-secondary" hidden data-reading-retry>{% t "reader.sync_retry" %}</button>{% endif %}
         <a class="btn btn-secondary" data-reading-resume-link hidden>{% t "reader.resume_continue" %}</a>
         <button class="btn btn-ghost" type="button" data-reading-resume-clear hidden>{% t "reader.resume_clear" %}</button>
       </div>
+      {% if reading_sync_enabled %}
+      <div class="reader-sync-choice" data-reading-choice hidden data-empty="{% t 'reader.sync_empty' %}"
+           role="group" aria-labelledby="reader-sync-question">
+        <p id="reader-sync-question" role="status">{% t "reader.sync_choose" %}</p>
+        <button type="button" class="btn btn-secondary" data-reading-device>
+          <strong>{% t "reader.sync_device" %}</strong><span class="tnum" data-device-position></span>
+        </button>
+        <button type="button" class="btn btn-secondary" data-reading-account>
+          <strong>{% t "reader.sync_account" %}</strong><span class="tnum" data-account-position></span>
+        </button>
+      </div>
+      {% endif %}
       <p class="reading-resume-note" data-reading-resume-status role="status" aria-live="polite" hidden></p>
     </section>
     {% endif %}
@@ -162,7 +186,11 @@
           {% if chapter.model_used %}<p class="reading-model">{% t "reader.generated_by" %} {{ chapter.model_used.name }} {% t "reader.generated_suffix" %}</p>{% endif %}
         </header>
         {% for para in chapter.paragraphs %}<p class="reader-para">{{ para }}</p>{% endfor %}
-        <div class="reading-end" aria-hidden="true">❦</div>
+        <div class="reading-end" aria-hidden="true">
+          <svg width="42" height="25" viewBox="0 0 42 25" fill="currentColor">
+            <path d="M21 22Q8 22 3 9Q18 10 21 22M21 22Q34 22 39 9Q24 10 21 22M21 19Q14 10 21 1Q28 10 21 19"/>
+          </svg>
+        </div>
       </article>
       <nav class="reading-pagination" aria-label="{% t 'reader.jump_label' %}">
         {% if current > 1 %}
@@ -184,6 +212,7 @@
           </div>
           {# 鍵盤切換只在有 JS 時啟用；手機以 CSS 隱藏這行提示。 #}
           <p class="reader-keyboard-hint" data-reader-keyboard-hint hidden>{% t "reader.keyboard_hint" %}</p>
+          {% if chapters|length > 1 %}<p class="reader-swipe-hint" data-reader-swipe-hint hidden>{% t "reader.swipe_hint" %}</p>{% endif %}
         </div>
         {% if current < chapters|length %}
           <a class="btn btn-primary" data-reader-nav="next" aria-keyshortcuts="ArrowRight" href="{{ links.next }}">{% t "reader.next" %}</a>
@@ -203,4 +232,5 @@
 <script src="{% static_v 'js/toc.js' %}" nonce="{{ csp_nonce }}"></script>
 <script src="{% static_v 'js/reader-settings.js' %}" nonce="{{ csp_nonce }}"></script>
 <script src="{% static_v 'js/reading-progress.js' %}" nonce="{{ csp_nonce }}"></script>
+<script src="{% static_v 'js/reader-mode.js' %}" nonce="{{ csp_nonce }}"></script>
 {% endblock %}

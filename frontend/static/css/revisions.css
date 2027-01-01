@@ -36,3 +36,17 @@
   .revision-preview { padding: 18px; }
   .revision-actions { align-items: stretch; flex-direction: column; }
 }
+
+/* 比對以段落為單位；符號與刪除線讓色覺差異不影響辨識。 */
+[data-revision-compare] { margin-top: 12px; min-height: 40px; }
+.revision-legend { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0; font-size: var(--text-sm); }
+.revision-legend > * { padding: 3px 8px; border-radius: var(--radius-sm); }
+:is(.revision-content, [data-revision-title]) > :is(del, ins, span) { display: block; padding: 3px 8px; }
+:is(.revision-legend, .revision-content, [data-revision-title]) del {
+  color: var(--color-danger); background: color-mix(in srgb, currentColor 9%, transparent); text-decoration-thickness: 1px;
+}
+:is(.revision-legend, .revision-content, [data-revision-title]) ins {
+  color: var(--color-primary); background: var(--color-primary-soft); text-decoration: none;
+}
+:is(.revision-content, [data-revision-title]) del::before { content: '− '; }
+:is(.revision-content, [data-revision-title]) ins::before { content: '+ '; }

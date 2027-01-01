@@ -29,6 +29,14 @@ BOOK_CHAT_ENTRY_LIMIT = 3_000
 _AI_NOTE_HEADER = re.compile(r"^【(第[^〈】\n]+章)〈[^\n]*〉】[ \t]*$", re.MULTILINE)
 
 
+def note_entries(ai_notes):
+    """沿用角色進程的章節標頭切分時間軸。"""
+    headers = list(_AI_NOTE_HEADER.finditer(ai_notes))
+    for index, header in enumerate(headers):
+        end = headers[index + 1].start() if index + 1 < len(headers) else len(ai_notes)
+        yield header.group(1), ai_notes[header.end():end].strip()
+
+
 def notes_before_chapter(ai_notes: str, chapter_orders: dict, current_order: int) -> str:
     """只留下本章以前各章的 AI 註記條目。
 
@@ -78,6 +86,11 @@ def generation_character_blocks(book, chapter, characters=None) -> list[tuple]:
     orders = None
     pairs, used = [], 0
     # 主角在前；sorted 是穩定排序，其他角色維持作者排的順序。
+    smart = getattr(book, "smart_context", False)
+    if smart:
+        from ..story_memory import relevant_cast
+
+        characters = relevant_cast(characters, chapter)
     for character in sorted(characters, key=lambda item: not item.is_lead):
         if not character.appears_in(chapter):
             continue
@@ -88,6 +101,8 @@ def generation_character_blocks(book, chapter, characters=None) -> list[tuple]:
             notes = notes_before_chapter(notes, orders, chapter.order)
         block = character.as_prompt(ai_notes=notes)
         if used + len(block) > CHARACTER_CONTEXT_LIMIT:
+            if smart:
+                continue
             if character.is_lead:
                 continue   # 主角放不下時，其他角色仍各自照上限收
             break
@@ -116,7 +131,7 @@ def _character_section(book, chapter, pairs=None) -> str:
     return CHARACTER_HEADING + "：\n" + "\n\n".join(blocks)
 
 
-def _prop_section(book, chapter) -> str:
+def _prop_section(book, chapter, sources=None) -> str:
     """這一章有出場的物件設定；沒勾選出場章節的物件視為全書都在。"""
     blocks, used = [], 0
     for prop in _with_appearances(book.props):
@@ -126,13 +141,15 @@ def _prop_section(book, chapter) -> str:
         if used + len(block) > PROP_CONTEXT_LIMIT:
             break
         blocks.append(block)
+        if sources is not None:
+            sources.setdefault("props", []).append(prop.name)
         used += len(block)
     if not blocks:
         return ""
     return PROP_HEADING + "：\n" + "\n\n".join(blocks)
 
 
-def book_context(book, chapter, character_blocks=None) -> str:
+def book_context(book, chapter, character_blocks=None, *, sources=None) -> str:
     """章節生成的脈絡：全局設定、**本章有出場的**角色與物件、已完成章節。
 
     AI 補完走的是另一套（book_basics_context 等），那裡要看得到全部角色與各章劇情，
@@ -145,20 +162,28 @@ def book_context(book, chapter, character_blocks=None) -> str:
     roster = _character_section(book, chapter, character_blocks)   # 角色設定緊接在全局提示之後
     if roster:
         lines.append(roster)
-    props = _prop_section(book, chapter)         # 物件設定再接在角色之後
+    props = _prop_section(book, chapter, sources)
     if props:
         lines.append(props)
+    smart = getattr(book, "smart_context", False)
+    if smart:
+        from ..story_memory import active_memory
+
+        memory = active_memory(book, chapter, sources)
+        if memory:
+            lines.append(memory)
     previous = list(
         book.chapters.filter(order__lt=chapter.order, status="done")
         .only("book", "order", "title")
-        .order_by("order")
+        .order_by("-order")[:12 if smart else None]
     )
+    previous.reverse()
     if previous:
         lines.append("已完成章節：" + "、".join(f"{c.prompt_no}〈{c.title}〉" for c in previous))
         # 前情摘要：有產生摘要的章節才有；沒有就只剩下面的結尾節錄。
         from ..recaps import recap_context  # recaps 經 services 間接依賴本模組，延後匯入避免循環
 
-        recap = recap_context(book, chapter)
+        recap = recap_context(book, chapter, sources=sources)
         if recap:
             lines.append(recap)
         # 保留原本 strip 後取尾段的語意，只有最後一章才需要載入正文。

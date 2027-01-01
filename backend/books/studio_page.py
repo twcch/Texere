@@ -3,7 +3,7 @@
 頁面載入之後的互動全走 API、不再重新載入，所以前端要用的網址、長度上限與文案
 在這裡一次組成 studio_cfg 交出去。文案表很長，另外放在 studio_texts。
 """
-from django.db.models import Prefetch
+from django.db.models import Prefetch, prefetch_related_objects
 from django.middleware.csrf import get_token
 from django.urls import reverse
 from django.utils.functional import cached_property
@@ -16,11 +16,13 @@ from core.texts import site_text
 
 from .application.character_notes import CHARACTER_AI_NOTES_ESTIMATE_CHARS
 from .application.prompt_ideas import IDEA_ESTIMATE_CHARS, recover_stale_idea_batches
-from .chapter_publication import unpublished_changes_annotation
+from .chapter_publication import draft_matches_publication, unpublished_changes_annotation
+from .field_versions import field_versions
 from .idea_context import idea_story_version
 from .journeys import TABS
 from .models import Chapter, Genre, PromptPresetField
 from .recaps import RECAP_ESTIMATE_CHARS, recap_estimate_for
+from .revisions import content_version
 from .samples import style_sample_stats
 from .services import chapter_characters
 from .studio_texts import composer_texts, idea_texts, ui_texts
@@ -67,11 +69,11 @@ def open_workspace(request, book):
     """
     recover_stale_idea_batches(request.user)
     _restore_stale_generations(request, book)
-    # 章節清單在資料庫比對草稿與發布版，不把任何正文傳回應用程式。
-    chapters = list(book.chapters.defer("content", "published_content").annotate(
-        has_unpublished_changes=unpublished_changes_annotation(),
-    ))
-    return chapters or [_create_first_chapter(request, book)]
+    # 目錄在資料庫比對草稿與發布版，只有實際開啟的章節另外讀取正文與提示。
+    chapters = list(book.chapters.only(
+        "book_id", "order", "title", "volume", "status", "word_count", "model_used_id", "published_at", "scheduled_publish_at",
+    ).annotate(has_unpublished_changes=unpublished_changes_annotation()))
+    return chapters or [ensure_first_chapter(request, book)]
 
 
 def _restore_stale_generations(request, book):
@@ -92,8 +94,14 @@ def _restore_stale_generations(request, book):
     )
 
 
-def _create_first_chapter(request, book):
-    first = Chapter.objects.create(book=book, order=1, title=site_text("book.untitled"))
+def ensure_first_chapter(request, book):
+    """空書補建第一章，兩個分頁同時進入時共用同一章與一筆建立紀錄。"""
+    first, created = Chapter.objects.get_or_create(
+        book=book, order=1, defaults={"title": site_text("book.untitled")},
+    )
+    if not created:
+        first.has_unpublished_changes = not draft_matches_publication(first)
+        return first
     # 補建的章節沒經過清單查詢的註記；還沒發布過，就是「有未發布的變更」。
     first.has_unpublished_changes = True
     log_event(
@@ -164,6 +172,9 @@ class StudioPage:
     def context(self) -> dict:
         """studio.html 的 context。"""
         book, chapter = self.book, self.chapter
+        # 畫面、補完按鈕與版本比對必須使用同一份細項，避免重查時讀到另一分頁的更新。
+        prefetch_related_objects([book], "prompt_details")
+        prefetch_related_objects([chapter], "prompt_details")
         return {
             "book": book,
             "chapters": self._chapters_with_pick_labels(),
@@ -204,6 +215,13 @@ class StudioPage:
             "siteName": self.site.site_name,
             "chapterId": chapter.pk,
             "chapterStatus": chapter.status,
+            "contentVersion": content_version(chapter),
+            "fieldVersions": {
+                "book": field_versions(book),
+                "chapter": field_versions(chapter),
+                "character": {str(card.pk): field_versions(card) for card in self.characters},
+                "prop": {str(card.pk): field_versions(card) for card in self.props},
+            },
             **self._top_up_return(),
             "chapterWords": chapter.word_count,
             "chapterModel": chapter.model_used.name if chapter.model_used else "",
@@ -334,6 +352,7 @@ def _api_urls(book, chapter) -> dict:
         "duplicate_book": reverse("api:book_duplicate", args=of_book),
         "chapters": reverse("api:chapters", args=of_book),
         "chapterOrder": reverse("api:chapter_order", args=of_book),
+        "chapterVolumes": reverse("api:chapter_volumes", args=of_book),
         "characterOrder": reverse("api:character_order", args=of_book),
         "chapter": reverse("api:chapter", args=of_chapter),
         "promptSuggestions": reverse("api:prompt_suggestions", args=of_chapter),

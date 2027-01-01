@@ -110,5 +110,9 @@
     saveOrder(before, button);
   });
   syncMoveButtons();
-  if (window.makeSortable) window.makeSortable(list, ITEM, saveOrder, { handle: '[data-book-grip]', disabled: function () { return saving; } });
+  if (window.makeSortable) window.makeSortable(list, ITEM, saveOrder, {
+    handle: '[data-book-grip]',
+    disabled: function () { return saving; },
+    horizontal: function () { return list.dataset.layout === 'grid'; },
+  });
 })();

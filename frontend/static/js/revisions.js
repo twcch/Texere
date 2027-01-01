@@ -7,6 +7,58 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
 
+  // 段落對齊前先剝離相同的頭尾。超長重寫稿改為整段比較，避免建立過大的矩陣。
+  function compareParagraphs(before, after) {
+    var a = before.replace(/\r\n?/g, '\n').split('\n');
+    var b = after.replace(/\r\n?/g, '\n').split('\n');
+    var start = 0, endA = a.length, endB = b.length;
+    while (start < endA && start < endB && a[start] === b[start]) start++;
+    while (endA > start && endB > start && a[endA - 1] === b[endB - 1]) { endA--; endB--; }
+    var changes = [];
+    function add(kind, lines) {
+      if (!lines.length) return;
+      var last = changes[changes.length - 1];
+      if (last && last.kind === kind) last.text += '\n' + lines.join('\n');
+      else changes.push({ kind: kind, text: lines.join('\n') });
+    }
+    add('same', a.slice(0, start));
+    var rows = endA - start, cols = endB - start, width = cols + 1;
+    if (!rows || !cols || (rows + 1) * width > 250000) {
+      add('removed', a.slice(start, endA));
+      add('added', b.slice(start, endB));
+    } else {
+      var cells = new Uint32Array((rows + 1) * width);
+      var i, j, n;
+      for (i = rows - 1; i >= 0; i--) {
+        for (j = cols - 1; j >= 0; j--) {
+          n = i * width + j;
+          cells[n] = a[start + i] === b[start + j] ? 1 + cells[n + width + 1]
+            : Math.max(cells[n + width], cells[n + 1]);
+        }
+      }
+      i = j = 0;
+      while (i < rows || j < cols) {
+        n = i * width + j;
+        if (i < rows && j < cols && a[start + i] === b[start + j]) {
+          add('same', [a[start + i++]]); j++;
+        } else if (i < rows && (j === cols || cells[n + width] >= cells[n + 1])) {
+          add('removed', [a[start + i++]]);
+        } else add('added', [b[start + j++]]);
+      }
+    }
+    add('same', a.slice(endA));
+    return changes;
+  }
+
+  function renderChanges(node, before, after) {
+    node.replaceChildren();
+    compareParagraphs(before, after).forEach(function (group) {
+      var part = document.createElement({ same: 'span', removed: 'del', added: 'ins' }[group.kind]);
+      part.textContent = group.text || '\u00a0';
+      node.appendChild(part);
+    });
+  }
+
   function createHistory(options) {
     var selected = null;
     var active = false;
@@ -44,7 +96,7 @@
       return options.get(id).then(function (data) {
         if (!active || current !== ticket) return false;
         selected = { revision: data.revision, version: data.current_version };
-        options.onSelect(data.revision);
+        options.onSelect(data.revision, data.current);
         return true;
       }).catch(function (error) {
         if (active && current === ticket) failure(error);
@@ -91,7 +143,30 @@
     var restore = dialog.querySelector('[data-revision-restore]');
     var close = dialog.querySelector('[data-revision-close]');
     var panel = dialog.querySelector('[role="dialog"]');
+    var compare = dialog.querySelector('[data-revision-compare]');
+    var legend = dialog.querySelector('[data-revision-legend]');
+    var same = dialog.querySelector('[data-revision-same]');
+    var manuscript = null;
     var current = null;
+    function showChanges(on) {
+      if (!compare) return;
+      compare.hidden = !current || !manuscript;
+      compare.setAttribute('aria-pressed', String(on));
+      compare.textContent = on ? compare.dataset.original : compare.dataset.compare;
+      same.hidden = !on || current.title !== manuscript.title || current.content !== manuscript.content;
+      legend.hidden = !on || !same.hidden;
+      if (on) {
+        renderChanges(title, current.title, manuscript.title);
+        renderChanges(content, current.content, manuscript.content);
+      } else {
+        title.textContent = current ? current.title : dialog.dataset.select;
+        content.textContent = current ? current.content : '';
+      }
+      content.scrollTop = 0;
+    }
+    if (compare) compare.addEventListener('click', function () {
+      showChanges(compare.getAttribute('aria-pressed') !== 'true');
+    });
     function source(value) { return dialog.dataset[({ ai_partial: 'aiPartial', restore: 'restore' })[value] || value] || value; }
     function stamp(revision) {
       return new Date(revision.created_at).toLocaleString('zh-TW') + ' · ' + source(revision.source)
@@ -124,11 +199,13 @@
           list.appendChild(item);
         });
       },
-      onSelect: function (revision) {
+      onSelect: function (revision, latest) {
         current = revision;
+        manuscript = latest;
         title.textContent = revision ? revision.title : dialog.dataset.select;
         meta.textContent = revision ? stamp(revision) : '';
         content.textContent = revision ? revision.content : '';
+        showChanges(false);
         confirm.checked = false; confirm.disabled = !revision;
         list.querySelectorAll('[data-revision-id]').forEach(function (item) {
           item.setAttribute('aria-current', String(!!revision && String(revision.id) === item.dataset.revisionId));
@@ -164,7 +241,7 @@
     dialog.addEventListener('keydown', function (event) {
       if (event.key === 'Escape') { event.preventDefault(); dismiss(); }
       if (event.key !== 'Tab') return;
-      var focusable = Array.from(dialog.querySelectorAll('button:not([disabled]), input:not([disabled])'));
+      var focusable = Array.from(dialog.querySelectorAll('button:not([disabled]):not([hidden]), input:not([disabled])'));
       if (!focusable.length) { event.preventDefault(); panel.focus(); return; }
       var first = focusable[0], last = focusable[focusable.length - 1];
       if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
@@ -172,5 +249,5 @@
     });
     return history;
   }
-  return { createHistory: createHistory, mount: mount };
+  return { createHistory: createHistory, mount: mount, compareParagraphs: compareParagraphs, renderChanges: renderChanges };
 });

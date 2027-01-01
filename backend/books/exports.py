@@ -77,18 +77,18 @@ FORMATS = {
 @never_cache
 @login_required
 @require_GET
-@transaction.atomic
 def export_book(request, book_id):
     """下載當下稿件快照；只有作者本人能匯出，閱讀權不等於匯出權限。"""
-    book = own_book(request, book_id)
     file_format = request.GET.get("format", "txt")
     export = FORMATS.get(file_format)
-    if export is None:
-        return api_error("invalid_format", site_text("book.export_invalid_format"), 400)
-    # 一次取回狀態與正文，以同一份查詢快照驗證；不先查狀態再取可能變動的正文。
-    chapters = list(
-        book.chapters.only("book", "order", "title", "content", "status").order_by("order")
-    )
+    # 在同一筆交易重查權限並取齊書名、章名、狀態與正文。排版及壓縮前先釋放 SQLite 寫入權。
+    with transaction.atomic():
+        book = own_book(request, book_id)
+        if export is None:
+            return api_error("invalid_format", site_text("book.export_invalid_format"), 400)
+        chapters = list(
+            book.chapters.only("book", "order", "title", "content", "status").order_by("order")
+        )
     if any(chapter.status == Chapter.Status.GENERATING for chapter in chapters):
         return api_error("generating", site_text("book.export_generating"), 409)
     response = HttpResponse(export.render(book, chapters), content_type=export.content_type)

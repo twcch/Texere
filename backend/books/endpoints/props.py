@@ -9,6 +9,7 @@ from core.texts import site_text
 
 from ..application.fill_targets import PropPromptFill
 from ..application.prompt_fill import run_prompt_fill
+from ..field_versions import FieldPatch, field_versions
 from ..models import Prop
 from ..utils import (
     MAX_PROP_PROFILE_CHARS,
@@ -18,6 +19,7 @@ from ..utils import (
 )
 from .common import (
     audit_target,
+    check_order,
     clean_order_ids,
     next_position,
     part_json,
@@ -34,6 +36,7 @@ def _prop_json(prop) -> dict:
 
 @login_required
 @require_POST
+@transaction.atomic
 def prop_collection(request, book_id):
     """POST：新增一個物件。"""
     book = own_book(request, book_id)
@@ -48,7 +51,9 @@ def prop_collection(request, book_id):
     prop.save()
     save_part_relations(data, prop)
     audit_target(request, "prop", prop.pk, details={"book_id": book.pk})
-    return JsonResponse(_prop_json(prop), status=201)
+    payload = _prop_json(prop)
+    payload["field_versions"] = field_versions(prop, current=payload)
+    return JsonResponse(payload, status=201)
 
 
 def _delete_prop(request, prop) -> JsonResponse:
@@ -59,7 +64,10 @@ def _delete_prop(request, prop) -> JsonResponse:
 
 
 def _update_prop(request, prop) -> JsonResponse:
-    data = json_body(request)
+    patch = FieldPatch(prop, json_body(request))
+    if patch.conflict:
+        return patch.conflict
+    data = patch.data
     fields = set_part_fields(data, prop, MAX_PROP_PROFILE_CHARS)
     if fields:
         prop.save(update_fields=fields + ["updated_at"])
@@ -69,11 +77,12 @@ def _update_prop(request, prop) -> JsonResponse:
     audit_target(
         request, "prop", prop.pk, details={"book_id": prop.book_id, "changed_fields": fields},
     )
-    return JsonResponse(_prop_json(prop))
+    return JsonResponse(patch.result(_prop_json(prop)))
 
 
 @login_required
 @require_http_methods(["PATCH", "DELETE"])
+@transaction.atomic
 def prop_detail(request, book_id, prop_id):
     """PATCH 修改物件（送什麼改什麼）；DELETE 刪掉物件。"""
     prop = own_prop(request, book_id, prop_id)
@@ -84,15 +93,15 @@ def prop_detail(request, book_id, prop_id):
 
 @login_required
 @require_http_methods(["PUT"])
+@transaction.atomic
 def prop_order(request, book_id):
     """PUT：整批調整物件順序；順序即寫進提示的順序。"""
     book = own_book(request, book_id)
-    ids = clean_order_ids(json_body(request).get("ids"))
-    existing = set(book.props.values_list("pk", flat=True))
-    if ids is None or set(ids) != existing:
-        return api_error("invalid_order", site_text("errors.invalid_order"), 400)
-    with transaction.atomic():
-        update_order(book.props.all(), ids)
+    data = json_body(request)
+    ids = clean_order_ids(data.get("ids"))
+    if error := check_order(data, ids, list(book.props.values_list("pk", flat=True))):
+        return error
+    update_order(book.props.all(), ids)
     audit_target(request, "book", book.pk, details={"prop_ids": ids})
     return JsonResponse({"ids": ids})
 

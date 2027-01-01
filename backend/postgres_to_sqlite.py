@@ -167,7 +167,8 @@ def main():
     if not url:
         parser.error("請用環境變數或 .env 指定來源 TEXERE_DATABASE_URL。")
     path = sqlite_path(str(args.output.absolute()), root / "data")
-    os.environ.update(DJANGO_SETTINGS_MODULE="config.settings", TEXERE_DATABASE_URL="",
+    # 交付獨立的單檔快照，目的站第一次啟動時再採用該站的 WAL 設定。
+    os.environ.update(DJANGO_SETTINGS_MODULE="config.settings", TEXERE_DATABASE_URL="", TEXERE_SQLITE_WAL="0",
                       TEXERE_SQLITE_PATH=str(path))
     django.setup()
     with open_source(url) as source:

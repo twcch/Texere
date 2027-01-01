@@ -16,6 +16,7 @@ from ..age_access import enforce_genre_access
 from ..application.fill_targets import BookPromptFill
 from ..application.prompt_fill import run_prompt_fill
 from ..duplication import BookCopyBusy, duplicate_book
+from ..field_versions import FieldPatch
 from ..models import Book, Chapter, Genre
 from ..utils import (
     MAX_BLURB_CHARS,
@@ -159,13 +160,16 @@ def _settings_json(book) -> dict:
 
 def _update_book(request, book) -> JsonResponse:
     """PATCH：送什麼改什麼，沒有任何欄位生效時不寫入。"""
-    fields = _apply_book_settings(book, json_body(request), request.user)
+    patch = FieldPatch(book, json_body(request))
+    if patch.conflict:
+        return patch.conflict
+    fields = _apply_book_settings(book, patch.data, request.user)
     if fields:
         # 提示細項存在另一張表；只動細項時也要讓作品的更新時間跟上。
         columns = [field for field in fields if field != "prompt_details"]
         book.save(update_fields=columns + ["updated_at"])
     audit_target(request, "book", book.pk, details={"changed_fields": fields})
-    return JsonResponse(_settings_json(book))
+    return JsonResponse(patch.result(_settings_json(book)))
 
 
 @login_required

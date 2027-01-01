@@ -1,4 +1,4 @@
-"""每一個到達 Django 的頁面／API 請求都留下一筆安全的操作紀錄。
+"""記錄頁面與 API 操作。一般瀏覽可合併短時間內的重複讀取。
 
 這支 middleware 是活動紀錄的**通用底層**：不認得任何業務語意，只從路由名稱、
 HTTP 方法、狀態碼與回應標頭推斷「發生了什麼」。ROUTE_EVENTS 那張表把路由對應到
@@ -19,13 +19,18 @@ import time
 from urllib.parse import urlparse
 
 from django.conf import settings
+from django.core.cache import caches
 from django.core.exceptions import BadRequest, SuspiciousOperation
 from django.core.signing import salted_hmac
+from django.db import connection
 from django.urls import Resolver404, resolve
+
+from core.db_errors import SQLiteWaits
 
 from .models import ActivityLog
 from .services import (
     actor_snapshot,
+    client_ip,
     ensure_request_id,
     log_event,
     session_fingerprint,
@@ -52,6 +57,8 @@ ROUTE_EVENTS = {
     ("books:my_books", "POST"): ("book", "book.created", "建立作品", "book"),
     ("books:new_book", "GET"): ("book", "book.create_form_viewed", "查看新增作品表單", ""),
     ("books:studio", "GET"): ("book", "book.studio_viewed", "進入創作工作台", "book"),
+    ("books:story_tools", "GET"): ("book", "book.story_viewed", "查看長篇工具", "book"),
+    ("books:story_tools", "POST"): ("book", "book.story_updated", "編輯長篇筆記或寫作設定", "book"),
     ("books:export_book", "GET"): ("book", "book.manuscript_exported", "下載作品稿件", "book"),
     ("books:studio_chapter", "GET"): ("chapter", "chapter.studio_viewed", "編輯章節", "chapter"),
     ("books:buy_support_pack", "POST"): (
@@ -74,6 +81,9 @@ ROUTE_EVENTS = {
     ("api:book", "DELETE"): ("book", "book.deleted", "刪除作品", "book"),
     ("api:book_duplicate", "POST"): ("book", "book.duplicated", "複製小說本", "book"),
     ("api:chapter_order", "PUT"): ("chapter", "chapter.reordered", "調整章節順序", "book"),
+    ("api:chapter_volumes", "POST"): ("chapter", "chapter.volume_updated", "設定章節分卷", "book"),
+    ("api:generation_preview", "POST"): ("ai", "ai.generation_preview", "預覽章節生成用量", "chapter"),
+    ("api:story_assist", "POST"): ("ai", "ai.story_assist", "長篇助手估價或生成", "chapter"),
     ("api:character_order", "PUT"): ("book", "character.reordered", "調整角色順序", "book"),
     ("api:book_prompt_suggestions", "POST"): ("ai", "ai.book_prompt_requested", "AI 補全局提示", "book"),
     ("api:book_content", "GET"): ("book", "book.full_content_read", "讀取作品全文", "book"),
@@ -144,6 +154,29 @@ ALWAYS_LOGGED_ROUTES = {
     "payments:ecpay_result",
     "payments:ecpay_payment_info",
 }
+
+# 只合併明確列出的成功讀取，管理、登入、下載、金流、寫入與失敗事件不受影響。
+_BROWSE_ROUTES = frozenset({
+    "books:home", "books:shelf", "books:author_detail", "books:book_detail",
+    "books:reader", "books:reader_chapter", "books:my_books", "books:studio_chapter",
+    "api:inbox_summary", "api:reading_progress",
+})
+
+
+def _browse_key(request, response, actor_id, session_hash):
+    if (
+        settings.AUDIT_BROWSE_SECONDS <= 0 or "browse" not in settings.CACHES
+        or request.method not in ("GET", "HEAD")
+        or response.status_code != 200 or request.META.get("QUERY_STRING")
+        or getattr(request, "activity_context", None)
+        or getattr(getattr(request, "resolver_match", None), "view_name", None) not in _BROWSE_ROUTES
+    ):
+        return None
+    # 未建立 session 的訪客不因記錄而新增 cookie。快取只保留短效指紋。
+    visitor = (actor_id, session_hash) if actor_id or session_hash else (
+        client_ip(request), request.META.get("HTTP_USER_AGENT", "")[:300],
+    )
+    return salted_hmac("texere.browse", repr((visitor, request.method, request.path))).hexdigest()
 
 
 def _identifier_fingerprint(value: str) -> str:
@@ -351,7 +384,7 @@ class _Exchange:
 
 
 class ActivityLogMiddleware:
-    """記錄所有到達應用程式的非靜態請求，不讀取 JSON/raw request body。"""
+    """記錄操作事件，不讀取 JSON/raw request body。"""
 
     def __init__(self, get_response):
         """啟動時就把不記錄的路徑前綴算好，每個請求少做一次字串組裝。"""
@@ -389,7 +422,10 @@ class ActivityLogMiddleware:
         request_id = ensure_request_id(request)
         before_actor_id, before_actor_label = actor_snapshot(getattr(request, "user", None))
         before_session_hash = session_fingerprint(request)
-        response = self.get_response(request)
+        # 沿用本次請求原有的稽核寫入，避免遇到鎖時額外開一筆寫入交易。
+        waits = SQLiteWaits()
+        with connection.execute_wrapper(waits):
+            response = self.get_response(request)
         after_actor_id, after_actor_label = actor_snapshot(getattr(request, "user", None))
         actor_id = before_actor_id or after_actor_id
         actor_label = before_actor_label or after_actor_label
@@ -400,11 +436,17 @@ class ActivityLogMiddleware:
             actor_id, actor_label = actor_snapshot(context_actor)
         duration_ms = round((time.monotonic() - started) * 1000)
 
+        response["X-Request-ID"] = str(request_id)
         if self._should_log(request, actor_id):
+            diagnostics = waits.details()
+            key = None if diagnostics else _browse_key(request, response, actor_id, before_session_hash)
+            if key and not caches["browse"].add(key, True, settings.AUDIT_BROWSE_SECONDS):
+                return response
             event = _Exchange(request, response).as_event(
                 before_actor_id=before_actor_id, after_actor_id=after_actor_id,
             )
-            log_event(
+            event["details"].update(diagnostics)
+            activity = log_event(
                 request=request,
                 actor_id=actor_id,
                 actor_label=actor_label,
@@ -414,5 +456,6 @@ class ActivityLogMiddleware:
                 session_hash=before_session_hash,
                 **event,
             )
-        response["X-Request-ID"] = str(request_id)
+            if key and activity is None:
+                caches["browse"].delete(key)
         return response

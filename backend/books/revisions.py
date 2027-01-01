@@ -44,6 +44,11 @@ def chapter_version_token(chapter):
                     chapter.status, chapter.word_count, chapter.model_used_id])
 
 
+def content_version(chapter):
+    """工作台正文專用。改章名、分卷或提示不會讓另一個欄位的寫入誤判衝突。"""
+    return _digest([chapter.pk, chapter.content])
+
+
 def clean_edit_session(value):
     """工作台每次載入產生的 UUID；格式不符就當成沒有工作階段，維持逐筆保存。"""
     if not isinstance(value, str):

@@ -51,13 +51,25 @@
 from django.urls import path
 
 from books import api as books_api
-from books import inbox, journeys, publication_views, reader_library, revision_views, sample_views
+from books import (
+    inbox,
+    journeys,
+    publication_views,
+    reader_library,
+    revision_views,
+    sample_views,
+    story_ai,
+)
+from books.endpoints import chapters
 from books.endpoints.ideas import prompt_ideas
 from chat import api as chat_api
 
 app_name = "api"
 
 urlpatterns = [
+    path("books/<int:book_id>/chapters/<int:chapter_id>/preview/", story_ai.preview, name="generation_preview"),
+    path("books/<int:book_id>/chapters/<int:chapter_id>/assist/", story_ai.assist, name="story_assist"),
+    path("books/<int:book_id>/chapters/volumes/", chapters.chapter_volumes, name="chapter_volumes"),
     path("inbox/summary/", inbox.inbox_summary, name="inbox_summary"),
     path("books/<int:book_id>/workspace-visit/", journeys.workspace_visit, name="workspace_visit"),
     path("reading/books/<int:book_id>/progress/", reader_library.reading_progress, name="reading_progress"),

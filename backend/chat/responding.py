@@ -6,13 +6,15 @@ API 負責認證與輸入選擇；本模組擁有預扣及回覆權，包含尚�
 import logging
 from collections.abc import Generator
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, NamedTuple
 
 from django.db import transaction
 from django.http import HttpRequest
 from django.utils import timezone
 
+from accounts.models import CreditReservation
+from accounts.reservations import ReservationClosed, refund, renew, reserve, settle
 from audit.ai_log import start_call
 from audit.models import ActivityLog, AiCallLog
 from audit.services import log_event
@@ -26,10 +28,11 @@ from core.streaming import sse_event as sse
 from core.texts import site_text
 
 from . import services
-from .models import Conversation, Message
+from .models import RESPONSE_CLAIM_TIMEOUT, Conversation, Message
 from .serializers import message_json
 
 logger = logging.getLogger(__name__)
+RENEW_INTERVAL = timedelta(minutes=1)
 
 
 class ReplyBusy(Exception):
@@ -38,6 +41,18 @@ class ReplyBusy(Exception):
 
 class InsufficientCredits(Exception):
     """目前餘額不足，準備交易必須完整回滾。"""
+
+
+def remove_abandoned_question(hold: CreditReservation) -> None:
+    """隨退款交易移除這筆預扣對應的問題，不能刪到後來接手的對話。"""
+    question = Message.objects.filter(
+        pk=hold.target_id, role=Message.Role.USER, conversation__owner_id=hold.user_id,
+    )
+    Conversation.objects.filter(
+        pk__in=question.values("conversation_id"),
+        responding_at__lte=min(hold.created_at, timezone.now() - timedelta(seconds=RESPONSE_CLAIM_TIMEOUT)),
+    ).update(responding_at=None)
+    question.delete()
 
 
 def prepare_reply(
@@ -55,29 +70,31 @@ def prepare_reply(
         claimed_at = timezone.now()
         if not Conversation.claim_response(conversation.pk, claimed_at=claimed_at):
             raise ReplyBusy
-        if not user.reserve_credits(estimate):
-            raise InsufficientCredits
         user_message = Message.objects.create(
             conversation=conversation, role=Message.Role.USER, content=question,
         )
+        hold = reserve(user, estimate, "chat", target_id=user_message.pk)
+        if hold is None:
+            raise InsufficientCredits
         conversation.name_after(question)
         conversation.book = book
         conversation.model = model
         Conversation.objects.filter(pk=conversation.pk).update(book=book, model=model)
         messages = services.chat_messages(conversation, "")
 
-    record = start_call(
-        request=request, actor=user, purpose=AiCallLog.Purpose.CHAT, model=model,
-        target_type="conversation", target_id=conversation.pk,
-        target_repr=f"對話 #{conversation.pk}「{conversation.display_title}」",
-        estimated_credits=estimate, streaming=True,
-    )
-    return ChatReply(
-        request=request, conversation=conversation, model=model, config=config,
-        question=question, messages=messages, user_message=user_message,
-        estimate=estimate, ai_record=record,
-        claimed_at=claimed_at,
-    )
+        # AI 記錄會自行吞掉寫入錯誤。用 savepoint 隔離，避免連帶回滾預扣。
+        with transaction.atomic():
+            record = start_call(
+                request=request, actor=user, purpose=AiCallLog.Purpose.CHAT, model=model,
+                target_type="conversation", target_id=conversation.pk,
+                target_repr=f"對話 #{conversation.pk}「{conversation.display_title}」",
+                estimated_credits=estimate, streaming=True,
+            )
+        return ChatReply(
+            request=request, conversation=conversation, model=model, config=config,
+            question=question, messages=messages,
+            hold=hold, ai_record=record, claimed_at=claimed_at,
+        )
 
 
 class KeptReply(NamedTuple):
@@ -104,8 +121,7 @@ class ChatReply(OwnedEventStream):
     config: SiteConfiguration
     question: str
     messages: list[dict]
-    user_message: Message
-    estimate: int
+    hold: CreditReservation
     ai_record: Any
     claimed_at: datetime
     _pieces: list[str] = field(default_factory=list, init=False, repr=False)
@@ -120,8 +136,7 @@ class ChatReply(OwnedEventStream):
     def _withdraw(self) -> None:
         """還沒開始串流就關閉：退款、刪除無回覆訊息及釋放回覆權。"""
         with transaction.atomic():
-            self.user_message.delete()
-            self.user.settle_credits(self.estimate, 0, "")
+            self._retract_question()
             self._release()
         self.ai_record.disconnected(
             charged_credits=0, error_type="ClientDisconnected",
@@ -132,6 +147,20 @@ class ChatReply(OwnedEventStream):
         """只放掉自己這一次的回覆權；逾時後被別的請求接手的不動。"""
         Conversation.release_response(self.conversation.pk, expected_timestamp=self.claimed_at)
 
+    def _renew_if_due(self) -> None:
+        """長回覆同時延長預扣和回覆權，已回收或被接手的串流停止送字。"""
+        now = timezone.now()
+        if now - self.claimed_at < RENEW_INTERVAL:
+            return
+        with transaction.atomic():
+            if not renew(self.hold):
+                raise ReservationClosed
+            if not Conversation.objects.filter(
+                pk=self.conversation.pk, responding_at=self.claimed_at,
+            ).update(responding_at=now):
+                raise ReplyBusy
+        self.claimed_at = now
+
     def _reply(self) -> Generator[str, None, None]:
         try:
             yield from self._answer()
@@ -141,9 +170,11 @@ class ChatReply(OwnedEventStream):
     def _answer(self) -> Generator[str, None, None]:
         """邊收邊吐；收完或收到一半出事，都先留住已收到的內容並結算。"""
         try:
+            self._renew_if_due()
             upstream = llm.stream_chat(self.model.openrouter_id, self.messages, self.config, record=self.ai_record)
             with closing_upstream(upstream, logger, "chat"):
                 for delta in upstream:
+                    self._renew_if_due()
                     self._pieces.append(delta)
                     yield sse({"delta": delta})
         except llm.LlmError as exc:
@@ -181,6 +212,10 @@ class ChatReply(OwnedEventStream):
         try:
             with transaction.atomic():
                 return self._save_reply()
+        except ReservationClosed as exc:
+            # 逾時退款交易已移除問題。不能再刪訊息、退點或把未扣款的回覆留在對話裡。
+            self.user.refresh_from_db(fields=["credits"])
+            return KeptReply(None, 0, exc)
         except Exception as exc:
             # 退出失敗的交易後才能退款；正文或帳本未保存時不得留下預扣。
             logger.exception("Unable to preserve chat reply")
@@ -194,7 +229,7 @@ class ChatReply(OwnedEventStream):
             self._retract_question()
             return KeptReply(None, 0)
         conversation, model = self.conversation, self.model
-        cost = min(model.cost_for_chars(count_chars(reply)), self.estimate)
+        cost = min(model.cost_for_chars(count_chars(reply)), self.hold.amount)
         message = Message.objects.create(
             conversation=conversation,
             role=Message.Role.ASSISTANT,
@@ -202,8 +237,8 @@ class ChatReply(OwnedEventStream):
             model_name=model.name,
             charged_credits=cost,
         )
-        self.user.settle_credits(
-            self.estimate, cost, site_text("tx.chat", title=conversation.display_title), model.name,
+        settle(
+            self.user, self.hold, cost, site_text("tx.chat", title=conversation.display_title), model.name,
         )
         conversation.touch()
         return KeptReply(message, cost)
@@ -213,8 +248,10 @@ class ChatReply(OwnedEventStream):
 
         以 QuerySet 刪除，對話已由另一個請求刪除時也不會出錯。
         """
-        Message.objects.filter(pk=self.user_message.pk).delete()
-        self.user.settle_credits(self.estimate, 0, "")
+        if refund(self.user, self.hold):
+            remove_abandoned_question(self.hold)
+        else:
+            self.user.refresh_from_db(fields=["credits"])
 
     def _failed(
         self, kept: KeptReply, exc: Exception, reason: str, description: str, error: str | None = None,
@@ -226,6 +263,8 @@ class ChatReply(OwnedEventStream):
         """
         if kept.storage_error:
             exc, reason, error = kept.storage_error, "reply_save_failed", None
+        if isinstance(exc, ReservationClosed):
+            reason, error = "reservation_closed", site_text("gen.reservation_closed")
         self.ai_record.failed(exc, charged_credits=kept.cost)
         self._log(
             "ai.chat_failed", description, succeeded=False,
@@ -242,14 +281,20 @@ class ChatReply(OwnedEventStream):
     def _client_left(self) -> None:
         """使用者關掉視窗或離開頁面：OpenRouter 的額度已經花掉，照收到的字數計費。"""
         kept = self._keep_reply()
+        reason = "client_disconnected"
+        if kept.storage_error:
+            reason = "reservation_closed" if isinstance(kept.storage_error, ReservationClosed) else "reply_save_failed"
         self.ai_record.disconnected(
             charged_credits=kept.cost,
             error_type="ClientDisconnected",
-            error_message="使用者中途關閉連線，已保留收到的片段。",
+            error_message=(
+                "使用者中途關閉連線，已保留收到的片段。"
+                if kept.message else "使用者中途關閉連線，沒有儲存回覆。"
+            ),
         )
         self._log(
             "ai.chat_disconnected", "AI 對話中途斷線", succeeded=False,
-            reason="reply_save_failed" if kept.storage_error else "client_disconnected",
+            reason=reason,
             partial_chars=self._received_chars,
             charged_credits=kept.cost,
         )
@@ -300,5 +345,5 @@ class ChatReply(OwnedEventStream):
             target_type="conversation",
             target_id=conversation.pk,
             target_repr=f"對話 #{conversation.pk}",
-            details={"model_id": self.model.pk, "estimated_credits": self.estimate, **details},
+            details={"model_id": self.model.pk, "estimated_credits": self.hold.amount, **details},
         )

@@ -1,0 +1,47 @@
+{% load sitetext %}
+{% include "books/partials/story_messages.html" %}
+<dialog id="story-preview" class="story-modal" aria-labelledby="story-preview-title" data-url="{% url 'api:generation_preview' book.pk chapter.pk %}">
+  <header><h2 id="story-preview-title">{% t "story.preview" %}</h2>
+    <button type="button" class="btn btn-ghost" data-close-story>{% t "story.close" %}</button></header>
+  <p role="status"></p>
+  <div data-preview-details hidden>
+    <strong data-smart-preview hidden>{% t "story.smart_enabled" %}</strong>
+    <p class="story-notice" data-cost></p>
+    <dl class="story-sources">
+      <dt>{% t "story.characters" %}</dt><dd data-source="characters"></dd>
+      <dt>{% t "story.props" %}</dt><dd data-source="props"></dd>
+      <dt>{% t "story.samples" %}</dt><dd data-source="samples"></dd>
+      <dt>{% t "story.recaps" %}</dt><dd data-source="recaps"></dd>
+      <dt>{% t "story.threads" %}</dt><dd data-source="threads"></dd>
+      <dt>{% t "story.cast" %}</dt><dd data-source="relationships"></dd>
+    </dl>
+    <small>{% t "story.preview_hint" %}</small>
+  </div>
+</dialog>
+<dialog id="story-rewrite" class="story-modal" aria-labelledby="story-edit-title" data-url="{% url 'api:story_assist' book.pk chapter.pk %}">
+  <header><h2 id="story-edit-title">{% t "story.edit" %}</h2>
+    <button type="button" class="btn btn-ghost" data-close-story>{% t "story.close" %}</button></header>
+  <p data-edit-tip>{% t "story.edit_tip" %}</p>
+  <form id="story-edit-form" hidden>
+    <h3>{% t "story.before" %}</h3><pre data-before></pre>
+    <p>{% t "story.charge_tip" %}</p>
+    <div class="story-controls">
+      <label>{% t "story.mode" %}
+        <select name="mode" class="input">
+          <option value="polish">{% t "story.polish" %}</option>
+          <option value="expand">{% t "story.expand" %}</option>
+          <option value="trim">{% t "story.trim" %}</option>
+          <option value="tone">{% t "story.tone" %}</option>
+        </select>
+      </label>
+      <label hidden data-tone>{% t "story.tone_label" %}<input class="input" name="tone" maxlength="80"></label>
+      <button class="btn btn-secondary" type="submit">{% t "story.estimate" %}</button>
+    </div>
+    <p role="status"></p>
+    <button type="button" class="btn btn-primary" data-confirm-story hidden>{% t "story.rewrite" %}</button>
+    <div data-suggestion hidden>
+      <h3>{% t "story.compare" %}</h3><pre class="revision-content" data-diff></pre>
+      <button type="button" class="btn btn-primary" id="story-apply">{% t "story.apply" %}</button>
+    </div>
+  </form>
+</dialog>

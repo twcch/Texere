@@ -1,0 +1,44 @@
+{% load sitetext %}
+<div class="story-columns">
+  <section>
+    <h2>{% t "story.review" %}</h2>
+    <p>{% t "story.tools_help" %}</p>
+    <form class="story-panel" id="story-review">
+      {% csrf_token %}
+      <div class="story-controls">
+        <label>{% t "story.chapter" %}
+          <select name="chapter" class="input" required>
+            {% for c in chapters %}<option data-chapter-id="{{ c.pk }}" value="{% url 'api:story_assist' book.pk c.pk %}"{% if chapter_id == c.pk %} selected{% endif %}>{{ c.display_no }} · {{ c.title }}</option>{% endfor %}
+          </select>
+        </label>
+        <button type="submit" class="btn btn-secondary"{% if not chapters %} disabled{% endif %}>{% t "story.estimate" %}</button>
+      </div>
+      <p role="status"></p>
+      <button type="button" class="btn btn-primary" data-confirm-story hidden>{% t "story.check" %}</button>
+    </form>
+    <section class="story-report" id="story-report">
+      <h2>{% t "story.report" %}</h2>
+      {% if run %}
+        <p>{{ run.report.title }} · {{ run.updated_at|date:"Y/m/d H:i" }} · {% t "story.report_cost" n=run.report.cost %}</p>
+        {% if run.report.issues %}<h3>{% t "story.issues" %}</h3><ul>{% for issue in run.report.issues %}<li>{{ issue }}</li>{% endfor %}</ul>{% endif %}
+        {% if suggestions %}
+        <h3>{% t "story.candidates" %}</h3>
+        {% for text in suggestions %}
+          <form method="post" class="story-row">{% csrf_token %}
+            <input type="hidden" name="action" value="thread">
+            <input type="hidden" name="text" value="{{ text }}">
+            {% if report_chapter %}<input type="hidden" name="chapter" value="{{ report_chapter.pk }}">{% endif %}
+            <span>{{ text }}</span><button type="submit" class="btn btn-secondary">{% t "story.add" %}</button>
+          </form>
+        {% endfor %}
+        {% elif not run.report.issues %}<p>{% t "story.no_findings" %}</p>{% endif %}
+      {% else %}<p>{% t "story.no_report" %}</p>{% endif %}
+    </section>
+  </section>
+  <form method="post" class="story-panel">{% csrf_token %}
+    <input type="hidden" name="action" value="smart">
+    <h2><label><input type="checkbox" name="smart"{% if book.smart_context %} checked{% endif %}> {% t "story.smart" %}</label></h2>
+    <p>{% t "story.smart_help" %}</p>
+    <button class="btn btn-primary" type="submit">{% t "story.save" %}</button>
+  </form>
+</div>

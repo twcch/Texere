@@ -7,11 +7,12 @@ from uuid import uuid4
 from django.db import DatabaseError, transaction
 from django.utils import timezone
 
+from accounts.reservations import renew_operation
 from core.db_errors import drop_lost_connection
 
 from ...models import Chapter, LlmModel
 from ...revision_models import ChapterRevision
-from ...revisions import save_revision, write_generated_chapter
+from ...revisions import RevisionConflict, save_revision, write_generated_chapter
 
 logger = logging.getLogger(__name__)
 
@@ -22,8 +23,7 @@ CLAIM_REFRESH = timedelta(minutes=1)
 def surviving_model(model):
     """串流途中後台刪掉模型時，還原與保存改記「未記錄」，不能寫入已不存在的外鍵。
 
-    搶佔後的寫入要等串流結束才發生；那段時間模型可能已被刪除。只有還原與保存失敗的路徑
-    會用到（成功路徑重新讀取章節，拿到的已是資料庫清空後的值），所以多一次主鍵查詢不影響正常生成。
+    等到實際保存才切換模型，伺服器中途重啟也能保留原稿的出處。
     """
     return LlmModel.objects.filter(pk=model.pk).first() if model is not None else None
 
@@ -56,7 +56,7 @@ class ChapterClaim:
         self._refreshed_at = timezone.now()
 
     @classmethod
-    def acquire(cls, chapter: Chapter, model: LlmModel) -> "ChapterClaim | None":
+    def acquire(cls, chapter: Chapter) -> "ChapterClaim | None":
         """原子搶佔：同章併發只有一個請求能把狀態改成「生成中」，搶不到回 None。
 
         搶佔與保存原稿一起提交；版本寫入失敗（RevisionStorageError）時連搶佔一起回滾。
@@ -71,7 +71,6 @@ class ChapterClaim:
                     status=Chapter.Status.GENERATING,
                     prior_status=original.status,
                     generation_token=token,
-                    model_used=model,
                     updated_at=timezone.now(),
                 )
             )
@@ -85,13 +84,9 @@ class ChapterClaim:
         )
 
     def release(self) -> None:
-        """還沒開始寫就放棄（餘額不足、開始前斷線）：狀態與模型都要還原。
-
-        搶佔時已經順手把 model_used 換成這一次選的模型，沒生成就要一併放回去。
-        """
+        """還沒開始寫就放棄，恢復原本狀態。"""
         self._held().update(
             status=self.original.status,
-            model_used=surviving_model(self.original.model_used),
             generation_token="",
             updated_at=timezone.now(),
         )
@@ -120,7 +115,8 @@ class ChapterClaim:
         self._refreshed_at = now
         try:
             with transaction.atomic():
-                self._held().update(updated_at=now)
+                if not self._held().update(updated_at=now) or not renew_operation(self.token):
+                    raise RevisionConflict
         except DatabaseError:
             # SQLite 連線在進入交易前就失效時，主動清理，下一分鐘才能繼續延長佔用。
             drop_lost_connection()

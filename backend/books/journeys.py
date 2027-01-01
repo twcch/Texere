@@ -1,6 +1,4 @@
 """以穩定章節 ID 接續作者工作及已授權的會員閱讀位置。"""
-from urllib.parse import urlencode
-
 from django.contrib.auth.decorators import login_required
 from django.db.models import Count, F
 from django.http import JsonResponse
@@ -18,21 +16,14 @@ from .utils import own_book
 TABS = {"write", "settings", "characters", "props", "book"}
 
 
-def workspace_destination(book, chapters=None):
+def workspace_position(book):
     """作者上次停留的章節與分頁；沒有紀錄或那一章已經不在，就回最近改過的一章。"""
-    visit = WorkspaceVisit.objects.filter(book=book).first()
-    chapters = chapters if chapters is not None else book.chapters.only("book", "updated_at")
-    by_id = {row.pk: row for row in chapters}
-    chapter = by_id.get(visit.chapter_id) if visit else None
-    if chapter is None:
-        chapter = max(by_id.values(), key=lambda row: (row.updated_at, row.pk), default=None)
-    if chapter is None:
-        url = reverse("books:studio", args=[book.pk])
-    else:
-        url = reverse("books:studio_chapter", args=[book.pk, chapter.pk])
-    if visit and visit.tab in TABS and visit.tab != "write":
-        url += "?" + urlencode({"tab": visit.tab})
-    return url
+    visit = WorkspaceVisit.objects.filter(book=book).values("chapter_id", "chapter__book_id", "tab").first()
+    tab = visit["tab"] if visit and visit["tab"] in TABS else "write"
+    if visit and visit["chapter__book_id"] == book.pk:
+        return visit["chapter_id"], tab
+    latest_id = book.chapters.order_by("-updated_at", "-pk").values_list("pk", flat=True).first()
+    return latest_id, tab
 
 
 @login_required
@@ -59,7 +50,7 @@ def resume_reading(user):
             user=user, book__in=visible, chapter__book_id=F("book_id"),
             chapter__published_at__isnull=False,
         )
-        .select_related("book").only("book__title", "book_id", "chapter_id")
+        .select_related("book").only("book__title", "book_id", "chapter_id", "ratio")
         .order_by("-updated_at", "-pk").first()
     )
     if not progress:
@@ -75,7 +66,7 @@ def resume_reading(user):
     if not position:
         return None
     url = reverse("books:reader_chapter", args=[progress.book_id, position]) + "?resume=1"
-    return {"title": progress.book.title, "url": url}
+    return {"title": progress.book.title, "url": url, "number": position, "ratio": round(progress.ratio * 100)}
 
 
 def home_journeys(user):
@@ -83,13 +74,16 @@ def home_journeys(user):
     if not user.is_authenticated:
         return {"resume_book": None, "resume_studio_url": "", "resume_reading": None}
     books = user.books.for_age(user)
-    visited = WorkspaceVisit.objects.filter(book__in=books).order_by("-visited_at", "-pk").first()
-    if visited:
-        book = books.filter(pk=visited.book_id).first()
-    else:
-        book = books.order_by("-updated_at", "-pk").first()
+    visited = (
+        WorkspaceVisit.objects.filter(book__in=books).select_related("book", "chapter")
+        .only("book__title", "chapter__book_id", "chapter__title", "chapter__order")
+        .order_by("-visited_at", "-pk").first()
+    )
+    book = visited.book if visited else books.only("title").order_by("-updated_at", "-pk").first()
+    chapter = visited.chapter if visited and visited.chapter_id and visited.chapter.book_id == book.pk else None
     return {
         "resume_book": book,
+        "resume_chapter": chapter,
         "resume_studio_url": reverse("books:studio", args=[book.pk]) if book else "",
         "resume_reading": resume_reading(user),
     }

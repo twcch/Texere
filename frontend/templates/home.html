@@ -4,9 +4,9 @@
 {% block content %}
 <main class="home-platform page-width">
   <section class="home-hero" aria-labelledby="home-hero-title">
-    <img class="home-hero-art" src="{% static_v 'images/editorial/story-island.webp' %}"
-         srcset="{% static_v 'images/editorial/story-island-medium.webp' %} 1200w, {% static_v 'images/editorial/story-island.webp' %} 2172w"
-         sizes="(max-width: 700px) 176vw, (max-width: 1184px) 100vw, 1120px"
+    <img class="home-hero-art" src="{% static_v 'images/editorial/forest-express.webp' %}"
+         srcset="{% static_v 'images/editorial/forest-express-medium.webp' %} 1200w, {% static_v 'images/editorial/forest-express.webp' %} 2172w"
+         sizes="(max-width: 700px) 186vw, (max-width: 1264px) 100vw, 1200px"
          width="2172" height="724" alt="" fetchpriority="high">
     <div class="home-hero-copy">
       <p class="home-hero-kicker">{% include "partials/icon.html" with name="spark" %}{% t "platform.hero_kicker" %}</p>
@@ -24,7 +24,7 @@
     {% if resume_reading %}
       <a class="home-resume-card" href="{{ resume_reading.url }}">
         <span class="home-resume-icon" aria-hidden="true">{% include "partials/icon.html" with name="book" %}</span>
-        <span class="home-resume-copy"><span>{% t "journey.read" %}</span><strong>{{ resume_reading.title }}</strong></span>
+        <span class="home-resume-copy"><span>{% t "journey.read" %}</span><strong>{{ resume_reading.title }}</strong><small class="tnum">{% t "journey.reading_progress" number=resume_reading.number ratio=resume_reading.ratio %}</small></span>
         <span class="home-resume-arrow" aria-hidden="true">{% include "partials/icon.html" with name="chevron-right" %}</span>
       </a>
     {% else %}
@@ -37,7 +37,7 @@
     {% if resume_book %}
       <a class="home-resume-card" href="{{ resume_studio_url }}">
         <span class="home-resume-icon" aria-hidden="true">{% include "partials/icon.html" with name="pen" %}</span>
-        <span class="home-resume-copy"><span>{% t "ui.resume_writing" %}</span><strong>{{ resume_book.title }}</strong></span>
+        <span class="home-resume-copy"><span>{% t "ui.resume_writing" %}</span><strong>{{ resume_book.title }}</strong>{% if resume_chapter %}<small>{% t "journey.continue_chapter" number=resume_chapter.display_no title=resume_chapter.title %}</small>{% endif %}</span>
         <span class="home-resume-arrow" aria-hidden="true">{% include "partials/icon.html" with name="chevron-right" %}</span>
       </a>
     {% else %}
@@ -53,6 +53,9 @@
       <span class="home-resume-arrow" aria-hidden="true">{% include "partials/icon.html" with name="chevron-right" %}</span>
     </a>
   </nav>
+  {% endif %}
+  {% if recommended_books %}
+    {% include "partials/home_rail.html" with works=recommended_books rail_id="home-recommended" title_key="journey.recommendations" note_key="journey.recommendations_note" more_query="sort=updated" %}
   {% endif %}
   {% if featured %}
   <section class="home-discover" aria-labelledby="home-genres-title">
@@ -120,7 +123,7 @@
     </div>
   </div>
   <section class="home-creator" aria-labelledby="home-creator-title">
-    <img class="home-creator-mascot" src="{% static_v 'images/mascot/write.svg' %}" width="276" height="250" alt="" loading="lazy" decoding="async">
+    <img class="home-creator-art" src="{% static_v 'images/editorial/woodland.svg' %}" width="600" height="200" alt="" loading="lazy" decoding="async">
     <div><h2 id="home-creator-title">{% t "home.title" %}</h2><p>{% t "platform.creator_body" %}</p></div>
     <a class="btn btn-secondary btn-lg" href="{{ creator_entry_url }}">{% t "platform.creator_link" %}{% include "partials/icon.html" with name="arrow" %}</a>
   </section>

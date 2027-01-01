@@ -1,0 +1,80 @@
+{% load sitetext %}
+<dialog id="studio-keys-dialog" class="studio-tool-dialog" aria-labelledby="studio-keys-title">
+  <header><h2 id="studio-keys-title">{% t "studio.shortcuts" %}</h2>
+    <button class="btn btn-ghost" type="button" data-tool-close>{% t "story.close" %}</button>
+  </header>
+  <dl class="studio-key-list">
+    <div><dt>{% t "studio.save_now" %}</dt><dd><kbd>Ctrl / ⌘</kbd> + <kbd>S</kbd></dd></div>
+    <div><dt>{% t "studio.find_chapter" %}</dt><dd><kbd>Ctrl / ⌘</kbd> + <kbd>K</kbd></dd></div>
+    <div><dt>{% t "studio.switch_chapters" %}</dt><dd><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>← / →</kbd></dd></div>
+    <div><dt>{% t "studio.focus" %}</dt><dd><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>F</kbd></dd></div>
+    <div><dt>{% t "studio.exit_focus" %}</dt><dd><kbd>Esc</kbd></dd></div>
+  </dl>
+  <label class="studio-check"><input type="checkbox" id="studio-draft-enable">{% t "studio.draft_enable" %}</label>
+  <p class="workspace-help">{% t "studio.draft_hint" %}</p>
+</dialog>
+<dialog id="studio-manager" class="studio-tool-dialog" aria-labelledby="studio-manager-title"
+        data-selected="{% t 'studio.selected_count' %}" data-unset="{% t 'studio.volume_unset' %}"
+        data-saved="{% t 'studio.manage_saved' %}" data-end="{% t 'studio.move_end' %}">
+  <header><h2 id="studio-manager-title">{% t "studio.manage_chapters" %}</h2>
+    <button class="btn btn-ghost" type="button" data-tool-close>{% t "story.close" %}</button>
+  </header>
+  <p class="workspace-help">{% t "studio.manage_help" %}</p>
+  <input class="input" type="search" id="studio-chapter-search" autofocus autocomplete="off"
+         aria-label="{% t 'studio.find_chapter' %}" placeholder="{% t 'studio.find_placeholder' %}" aria-controls="studio-manager-list">
+  <div class="studio-select-row">
+    <label class="studio-check"><input type="checkbox" id="studio-select-visible">{% t "studio.select_visible" %}</label>
+    <button class="btn btn-ghost" type="button" id="studio-deselect">{% t "studio.deselect" %}</button>
+    <span class="tnum" id="studio-select-count" role="status"></span>
+  </div>
+  <div id="studio-manager-list"></div>
+  <p id="studio-no-results" class="workspace-help" hidden>{% t "studio.no_matches" %}</p>
+  <fieldset class="studio-bulk-actions">
+    <div>
+      <label class="sr-only" for="studio-volume-name">{% t "studio.volume" %}</label>
+      <input type="text" class="input" id="studio-volume-name" list="studio-volumes" autocomplete="off" maxlength="60" placeholder="{% t 'studio.volume_placeholder' %}">
+      <datalist id="studio-volumes"></datalist>
+      <button class="btn btn-primary" id="studio-volume-apply" type="button">{% t "studio.set_volume" %}</button>
+      <button class="btn btn-ghost" id="studio-volume-clear" type="button">{% t "studio.clear_volume" %}</button>
+    </div>
+    <div>
+      <label for="studio-order-before">{% t "studio.move_before" %}</label>
+      <select class="input" id="studio-order-before"></select>
+      <button class="btn btn-secondary" type="button" id="studio-order-move">{% t "studio.move_selected" %}</button>
+    </div>
+  </fieldset>
+  <p class="studio-manager-status" role="status"></p>
+</dialog>
+<dialog id="studio-field-dialog" class="studio-tool-dialog" aria-labelledby="studio-field-title">
+  <header><h2 id="studio-field-title"><label for="studio-field-select">{% t "studio.field_select" %}</label></h2>
+    <button class="btn btn-ghost" type="button" data-tool-close>{% t "story.close" %}</button>
+  </header>
+  <select class="input" id="studio-field-select"></select>
+  <p class="workspace-help" id="studio-field-status" role="status"></p>
+  <p class="revision-legend">
+    <del>− <span id="studio-field-current" data-current="{% t 'studio.field_current' %}" data-server="{% t 'studio.conflict_remote' %}"></span></del>
+    <ins>+ {% t "studio.conflict_local" %}</ins>
+  </p>
+  <pre class="revision-content" id="studio-field-preview" tabindex="0"></pre>
+  <footer>
+    <button type="button" class="btn btn-secondary" id="studio-field-discard"
+            data-server="{% t 'studio.draft_server' %}" data-discard="{% t 'studio.draft_discard' %}">{% t "studio.draft_discard" %}</button>
+    <button type="button" class="btn btn-primary" id="studio-field-keep">{% t "studio.draft_keep" %}</button>
+  </footer>
+</dialog>
+<dialog id="studio-restore-dialog" class="studio-tool-dialog" aria-labelledby="studio-restore-title">
+  <header><h2 id="studio-restore-title">{% t "studio.draft_title" %}</h2>
+    <button class="btn btn-ghost" type="button" data-tool-close>{% t "story.close" %}</button>
+  </header>
+  <p class="workspace-help" id="studio-restore-time"></p>
+  <p class="revision-legend">
+    <del>− {% t "studio.conflict_remote" %}</del>
+    <ins>+ {% t "studio.conflict_local" %}</ins>
+  </p>
+  <pre class="revision-content" id="studio-restore-preview" tabindex="0"></pre>
+  <footer>
+    <button type="button" class="btn btn-secondary" id="studio-draft-discard"
+            data-server="{% t 'studio.draft_server' %}" data-discard="{% t 'studio.draft_discard' %}">{% t "studio.draft_discard" %}</button>
+    <button type="button" class="btn btn-primary" id="studio-draft-keep">{% t "studio.draft_keep" %}</button>
+  </footer>
+</dialog>

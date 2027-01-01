@@ -2,7 +2,7 @@
 from datetime import timedelta
 
 from django.db import transaction
-from django.db.models import F
+from django.db.models import Case, F, Value, When
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 
@@ -170,11 +170,16 @@ def own_prop(request, book_id, prop_id) -> Prop:
 def reset_stale_generating(book):
     """伺服器中斷造成的殭屍「生成中」章節，逾時後還原為生成前的狀態以免卡死。"""
     cutoff = timezone.now() - timedelta(minutes=10)
-    stale = dict(status=Chapter.Status.GENERATING, updated_at__lt=cutoff)
-    restored = book.chapters.filter(**stale).exclude(prior_status="").update(
-        status=F("prior_status"), generation_token="",
+    stale = book.chapters.filter(status=Chapter.Status.GENERATING, updated_at__lt=cutoff)
+    # 通常沒有過期作業，避免為空更新取得寫入權。實際更新時仍以同一組條件確認尚未續期。
+    if not stale.exists():
+        return 0
+    return release_interrupted_chapters(stale)
+
+
+def release_interrupted_chapters(chapters):
+    """呼叫端限定過期時間或生成權，避免清除同章的下一次生成。"""
+    return chapters.filter(status=Chapter.Status.GENERATING).update(
+        status=Case(When(prior_status="", then=Value(Chapter.Status.DRAFT)), default=F("prior_status")),
+        generation_token="",
     )
-    drafted = book.chapters.filter(**stale, prior_status="").update(
-        status=Chapter.Status.DRAFT, generation_token="",
-    )
-    return restored + drafted

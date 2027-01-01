@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import secrets
+import uuid
 from datetime import datetime, time, timedelta
 from typing import TypedDict
 
@@ -395,6 +396,55 @@ class CreditTransaction(models.Model):
         """流水上一眼看出是進是出。"""
         sign = "+" if self.delta >= 0 else "−"
         return f"{self.user} {self.action} {sign}{abs(self.delta)}"
+
+
+class CreditReservation(models.Model):
+    """跨 AI 呼叫的預扣。每個步驟獨立結算，不保存作品內容或提示詞。"""
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "待結算"
+        SETTLED = "settled", "已結算"
+        REFUNDED = "refunded", "已退回"
+        EXPIRED = "expired", "逾時退回"
+
+    class Purpose(models.TextChoices):
+        CHAPTER = "chapter", "章節生成"
+        NOTES = "notes", "角色註記"
+        RECAP = "recap", "前情摘要"
+        CHAT = "chat", "對話"
+        PROMPT_FILL = "prompt_fill", "提示詞補完"
+
+    operation_id = models.UUIDField("作業識別碼", default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="credit_reservations")
+    purpose = models.CharField("用途", max_length=20, choices=Purpose.choices)
+    target_id = models.PositiveBigIntegerField("目標編號", null=True, blank=True)
+    amount = models.PositiveIntegerField("預扣點數")
+    charged_credits = models.PositiveIntegerField("實收點數", default=0)
+    status = models.CharField("狀態", max_length=12, choices=Status.choices, default=Status.PENDING)
+    created_at = models.DateTimeField("預扣時間", default=timezone.now)
+    expires_at = models.DateTimeField("預扣期限")
+    completed_at = models.DateTimeField("結案時間", null=True, blank=True)
+
+    class Meta:
+        verbose_name = verbose_name_plural = "點數預扣"
+        indexes = [
+            models.Index(fields=["expires_at"], condition=Q(status="pending"), name="credits_due"),
+            models.Index(fields=["user", "expires_at"], condition=Q(status="pending"), name="user_credits_due"),
+        ]
+        constraints = [
+            models.UniqueConstraint(fields=["operation_id", "purpose"], name="one_hold_per_step"),
+            models.CheckConstraint(
+                condition=Q(amount__gt=0, charged_credits__lte=F("amount")), name="valid_held_amount",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    Q(status="pending", completed_at__isnull=True, charged_credits=0)
+                    | Q(status="settled", completed_at__isnull=False)
+                    | Q(status__in=["refunded", "expired"], completed_at__isnull=False, charged_credits=0)
+                ),
+                name="valid_hold_result",
+            ),
+        ]
 
 
 class ImmutablePurchaseQuerySet(models.QuerySet):

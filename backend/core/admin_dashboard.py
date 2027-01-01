@@ -7,6 +7,8 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.http import urlencode
 
+from .operations import operations_report
+
 
 @dataclass(frozen=True)
 class _Card:
@@ -59,6 +61,18 @@ def _readable_admin(site, request, model):
     if not model_admin.has_view_or_change_permission(request):
         return None
     return model_admin
+
+
+def admin_operations(site, request):
+    """同一指標在清單、摘要和詳細統計都使用相同的後台權限與資料範圍。"""
+    if not site.has_permission(request):
+        return None
+
+    def source(label):
+        model_admin = _readable_admin(site, request, apps.get_model(label))
+        return model_admin.get_queryset(request) if model_admin else None
+
+    return operations_report(source)
 
 
 def _changelist_url(site, model, filters):

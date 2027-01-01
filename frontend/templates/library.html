@@ -5,7 +5,10 @@
   —
   {{ site_config.site_name }}
 {% endblock %}
-{% block head %}<link rel="stylesheet" href="{% static_v 'css/studio-platform.css' %}">{% endblock %}
+{% block head %}
+  <link rel="stylesheet" href="{% static_v 'css/studio-platform.css' %}">
+  <link rel="stylesheet" href="{% static_v 'css/shelf-layout.css' %}">
+{% endblock %}
 {% block content %}
   <main class="page-width page-pad library-page author-library">
     <header class="page-heading section-heading library-platform-heading">
@@ -15,7 +18,7 @@
         <p class="page-lede">{% t "ui.library_lede" %}</p>
         <div class="discovery-heading-actions page-hero-actions"><a class="btn btn-primary btn-lg" href="{% url 'books:new_book' %}">{% t "library.new_book" %}</a></div>
       </div>
-      <img class="page-hero-mascot" src="{% static_v 'images/mascot/write.svg' %}" width="276" height="250" alt="">
+      <img class="page-hero-mascot" src="{% static_v 'images/editorial/woodland.svg' %}" width="600" height="200" alt="">
     </header>
     <form hidden>
       {% csrf_token %}
@@ -39,8 +42,12 @@
             <a href="{% url 'books:my_books' %}">{% t "ui.search_reset" %}</a>
           </div>
         {% endif %}
-        <div class="library-list-heading"><h2>{% t "studio.my_work" %}</h2><span class="tnum">{% t "ui.library_work_count" n=books|length %}</span></div>
-        <div class="book-list" data-book-list data-ordering-enabled="{{ ordering_enabled|yesno:'true,false' }}" data-saving-text="{% t 'library.order_saving' %}" data-saved-text="{% t 'library.order_saved' %}" data-error-text="{% t 'library.order_error' %}">
+        <div class="library-list-heading">
+          <h2>{% t "studio.my_work" %}</h2>
+          <span class="tnum">{% t "ui.library_work_count" n=books|length %}</span>
+          {% if books %}{% include "partials/shelf_layout.html" %}{% endif %}
+        </div>
+        <div class="book-list" data-book-list id="shelf-results" data-shelf-scope="author" data-ordering-enabled="{{ ordering_enabled|yesno:'true,false' }}" data-saving-text="{% t 'library.order_saving' %}" data-saved-text="{% t 'library.order_saved' %}" data-error-text="{% t 'library.order_error' %}">
           {% for book in books %}
             <article class="card book-row author-book-card" data-book-item="{{ book.pk }}">
               {% if ordering_enabled and books|length > 1 %}
@@ -50,7 +57,7 @@
                   <button class="order-button" type="button" data-book-move="down" aria-label="{% t 'ui.order_down' title=book.title %}" title="{% t 'ui.order_down' title=book.title %}" {% if forloop.last %}disabled{% endif %}>↓</button>
                 </div>
               {% endif %}
-              <a class="library-book-cover" href="{% url 'books:studio' book.pk %}" aria-label="{{ book.title }}" tabindex="-1">{% include "partials/book_cover.html" with cover_sizes="(max-width: 640px) 76px, 104px" %}</a>
+              <a class="library-book-cover" href="{% url 'books:studio' book.pk %}" aria-label="{{ book.title }}" tabindex="-1">{% include "partials/book_cover.html" with cover_sizes="(max-width: 480px) 44vw, 200px" %}</a>
               <div class="book-row-content">
                 <h2 class="card-title"><a href="{% url 'books:studio' book.pk %}">{{ book.title }}</a></h2>
                 {% if book.blurb %}<p class="library-book-blurb">{{ book.blurb|truncatechars:140 }}</p>{% endif %}
@@ -179,6 +186,7 @@
   {% include "partials/book_duplicate_dialog.html" %}
 {% endblock %}
 {% block scripts %}
+  <script src="{% static_v 'js/shelf-layout.js' %}"></script>
   <script src="{% static_v 'js/sortable.js' %}"></script>
   <script src="{% static_v 'js/book-duplicate.js' %}"></script>
   <script src="{% static_v 'js/library.js' %}"></script>

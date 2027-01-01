@@ -4,6 +4,8 @@ from contextlib import closing
 from django.db import transaction
 from django.db.models import F
 
+from accounts.models import CreditReservation
+from accounts.reservations import refund, renew, reserve, settle
 from audit.ai_log import start_call
 from audit.models import ActivityLog, AiCallLog
 from audit.services import log_event
@@ -32,6 +34,8 @@ class RecapError(Exception):
         super().__init__(code)
 
     def message(self) -> str:
+        if self.code == "busy":
+            return site_text("errors.busy")
         return site_text(f"recap.error_{self.code}", detail=self.detail)
 
 
@@ -54,26 +58,36 @@ def previous_state(book, chapter) -> str:
     return recap.state[:RECAP_STATE_CONTEXT_LIMIT] if recap else ""
 
 
-def recap_context(book, chapter) -> str:
+def recap_context(book, chapter, *, sources=None) -> str:
     """生成新章時帶進去的前情：之前各章摘要（預算內、最近優先）與最新一份故事狀態。"""
     rows = (
         _current_previous_recaps(book, chapter).select_related("chapter")
         .only("summary", "state", "chapter__order", "chapter__title")
     )
     blocks, used, latest = [], 0, None
+    smart = getattr(book, "smart_context", False)
+    limit = min(3600, RECAP_CONTEXT_LIMIT) if smart else RECAP_CONTEXT_LIMIT
     with closing(rows.iterator(chunk_size=16)) as recaps:
-        for recap in recaps:  # 由新到舊收，預算用完就停止讀取；最新一章一定在
+        if smart:
+            from .story_memory import ranked_recaps
+
+            recaps = ranked_recaps(recaps, chapter)
+        for recap in recaps:
             block = f"{recap.chapter.prompt_no}〈{recap.chapter.title}〉：{recap.summary.strip()}"
-            if blocks and used + len(block) > RECAP_CONTEXT_LIMIT:
+            if blocks and used + len(block) > limit:
+                if smart:
+                    continue
                 break
             if latest is None:
                 latest = recap
-            block = block[:RECAP_CONTEXT_LIMIT]
-            blocks.append(block)
+            block = block[:limit]
+            blocks.append((recap.chapter.order, block))
             used += len(block)
     if latest is None:
         return ""
-    blocks.reverse()
+    blocks = [text for _, text in sorted(blocks)]
+    if sources is not None:
+        sources["recaps"] = blocks
     lines = ["前情摘要（已完成章節實際發生的事，之後的章節必須延續，不可重演或推翻）：\n" + "\n".join(blocks)]
     if latest.state.strip():
         lines.append(
@@ -85,13 +99,14 @@ def recap_context(book, chapter) -> str:
 class _RecapJob:
     """一次摘要：為哪一章、用哪個模型、預扣了多少。"""
 
-    def __init__(self, request, user, book, chapter, model, estimate: int):
+    def __init__(self, request, user, book, chapter, model, hold: CreditReservation):
         self.request = request
         self.user = user
         self.book = book
         self.chapter = chapter
         self.model = model
-        self.estimate = estimate
+        self.hold = hold
+        self.estimate = hold.amount
 
     def summarize(self, config, ai_record) -> ChapterRecap:
         """呼叫模型並保存摘要；摘要與帳本一起提交。"""
@@ -106,8 +121,10 @@ class _RecapJob:
         cost = min(model.cost_for_chars(count_chars(parsed["summary"] + parsed["state"])), self.estimate)
         # 模型回來後才開交易：等待模型期間不持有鎖；指紋不同表示正文已改，摘要會對不上。
         with transaction.atomic():
-            current = Chapter.objects.get(pk=chapter.pk)
-            if current.status != Chapter.Status.DONE or content_fingerprint(current.content) != fingerprint:
+            current = Chapter.objects.filter(
+                pk=chapter.pk, book_id=book.pk, book__owner_id=self.user.pk, status=Chapter.Status.DONE,
+            ).first()
+            if not current or content_fingerprint(current.content) != fingerprint:
                 raise RecapError("recap_conflict")
             recap, _ = ChapterRecap.objects.update_or_create(
                 chapter=current,
@@ -117,14 +134,13 @@ class _RecapJob:
                     "model_used": model, "model_name": model.name, "charged_credits": cost,
                 },
             )
-            self.user.settle_credits(
-                self.estimate, cost, site_text("tx.recap", no=chapter.display_no, title=chapter.title), model.name,
+            settle(
+                self.user, self.hold, cost, site_text("tx.recap", no=chapter.display_no, title=chapter.title), model.name,
             )
         return recap
 
     def refund(self) -> None:
-        if self.estimate:
-            self.user.settle_credits(self.estimate, 0, "")
+        refund(self.user, self.hold)
 
     def log_failure(self, reason: str, **details) -> None:
         self.log(succeeded=False, reason=reason, **details, estimated_credits=self.estimate, charged_credits=0)
@@ -140,39 +156,41 @@ class _RecapJob:
         )
 
 
-def _held_estimate(user, chapter, model, reserved: int | None) -> int:
-    """這一次摘要的預扣額度：呼叫端已預扣就沿用，否則在這裡預扣。
-
-    章節不是完成稿時不呼叫模型，呼叫端替這一次預扣的額度也在這裡退回。
-    """
-    estimate = reserved if reserved is not None else recap_estimate_for(model)
-    if chapter.status != Chapter.Status.DONE or not chapter.content.strip():
-        if reserved:
-            user.settle_credits(reserved, 0, "")
-        raise RecapError("recap_unavailable")
-    if reserved is None:
-        # 預扣後會重讀餘額；重讀失敗時必須連同扣款回滾，不能留下未開始呼叫的預扣。
-        with transaction.atomic():
-            if not user.reserve_credits(estimate):
-                raise RecapError("insufficient_credits", 402)
-    return estimate
-
-
-def generate_recap(*, request, user, book, chapter, model, config, reserved=None) -> ChapterRecap:
-    """為一個完成章節產生（或更新）前情摘要。
-
-    reserved 為 None 時自行預扣；呼叫端（章節生成）已一併預扣時傳入該額度，這裡只結算。
-    任何失敗都把預扣退回；模型回來後若正文已被改過，不保存也不收費。
-    """
+def generate_recap(*, request, user, book, chapter, model, config, hold=None) -> ChapterRecap:
+    """手動觸發時自行預扣，生成後自動執行時使用同一組內的摘要預扣。"""
     if chapter.book_id != book.pk or book.owner_id != user.pk:
         raise ValueError("前情摘要只能由作品作者為自己作品的章節產生。")
-    job = _RecapJob(request, user, book, chapter, model, _held_estimate(user, chapter, model, reserved))
-    ai_record = start_call(
-        request=request, actor=user, purpose=AiCallLog.Purpose.CHAPTER_RECAP, model=model,
-        target_type="chapter", target_id=chapter.pk,
-        target_repr=f"章節 #{chapter.pk} {chapter.display_no}〈{chapter.title}〉的前情摘要",
-        estimated_credits=job.estimate,
-    )
+    if hold is not None and (
+        hold.user_id != user.pk or hold.target_id != chapter.pk or hold.purpose != CreditReservation.Purpose.RECAP
+    ):
+        raise ValueError("前情摘要預扣與章節不符。")
+    if chapter.status != Chapter.Status.DONE or not chapter.content.strip():
+        if hold is not None:
+            refund(user, hold)
+        raise RecapError("recap_unavailable")
+    if hold is None:
+        # SQLite IMMEDIATE 讓兩個分頁的檢查與預扣依序進行，手動更新也不能和自動摘要重疊。
+        with transaction.atomic():
+            if CreditReservation.objects.filter(
+                user_id=user.pk, target_id=chapter.pk, purpose="recap", status="pending",
+            ).exists():
+                raise RecapError("busy")
+            hold = reserve(user, recap_estimate_for(model), "recap", target_id=chapter.pk)
+            if hold is None:
+                raise RecapError("insufficient_credits", 402)
+    elif not renew(hold):
+        raise RecapError("recap_conflict")
+    job = _RecapJob(request, user, book, chapter, model, hold)
+    try:
+        ai_record = start_call(
+            request=request, actor=user, purpose=AiCallLog.Purpose.CHAPTER_RECAP, model=model,
+            target_type="chapter", target_id=chapter.pk,
+            target_repr=f"章節 #{chapter.pk} {chapter.display_no}〈{chapter.title}〉的前情摘要",
+            estimated_credits=job.estimate,
+        )
+    except Exception as exc:
+        job.refund()
+        raise RecapError("recap_failed", 503) from exc
     try:
         recap = job.summarize(config, ai_record)
     except RecapError as exc:

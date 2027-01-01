@@ -12,6 +12,8 @@
   var target = panel.querySelector('[data-reading-resume-target]');
   var status = panel.querySelector('[data-reading-resume-status]');
   var syncStatus = panel.querySelector('[data-reading-sync-status]');
+  var retry = panel.querySelector('[data-reading-retry]');
+  var choice = panel.querySelector('[data-reading-choice]');
   var user = root.dataset.readingUser, book = root.dataset.readingBook;
   var current = root.dataset.readingCurrent;
   function validId(value) {
@@ -35,8 +37,11 @@
   var revision = 0, syncPending = null, syncInFlight = false, remoteHref = null, syncRevoked = false;
   var metadataKey = key + '.sync';
   var resumeRequested = root.dataset.readingResumeRequested === 'true';
+  var version = 'empty', failedJob = null, conflict = null, checkingConflict = false;
+  var loadId = 0;
 
   function syncMessage(state) {
+    if (retry) retry.hidden = state !== 'failed' || !syncEnabled || syncRevoked;
     if (!syncStatus) return;
     syncStatus.dataset.state = state;
     syncStatus.textContent = panel.dataset['sync' + state.charAt(0).toUpperCase() + state.slice(1) + 'Text'] || '';
@@ -55,6 +60,73 @@
     if (!syncEnabled || !available) return;
     try { localStorage.setItem(metadataKey, JSON.stringify({ dirty: dirty, cleared: !!cleared })); } catch (err) { /* 同步仍可運作。 */ }
   }
+  function hideChoice() {
+    conflict = null;
+    checkingConflict = false;
+    if (choice) choice.hidden = true;
+  }
+  function positionText(position) {
+    if (!position) return choice.dataset.empty;
+    var chapter = links.get(position.chapterId);
+    var number = chapter.querySelector('.toc-no');
+    var title = chapter.querySelector('.toc-title');
+    return [number && number.textContent, title && title.textContent,
+      Math.round(position.ratio * 100) + '%'].filter(Boolean).join(' · ');
+  }
+  function offerChoice(remote, href) {
+    armed = false;
+    remoteHref = null;
+    syncMessage('local');
+    if (!choice) return;
+    conflict = { position: remote, href: href };
+    choice.querySelector('[data-device-position]').textContent = positionText(saved);
+    choice.querySelector('[data-account-position]').textContent = positionText(remote);
+    choice.hidden = false;
+  }
+  function acceptRemote(position, href) {
+    saved = position;
+    remoteHref = href;
+    if (available) {
+      try {
+        if (position) { localStorage.setItem(key, JSON.stringify(position)); markDirty(false); }
+        else { localStorage.removeItem(key); localStorage.removeItem(metadataKey); }
+      } catch (err) { unavailable(); }
+    }
+    syncMessage('saved');
+  }
+  function resolveChoice(device) {
+    if (!conflict || syncRevoked) return;
+    var selected = conflict;
+    hideChoice();
+    revision += 1;
+    armed = false;
+    cancelPending();
+    if (device) {
+      markDirty(true, !saved);
+      if (saved) queueSync('PUT', saved);
+      else queueSync('DELETE');
+    } else {
+      acceptRemote(selected.position, selected.href);
+      if (available) message('');
+      render();
+    }
+    syncStatus.focus({ preventScroll: true });
+  }
+  if (choice) {
+    choice.querySelector('[data-reading-device]').addEventListener('click', function () { resolveChoice(true); });
+    choice.querySelector('[data-reading-account]').addEventListener('click', function () { resolveChoice(false); });
+  }
+  function retrySync() {
+    if (!syncEnabled || syncRevoked || !retry || retry.hidden || leaving) return;
+    armed = false;
+    if (pending) { flush(); return; }
+    if (failedJob && failedJob.revision === revision) queueSync(failedJob.method, failedJob.data);
+    else loadServer(checkingConflict);
+  }
+  if (retry) {
+    retry.addEventListener('click', retrySync);
+    window.addEventListener('online', retrySync);
+  }
   function validURL(value) {
     return typeof value === 'string' && /^\/(?!\/)/.test(value) && !/[\\\s]/.test(value);
   }
@@ -63,6 +135,8 @@
     cancelPending();
     armed = false;
     syncPending = null;
+    failedJob = null;
+    hideChoice();
     syncRevoked = true;
     saved = null;
     remoteHref = null;
@@ -72,14 +146,29 @@
     if (!syncEnabled || syncInFlight || !syncPending) return;
     var job = syncPending;
     syncPending = null;
+    failedJob = null;
     syncInFlight = true;
     syncMessage('saving');
-    client(job.method, syncURL, job.data, { credentials: 'same-origin', keepalive: true })
+    client(job.method, syncURL, job.data, {
+      credentials: 'same-origin', keepalive: true, headers: { 'X-Reading-Version': version },
+    })
       .then(http.readJSON).then(function (result) {
         if (!result.ok) {
+          if (result.status === 409 && job.revision === revision) {
+            // 另一台裝置剛寫入。先取得最新進度，再由讀者決定，不能自動覆寫任一方。
+            armed = false;
+            if (pending) saveLocal();
+            loadServer(true);
+            return;
+          }
           if (job.revision === revision && [401, 403, 404].includes(result.status)) revokeSync();
           throw new Error('sync failed');
         }
+        // 即使已有下一次捲動排隊，下一筆也要接續剛完成的版本。
+        if (job.method === 'PUT' && (!result.data.progress || typeof result.data.progress.updatedAt !== 'string')) {
+          throw new Error('invalid progress');
+        }
+        version = result.data.progress ? result.data.progress.updatedAt : 'empty';
         if (job.revision !== revision) return;
         if (job.method === 'PUT') {
           markDirty(false);
@@ -92,7 +181,10 @@
         }
         syncMessage(job.method === 'DELETE' ? 'cleared' : 'saved');
       }).catch(function () {
-        if (job.revision === revision) syncMessage('failed');
+        if (job.revision === revision) {
+          failedJob = syncRevoked ? null : job;
+          syncMessage('failed');
+        }
       }).finally(function () { syncInFlight = false; drainSync(); });
   }
   function queueSync(method, data) {
@@ -100,39 +192,40 @@
     syncPending = { method: method, data: data, revision: revision };
     drainSync();
   }
-  function loadServer() {
+  function loadServer(force) {
     if (!syncEnabled) return;
-    var start = revision;
+    checkingConflict = !!force;
+    var start = revision, id = ++loadId;
     syncMessage('loading');
     client('GET', syncURL, undefined, { credentials: 'same-origin' }).then(http.readJSON).then(function (result) {
-      if (start !== revision) return;
+      if (start !== revision || id !== loadId) return;
       if (!result.ok) {
         if ([401, 403, 404].includes(result.status)) revokeSync();
         throw new Error('sync unavailable');
       }
-      if (armed || pending || leaving) { syncMessage(saved ? 'local' : 'saved'); return; }
+      if ((!force && (armed || pending)) || leaving) { syncMessage(saved ? 'local' : 'saved'); return; }
       syncRevoked = false;
       var data = result.data, ids = data.chapterIds;
       if (!Array.isArray(ids) || !ids.every(validId)) throw new Error('invalid sync response');
       var readable = new Set(ids);
       links.forEach(function (link, id) { if (!readable.has(id)) links.delete(id); });
+      if (!readable.has(current)) { revokeSync(); syncMessage('failed'); return; }
       var remote = data.progress && parse(JSON.stringify({ chapterId: data.progress.chapterId, ratio: data.progress.ratio }));
+      if (data.progress && (!remote || typeof data.progress.updatedAt !== 'string')) throw new Error('invalid progress');
+      version = remote ? data.progress.updatedAt : 'empty';
+      var href = remote && validURL(data.progress.url) ? data.progress.url : null;
       var local = saved && links.has(saved.chapterId) ? saved : null;
       var metadata = syncMetadata();
-      if (metadata && metadata.dirty && metadata.cleared && remote) {
-        saved = null;
-        remoteHref = null;
-        syncMessage('local');
-      } else if (local && metadata && metadata.dirty) {
-        saved = local;
-        syncMessage('local');
-      } else if (remote) {
-        saved = remote;
-        remoteHref = validURL(data.progress.url) ? data.progress.url : null;
-        if (available) {
-          try { localStorage.setItem(key, JSON.stringify(saved)); markDirty(false); } catch (err) { unavailable(); }
-        }
-        syncMessage('saved');
+      hideChoice();
+      failedJob = null;
+      var cleared = metadata && metadata.dirty && metadata.cleared;
+      var dirty = force || cleared || (local && (metadata ? metadata.dirty : !!remote));
+      var same = (!local && !remote) || (local && remote && local.chapterId === remote.chapterId && local.ratio === remote.ratio);
+      if (dirty && !same) {
+        saved = cleared ? null : local;
+        offerChoice(remote, href);
+      } else if (remote || dirty) {
+        acceptRemote(remote, href);
       } else {
         // 既有尚未啟用同步的本機紀錄保留；已同步的紀錄以會員端的清除為準。
         saved = local && !metadata ? local : null;
@@ -143,8 +236,8 @@
         syncMessage(saved ? 'local' : 'saved');
       }
       render();
-      if (resumeRequested && saved && saved.chapterId === current) window.requestAnimationFrame(restore);
-    }).catch(function () { if (start === revision) syncMessage('failed'); });
+      if (!conflict && resumeRequested && saved && saved.chapterId === current) window.requestAnimationFrame(restore);
+    }).catch(function () { if (start === revision && id === loadId) syncMessage('failed'); });
   }
 
   function message(text) {
@@ -201,19 +294,21 @@
     timer = null;
     pending = null;
   }
-  function flush() {
-    if (!pending || leaving || syncRevoked) return;
-    var position = pending;
-    pending = null;
-    saved = position;
+  function saveLocal() {
+    saved = pending;
+    cancelPending();
     remoteHref = null;
     revision += 1;
     if (available) {
-      try { localStorage.setItem(key, JSON.stringify(position)); markDirty(true); message(''); }
+      try { localStorage.setItem(key, JSON.stringify(saved)); markDirty(true); message(''); }
       catch (err) { unavailable(); }
     }
     render();
-    queueSync('PUT', position);
+  }
+  function flush() {
+    if (!pending || leaving || syncRevoked || conflict || checkingConflict) return;
+    saveLocal();
+    queueSync('PUT', saved);
   }
   function restore() {
     if (!saved || saved.chapterId !== current) return;
@@ -252,6 +347,7 @@
   });
   clear.addEventListener('click', function () {
     cancelPending();
+    hideChoice();
     armed = false;
     revision += 1;
     remoteHref = null;
@@ -269,7 +365,7 @@
   });
 
   function arm(event) {
-    if (event.isTrusted === false) return;
+    if (event.isTrusted === false || conflict || checkingConflict) return;
     if (event.type === 'keydown') {
       if (!['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(event.key)) return;
       if (event.target && event.target.closest && event.target.closest('input, textarea, select, button, a, [contenteditable]')) return;
@@ -291,7 +387,7 @@
   window.addEventListener('pointerdown', armPointer, { capture: true, passive: true });
   window.addEventListener('mousedown', armPointer, { capture: true, passive: true });
   window.addEventListener('scroll', function () {
-    if (!armed || (!available && !syncEnabled) || leaving || syncRevoked) return;
+    if (!armed || (!available && !syncEnabled) || leaving || syncRevoked || conflict || checkingConflict) return;
     var rect = prose.getBoundingClientRect();
     if (rect.height <= 0 || rect.top > window.innerHeight * 0.75) return;
     var ratio = Math.max(0, Math.min(1, (window.innerHeight / 4 - rect.top) / rect.height));
@@ -299,10 +395,12 @@
     if (timer !== null) clearTimeout(timer);
     timer = setTimeout(flush, 250);
   }, { passive: true });
+  window.addEventListener('reader:reflow', function () { flush(); armed = false; });
   window.addEventListener('pagehide', flush);
   window.addEventListener('pageshow', function (event) {
     if (!event.persisted) return;
     leaving = false;
+    hideChoice();
     cancelPending();
     armed = false;
     load();
@@ -313,6 +411,10 @@
     if (event.key !== key && event.key !== null) return;
     cancelPending();
     armed = false;
+    var refresh = !!conflict;
+    hideChoice();
+    failedJob = null;
     load();
+    if (refresh) loadServer();
   });
 })();

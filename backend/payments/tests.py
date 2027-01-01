@@ -523,16 +523,18 @@ class CheckoutTests(PaymentTestCase):
         purchase = SupportPackPurchase.objects.get()
         self.assertEqual((purchase.credits_granted, purchase.price_twd_snapshot), (50, 0))
 
-    def test_the_pack_page_offers_checkout_and_explains_the_test_environment(self):
-        """綠界測試環境時禮包頁會提醒不會實際扣款；付費禮包按鈕是購買、免費禮包是領取。"""
+    def test_the_pack_page_keeps_checkout_actions_without_intro_or_test_instructions(self):
+        """禮包頁省略三段說明，保留購買與免費領取操作。"""
         paid = self.pack(name="付費禮包")
         free = self.pack(name="免費禮包", price_twd=0, credits=30)
         self.client.force_login(self.user)
 
         response = self.client.get(reverse("books:support_packs"))
 
-        self.assertTrue(response.context["ecpay_is_stage"])
-        self.assertContains(response, site_text("plans.ecpay_stage_notice"))
+        for key in ("plans.lede", "plans.ecpay_stage_notice", "plans.purchase_rule"):
+            self.assertNotContains(response, site_text(key))
+        self.assertContains(response, site_text("plans.title"))
+        self.assertContains(response, site_text("plans.packs_title"))
         cards = {card["pack"].pk: card for card in response.context["pack_cards"]}
         self.assertTrue(cards[paid.pk]["can_purchase"])
         self.assertTrue(cards[free.pk]["can_purchase"])
@@ -545,7 +547,6 @@ class CheckoutTests(PaymentTestCase):
         self.assertIn(site_text("plans.price_free"), free_card)
         with override_settings(ECPAY_ENVIRONMENT="production"):
             production = self.client.get(reverse("books:support_packs"))
-        self.assertFalse(production.context["ecpay_is_stage"])
         self.assertNotContains(production, site_text("plans.ecpay_stage_notice"))
 
     @override_settings(ECPAY_ENABLED=False)
@@ -564,7 +565,6 @@ class CheckoutTests(PaymentTestCase):
         self.assertFalse(SupportPackPurchase.objects.exists())
         self.assertEqual(self.credits(), 0)
         page = self.client.get(reverse("books:support_packs"))
-        self.assertFalse(page.context["ecpay_is_stage"])
         cards = {card["pack"].pk: card for card in page.context["pack_cards"]}
         self.assertEqual((cards[paid.pk]["can_purchase"], cards[paid.pk]["status"]), (False, "payment_unavailable"))
         self.assertTrue(cards[free.pk]["can_purchase"])

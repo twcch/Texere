@@ -1,6 +1,10 @@
 {% extends "admin/index.html" %}
-{% load humanize %}
-{# 沿用 Django 原生首頁，只在模型清單前多放一張營運摘要表；外觀全用 Django 自己的 module 樣式。 #}
+{% load humanize sitetext %}
+
+{% block extrastyle %}
+  {{ block.super }}
+  <link rel="stylesheet" href="{% static_v 'admin/css/operations.css' %}">
+{% endblock %}
 
 {% block content %}
 <div id="content-main">
@@ -15,6 +19,28 @@
         {% for metric in admin_dashboard.attention %}{% include "admin/summary_row.html" %}{% endfor %}
       </table>
     </div>
+  {% endif %}
+  {% if operations.sections %}
+    <section id="operations-report" class="module" aria-labelledby="operations-title">
+      <h2 id="operations-title">近 {{ operations.hours }} 小時營運指標</h2>
+      {% for section in operations.sections %}
+        <details{% if section.alerts %} open{% endif %}>
+          <summary>{{ section.title }}
+            <span>{{ section.metrics.0.label }} {{ section.metrics.0.value|intcomma:False }}</span>
+            {% if section.alerts %}<strong>{{ section.alerts }} 項需留意</strong>{% endif %}
+          </summary>
+          <dl>
+            {% for metric in section.metrics %}
+              <div{% if metric.alert %} class="alert"{% endif %}>
+                <dt>{{ metric.label }}{% if metric.alert %} <strong>需留意</strong>{% endif %}</dt>
+                <dd>{% if metric.value is None %}—{% else %}{{ metric.value|intcomma:False }} <small>{{ metric.unit }}</small>{% endif %}</dd>
+              </div>
+            {% endfor %}
+          </dl>
+          <p>{{ section.note }}</p>
+        </details>
+      {% endfor %}
+    </section>
   {% endif %}
   {% include "admin/app_list.html" with app_list=app_list show_changelinks=True %}
 </div>

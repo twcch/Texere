@@ -1,15 +1,19 @@
 """串流回應的關閉責任：尚未開始與已交付片段都必須正確釋放資源。"""
 import json
+from datetime import timedelta
 from unittest.mock import MagicMock, patch
 
 from django.core.cache import cache
+from django.db import DatabaseError
 from django.test import RequestFactory, TestCase
+from django.utils import timezone
 
-from accounts.models import User
+from accounts.models import CreditReservation, CreditTransaction, User
+from accounts.reservations import recover_expired
 from audit.models import ActivityLog, AiCallLog
 from books import services
 from books.api import generations
-from books.models import Book, Chapter, LlmModel
+from books.models import Book, Chapter, Character, LlmModel
 from books.revisions import RevisionStorageError
 from books.utils import count_chars
 from core.models import SiteConfiguration
@@ -258,3 +262,112 @@ class GenerationResponseLifecycleTests(TestCase):
         self.assertIsNone(self.chapter.model_used_id)
         self.assertEqual(self.user.credits, 1000)
         self.assertFalse(self.user.transactions.exists())
+
+    def expire_pending(self):
+        CreditReservation.objects.filter(status="pending").update(expires_at=timezone.now() - timedelta(seconds=1))
+        return recover_expired()
+
+    def test_expired_rewrite_restores_original_even_without_a_stream_finalizer(self):
+        Book.objects.update(auto_recap=True)
+        Character.objects.create(book=self.book, name="林夏")
+        response = self.response()
+        self.chapter.refresh_from_db()
+        self.assertEqual(self.chapter.model_used_id, self.previous_model.pk)
+        held = 1000 - self.user.credits
+        self.assertEqual(self.expire_pending(), (3, held))
+        self.chapter.refresh_from_db()
+        self.assertEqual((self.chapter.status, self.chapter.generation_token, self.chapter.content),
+                         (Chapter.Status.DONE, "", "原稿"))
+        self.assertEqual(self.chapter.model_used_id, self.previous_model.pk)
+        self.assertEqual(CreditReservation.objects.filter(status="expired").count(), 3)
+        response.close()
+        self.assertEqual(recover_expired(), (0, 0))
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.credits, 1000)
+        self.assertFalse(self.user.transactions.exists())
+
+    def test_recovered_stream_stops_sending_deltas_and_cannot_release_a_new_claim(self):
+        with patch("books.services.stream_chat", return_value=iter(["前段", "遲到的尾段"])), patch(
+            "books.application.generation.claim.CLAIM_REFRESH", timedelta(0),
+        ):
+            response = self.response()
+            parts = iter(response.streaming_content)
+            next(parts)
+            self.assertEqual(self.expire_pending()[0], 1)
+            Chapter.objects.filter(pk=self.chapter.pk).update(status="generating", generation_token="next")
+            events = [json.loads(part.decode().removeprefix("data: ")) for part in parts]
+            self.assertEqual(len(events), 1)
+            self.assertIn("error", events[0])
+            self.assertEqual((events[0]["cost"], events[0]["balance"]), (0, 1000))
+            response.close()
+        self.chapter.refresh_from_db()
+        self.assertEqual((self.chapter.generation_token, self.chapter.content), ("next", "原稿"))
+        self.assertFalse(self.user.transactions.exists())
+
+    def test_sweeper_only_refunds_unfinished_steps_after_chapter_commit(self):
+        Book.objects.update(auto_recap=True)
+        Character.objects.create(book=self.book, name="林夏")
+        with patch("books.services.stream_chat", return_value=iter(["新的正文"])), patch(
+            "books.services.complete_chat",
+        ) as complete:
+            response = self.response()
+            parts = iter(response.streaming_content)
+            next(parts)
+            self.assertIn("ai_notes_updating", next(parts).decode())
+            self.assertEqual(self.expire_pending()[0], 2)
+            done = [json.loads(part.decode().removeprefix("data: ")) for part in parts][-1]
+            self.assertEqual((done["cost"], done["balance"]), (1, 999))
+            self.assertTrue(done["ai_notes_warning"] and done["recap_warning"])
+            complete.assert_not_called()
+            response.close()
+        self.chapter.refresh_from_db()
+        self.assertEqual(self.chapter.content, "新的正文")
+        self.assertEqual(list(self.user.transactions.values_list("delta", flat=True)), [-1])
+        self.assertEqual(CreditReservation.objects.get(status="settled").purpose, "chapter")
+
+    def test_chapter_heartbeat_extends_postprocessing_holds(self):
+        Book.objects.update(auto_recap=True)
+        with patch("books.services.stream_chat", return_value=iter(["首句"])), patch(
+            "books.application.generation.claim.CLAIM_REFRESH", timedelta(0),
+        ):
+            response = self.response()
+            CreditReservation.objects.update(expires_at=timezone.now() - timedelta(seconds=1))
+            next(iter(response.streaming_content))
+            self.assertEqual(recover_expired(), (0, 0))
+            self.assertEqual(CreditReservation.objects.filter(status="pending").count(), 2)
+            response.close()
+
+    def test_interrupt_with_ledger_write_error_rolls_back_partial_and_refunds_now(self):
+        with patch("books.services.stream_chat", return_value=iter(["前段", "尾段"])):
+            response = self.response()
+            next(iter(response.streaming_content))
+            with patch.object(CreditTransaction.objects, "create", side_effect=DatabaseError), self.assertLogs(
+                "books.application.generation", level="ERROR",
+            ):
+                response.close()
+        self.chapter.refresh_from_db()
+        self.user.refresh_from_db()
+        self.assertEqual((self.chapter.content, self.chapter.status, self.chapter.generation_token), ("原稿", "done", ""))
+        self.assertEqual(self.user.credits, 1000)
+        self.assertEqual(CreditReservation.objects.get().status, "refunded")
+
+    def test_newer_chapter_edit_during_notes_discards_stale_results_and_skips_auto_recap(self):
+        Book.objects.update(auto_recap=True)
+        lead = Character.objects.create(book=self.book, name="林夏")
+
+        def edit_before_reply(*args, **kwargs):
+            Chapter.objects.filter(pk=self.chapter.pk).update(content="另一分頁的新稿")
+            return json.dumps({"updates": [{"character_id": lead.pk, "note": "不符合新稿"}]})
+
+        with patch("books.services.stream_chat", return_value=iter(["舊的正文"])), patch(
+            "books.services.complete_chat", side_effect=edit_before_reply,
+        ) as complete:
+            response = self.response()
+            done = [json.loads(part.decode().removeprefix("data: ")) for part in response.streaming_content][-1]
+            response.close()
+        complete.assert_called_once()
+        lead.refresh_from_db()
+        self.chapter.refresh_from_db()
+        self.assertEqual((self.chapter.content, lead.ai_notes), ("另一分頁的新稿", ""))
+        self.assertEqual((done["balance"], done["cost"]), (999, 1))
+        self.assertEqual(CreditReservation.objects.filter(status="refunded").count(), 2)

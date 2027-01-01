@@ -82,8 +82,9 @@ manage() {
     texere-manage "$ENV_FILE" "$RELEASE/backend" "$mask" "$VENV/bin/python" manage.py "$@"
 }
 
-step "Django 系統檢查"
-manage 027 check
+step "部署前檢查正式環境和模型遷移"
+manage 027 check --deploy --fail-level WARNING
+manage 027 makemigrations --check --dry-run --noinput
 
 # 3. 遷移前備份資料庫，遷移失敗或需要退版時可以還原。
 # 即使沒有套用過 migration，只要檔案已有內容也要先備份。
@@ -102,6 +103,7 @@ fi
 
 step "套用 migration"
 manage 027 migrate --noinput
+manage 027 migrate --check
 if ((FIRST_RUN)); then
   step "全新資料庫：初始化網站文案、系統提示詞、分類與模型（不建立示範資料與預設管理員）"
   manage 027 bootstrap --no-demo --no-admin

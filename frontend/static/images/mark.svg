@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none">
+  <style>@media(prefers-color-scheme:dark){.spine{fill:#8dd9b8}.page{fill:#5db99d}}</style>
+  <circle cx="31.5" cy="10.5" r="6.5" fill="#efad43"/>
+  <path fill="#489b7c" class="page" d="M6 8c7 2 12 6 16 13v16C18 32 12 29 6 28z"/>
+  <path fill="#0c5a47" class="spine" d="M26 37V25c4-5 10-9 16-10v13c-7 1-12 4-16 9Z"/>
+  <path fill="#0c5a47" class="spine" d="M2 20h1v11c8 1 15 5 21 11 6-6 13-10 21-11V20h1a1.5 1.5 0 0 1 1.5 1.5V35c0 .9-.6 1.6-1.5 1.6-8 1-15 4-21 8.2a2 2 0 0 1-2 0c-6-4.2-13-7.2-21-8.2C1 36.6.5 36 .5 35V21.5A1.5 1.5 0 0 1 2 20Z"/>
+</svg>

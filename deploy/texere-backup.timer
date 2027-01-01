@@ -1,5 +1,5 @@
 [Unit]
-Description=Daily Texere database backup
+Description=Daily Texere database and media backup
 
 [Timer]
 OnCalendar=*-*-* 03:30:00 Asia/Taipei

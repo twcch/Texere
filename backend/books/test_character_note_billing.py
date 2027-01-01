@@ -7,6 +7,7 @@ from django.db import DatabaseError
 from django.test import RequestFactory, TestCase
 
 from accounts.models import User
+from accounts.reservations import reserve
 from audit.models import ActivityLog, AiCallLog
 from books.application.character_notes import (
     CHARACTER_AI_NOTES_ESTIMATE_CHARS,
@@ -44,8 +45,11 @@ class CharacterNoteBillingTests(TestCase):
         self.request.user = self.user
         self.reserved = self.model.estimate_cost(CHARACTER_AI_NOTES_ESTIMATE_CHARS)
 
+        self.hold = None
+
     def reserve(self):
-        self.assertTrue(self.user.reserve_credits(self.reserved))
+        self.hold = reserve(self.user, self.reserved, "notes", target_id=self.chapter.pk)
+        self.assertIsNotNone(self.hold)
 
     def provider(self, payload):
         raw = json.dumps(payload, ensure_ascii=False)
@@ -61,7 +65,7 @@ class CharacterNoteBillingTests(TestCase):
         return update_character_ai_notes(
             self.request, user or self.user, self.book, chapter or self.chapter, self.model, self.config,
             [self.lead, self.side] if characters is None else characters,
-            reserved_credits=self.reserved if reserved is None else reserved,
+            hold=self.hold if reserved is None else reserved,
         )
 
     def assert_charge(self, cost):
@@ -241,7 +245,7 @@ class CharacterNoteBillingTests(TestCase):
 
     def test_invalid_prepaid_amount_never_calls_or_changes_credit_state(self):
         with patch("books.application.character_notes.services.complete_chat") as provider:
-            for reserved in (0, -1, True, "10", 1.5):
+            for reserved in (0, -1, 10, True, "10", 1.5):
                 with self.subTest(reserved=reserved), self.assertRaises(ValueError):
                     self.update(reserved=reserved)
             with self.assertRaises(TypeError):

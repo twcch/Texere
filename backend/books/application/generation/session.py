@@ -4,9 +4,11 @@ from collections.abc import Callable, Generator
 
 from django.db import DatabaseError, transaction
 
+from accounts.reservations import ReservationClosed, refund, reserve_group, settle
 from audit.ai_log import start_call
 from audit.models import ActivityLog, AiCallLog
 from audit.services import log_event
+from core.db_errors import drop_lost_connection
 from core.streaming import sse_event as sse
 from core.texts import site_text
 
@@ -35,36 +37,32 @@ def _open_record(request, plan: GenerationPlan, purpose: str, label: str = "", *
     )
 
 
-def _give_back(user, plan: GenerationPlan, claim: ChapterClaim) -> None:
+def _give_back(user, holds, claim: ChapterClaim) -> None:
     """什麼都還沒交付就收手：整筆預扣退回，章節放回搶佔前的狀態。"""
     with transaction.atomic():
-        user.settle_credits(plan.estimates.total, 0, "")
+        for hold in holds.values():
+            refund(user, hold)
         claim.release()
 
 
 def start_generation(request, plan: GenerationPlan, brief: WritingBrief) -> "ChapterGeneration":
     """搶佔生成權並預扣；任何一步不成都不留下搶佔、版本或扣款，改擲 GenerationRejected。"""
-    try:
-        claim = ChapterClaim.acquire(plan.chapter, plan.model)
-    except RevisionStorageError as exc:
-        raise GenerationRejected("revision_failed", site_text("revision.failed"), 503) from exc
-    if claim is None:
-        raise GenerationRejected("chapter_busy", site_text("errors.busy"), 409)
-
-    user = request.user
-    # 預扣與餘額重讀一起提交；資料庫失敗時不能留下扣款或佔住生成權。
+    user, estimates = request.user, plan.estimates
     try:
         with transaction.atomic():
-            reserved = user.reserve_credits(plan.estimates.total)
-    except Exception:
-        claim.release()
-        raise
-    # 原子預扣預估費用，結算時多退少補：併發請求無法超過餘額刷點。
-    if not reserved:
-        claim.release()
-        raise GenerationRejected(
-            "insufficient_credits", site_text("dialog.insufficient_title"), 402, balance=user.credits,
-        )
+            claim = ChapterClaim.acquire(plan.chapter)
+            if claim is None:
+                raise GenerationRejected("chapter_busy", site_text("errors.busy"), 409)
+            holds = reserve_group(
+                user, {"chapter": estimates.chapter, "notes": estimates.notes, "recap": estimates.recap},
+                operation_id=claim.token, target_id=plan.chapter.pk,
+            )
+            if holds is None:
+                raise GenerationRejected(
+                    "insufficient_credits", site_text("dialog.insufficient_title"), 402, balance=user.credits,
+                )
+    except RevisionStorageError as exc:
+        raise GenerationRejected("revision_failed", site_text("revision.failed"), 503) from exc
 
     beats = brief.beats
     try:
@@ -73,10 +71,10 @@ def start_generation(request, plan: GenerationPlan, brief: WritingBrief) -> "Cha
             estimated_credits=plan.estimates.chapter,
         )
         rounds = CallRounds(record, beats.record_meta(1) if beats else {})
-        return ChapterGeneration(request, plan, brief, claim, rounds)
+        return ChapterGeneration(request, plan, brief, claim, rounds, holds)
     except Exception:
         # 預扣已經成立、串流還沒交出去：沒有人會替這次生成收場，在這裡退回並保留原本的錯誤。
-        _give_back(user, plan, claim)
+        _give_back(user, holds, claim)
         raise
 
 
@@ -89,7 +87,7 @@ class ChapterGeneration:
     """
 
     def __init__(
-        self, request, plan: GenerationPlan, brief: WritingBrief, claim: ChapterClaim, rounds: CallRounds,
+        self, request, plan: GenerationPlan, brief: WritingBrief, claim: ChapterClaim, rounds: CallRounds, holds,
     ):
         self.request = request
         self.user = request.user
@@ -97,6 +95,7 @@ class ChapterGeneration:
         self.brief = brief
         self.claim = claim
         self.rounds = rounds
+        self.holds = holds
         self.chapter = plan.chapter
         self.draft = Draft()
         # 失敗處置實際收了多少；失敗與斷線的稽核照這個數記。
@@ -113,6 +112,9 @@ class ChapterGeneration:
         )
         try:
             outcome = yield from writer_for(self.plan, self.brief).write(stream)
+        except RevisionConflict as exc:
+            yield sse(self._save_failed(exc))
+            return
         except services.LlmError as exc:
             note = self._stop_on_error("章節生成失敗", exc, reason="llm_error")
             yield sse(self._stopped_event(f"{services.llm_error_message(exc)} {note}"))
@@ -138,7 +140,7 @@ class ChapterGeneration:
         cost = min(self.plan.model.cost_for_chars(chars), self.plan.estimates.chapter)
         try:
             self._commit(content, chars, cost)
-        except (RevisionStorageError, RevisionConflict, DatabaseError) as exc:
+        except (RevisionStorageError, RevisionConflict, ReservationClosed, DatabaseError) as exc:
             yield sse(self._save_failed(exc))
             return
         self._record_completion(outcome, chars, cost)
@@ -146,7 +148,7 @@ class ChapterGeneration:
 
     def abandon(self) -> None:
         """回應未開始消耗就關閉：沒有交付內容，完整退還且恢復原生成狀態。"""
-        _give_back(self.user, self.plan, self.claim)
+        _give_back(self.user, self.holds, self.claim)
         self.rounds.current.record.disconnected(
             charged_credits=0,
             error_type="ClientDisconnected",
@@ -166,11 +168,12 @@ class ChapterGeneration:
         chapter = self.chapter
         with transaction.atomic():
             self.claim.write(
-                {"content": content, "word_count": chars, "status": Chapter.Status.DONE},
+                {"content": content, "word_count": chars, "status": Chapter.Status.DONE,
+                 "model_used": surviving_model(self.plan.model)},
                 ChapterRevision.Source.AI,
             )
-            self.user.settle_credits(
-                self.plan.estimates.chapter, cost,
+            settle(
+                self.user, self.holds["chapter"], cost,
                 site_text("tx.generate", no=chapter.display_no, title=chapter.title),
                 self.plan.model.name,
             )
@@ -232,6 +235,8 @@ class ChapterGeneration:
                 {"recap_updating": True, "message": site_text("studio.recap_updating")},
                 self._update_recap,
             )
+        if notes.warning or recap_warning:
+            self.user.refresh_from_db(fields=["credits"])
         done = {
             "done": True,
             "cost": cost + notes.cost + recap_cost,
@@ -272,20 +277,23 @@ class ChapterGeneration:
         plan = self.plan
         return update_character_ai_notes(
             self.request, self.user, plan.book, self.chapter, plan.model, plan.config, plan.characters,
-            reserved_credits=plan.estimates.notes,
+            hold=self.holds["notes"],
         )
 
     def _update_recap(self) -> tuple[int, str]:
         """正文已結算後的前情摘要：失敗只退回摘要預扣並回警示，正文與正文費用不受影響。"""
         plan = self.plan
-        fresh = Chapter.objects.filter(pk=self.chapter.pk).first()
+        fresh = Chapter.objects.filter(
+            pk=self.chapter.pk, book_id=plan.book.pk, book__owner_id=self.user.pk,
+            status=Chapter.Status.DONE, content=self.chapter.content,
+        ).first()
         if fresh is None:
             self._refund_recap()
             return 0, site_text("studio.recap_warning")
         try:
             recap = generate_recap(
                 request=self.request, user=self.user, book=plan.book, chapter=fresh, model=plan.model,
-                config=plan.config, reserved=plan.estimates.recap,
+                config=plan.config, hold=self.holds["recap"],
             )
         except RecapError:
             # generate_recap 已退回預扣並記錄失敗。
@@ -294,7 +302,7 @@ class ChapterGeneration:
 
     def _refund_recap(self) -> None:
         if self.plan.estimates.recap:
-            self.user.settle_credits(self.plan.estimates.recap, 0, "")
+            refund(self.user, self.holds["recap"])
 
     def _client_left(self) -> None:
         """使用者中途斷線：內容已花費 OpenRouter 額度，依實際收到的字數計費。"""
@@ -385,11 +393,30 @@ class ChapterGeneration:
             "ai.chapter_generation_failed", "章節版本保存失敗", succeeded=False,
             reason="revision_failed", result_status=self.chapter.status,
         )
+        if note == site_text("gen.reservation_closed"):
+            return {"error": note, "status": self.chapter.status, "balance": self.user.credits, "cost": 0}
         reason = site_text("revision.failed")   # 連片段也存不進版本時，_recover() 回的就是同一句
         return {"error": reason if note == reason else f"{reason} {note}", "status": self.chapter.status}
 
-    @transaction.atomic
     def _recover(self, *, bill_partial: bool = False) -> str:
+        try:
+            return self._save_or_restore(bill_partial)
+        except (ReservationClosed, DatabaseError) as error:
+            # 結算已回滾，不留下本次的殘稿或扣款。回收過的步驟不會再退款。
+            if isinstance(error, DatabaseError):
+                drop_lost_connection()
+                logger.exception("Unable to settle partial chapter %s", self.chapter.pk)
+            self.charged = 0
+            _give_back(self.user, self.holds, self.claim)
+            self.user.refresh_from_db(fields=["credits"])
+            try:
+                self.chapter.refresh_from_db()
+            except Chapter.DoesNotExist:
+                self.chapter.status = self.claim.original.status
+            return site_text("gen.reservation_closed") if isinstance(error, ReservationClosed) else site_text("revision.failed")
+
+    @transaction.atomic
+    def _save_or_restore(self, bill_partial: bool) -> str:
         """失敗處置：原本已完成→完整還原；原本是草稿→保留片段。回傳給作者的處置說明。
 
         bill_partial=True（使用者斷線或模型中途失敗）時，已經串流出去的字照實扣點；
@@ -435,12 +462,17 @@ class ChapterGeneration:
 
     def _settle_failure(self) -> bool:
         """結算整筆預扣；回傳這次有沒有實際扣款。"""
-        chapter, total = self.chapter, self.plan.estimates.total
+        chapter = self.chapter
+        for name, hold in self.holds.items():
+            if name != "chapter":
+                refund(self.user, hold)
+        hold = self.holds["chapter"]
         if not self.charged:
-            self.user.settle_credits(total, 0, "")
+            if not refund(self.user, hold):
+                raise ReservationClosed
             return False
-        self.user.settle_credits(
-            total, self.charged,
+        settle(
+            self.user, hold, self.charged,
             site_text("tx.generate", no=chapter.display_no, title=chapter.title),
             self.plan.model.name,
         )

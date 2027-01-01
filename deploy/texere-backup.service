@@ -1,7 +1,7 @@
-# 每日資料庫備份（本機保留最近幾份，設定 bucket 時另上傳 GCS）；排程見 texere-backup.timer。
+# 每日備份資料庫與媒體（本機保留最近幾份，設定 bucket 時另上傳 GCS）；排程見 texere-backup.timer。
 # 以 root 執行，讀取 texere.env 的資料庫路徑，並寫入 root 擁有的備份目錄。
 [Unit]
-Description=Texere: daily SQLite backup
+Description=Texere: daily SQLite and media backup
 After=network-online.target
 Wants=network-online.target
 

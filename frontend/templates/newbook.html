@@ -5,7 +5,7 @@
   —
   {{ site_config.site_name }}
 {% endblock %}
-{% block head %}<link rel="stylesheet" href="{% static_v 'css/studio-platform.css' %}">{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static_v 'css/member.css' %}">{% endblock %}
 {% block content %}
   <main class="page-width page-pad newbook-page">
     <a class="back-link" href="{% url 'books:my_books' %}">{% t "newbook.back" %}</a>
@@ -49,7 +49,7 @@
         </fieldset>
         <div class="field">
           <label for="id_blurb">{% t "newbook.field_blurb" %} <span class="field-requirement">{% t "ui.optional" %}</span></label>
-          <textarea class="input" id="id_blurb" name="blurb" rows="6" maxlength="{{ max_blurb_chars }}" aria-describedby="blurb-hint blurb-count">{{ data.blurb }}</textarea>
+          <textarea class="input" id="id_blurb" name="blurb" rows="4" maxlength="{{ max_blurb_chars }}" aria-describedby="blurb-hint blurb-count">{{ data.blurb }}</textarea>
           <div class="creation-field-footer">
             <p id="blurb-hint" class="field-hint">{% t "ui.newbook_blurb_hint" %}</p>
             <span id="blurb-count" class="field-hint tnum" data-newbook-blurb-count data-count-template="{% t 'ui.newbook_blurb_count' %}">{{ data.blurb|length }} / {{ max_blurb_chars }}</span>
@@ -58,15 +58,18 @@
         <p class="creation-draft-status field-hint" data-newbook-draft-status role="status" aria-live="polite" hidden></p>
       </div>
       <aside class="creation-guide">
-        <span class="creation-guide-icon" aria-hidden="true">{% include "partials/icon.html" with name="pen" %}</span>
-        <h2>{% t "ui.newbook_guide_title" %}</h2>
-        <p>{% t "ui.newbook_guide_body" %}</p>
         <section class="creation-preview" aria-label="{% t 'ui.newbook_preview_title' %}">
-          <span class="kicker">{% t "ui.newbook_preview_title" %}</span>
-          <h3 data-newbook-preview-title data-empty-text="{% t 'ui.newbook_preview_empty' %}">{% if data.title %}{{ data.title }}{% else %}{% t "ui.newbook_preview_empty" %}{% endif %}</h3>
-          <span class="tag tag-neutral" data-newbook-preview-genre></span>
+          <h2 class="kicker">{% t "ui.newbook_preview_title" %}</h2>
+          <div class="creation-jacket">
+            <img src="{% static_v 'images/editorial/cover-forest-medium.webp' %}" width="480" height="720" alt="">
+            <span data-newbook-preview-genre></span>
+            <h3 data-newbook-preview-title data-empty-text="{% t 'ui.newbook_preview_empty' %}">{% if data.title %}{{ data.title }}{% else %}{% t "ui.newbook_preview_empty" %}{% endif %}</h3>
+            <span class="creation-byline">{{ user.author_name }}</span>
+          </div>
           <p data-newbook-preview-blurb hidden></p>
         </section>
+        <h2>{% t "ui.newbook_guide_title" %}</h2>
+        <p>{% t "ui.newbook_guide_body" %}</p>
       </aside>
       <div class="action-row">
         <button type="submit" class="btn btn-primary">{% t "newbook.submit" %}</button>

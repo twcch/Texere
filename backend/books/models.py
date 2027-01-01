@@ -295,6 +295,8 @@ class Book(models.Model):
         on_delete=models.CASCADE, related_name="books",
     )
     title = models.CharField("書名", max_length=100)
+    daily_goal = models.PositiveIntegerField("每日寫作目標", default=1000, db_default=1000)
+    smart_context = models.BooleanField("智慧選取長篇脈絡", default=False, db_default=False)
     default_cover_key = models.CharField("隨機封面", max_length=40, default=random_cover_key, editable=False)
     cover_key = models.CharField("指定封面", max_length=40, blank=True, default="", choices=COVER_CHOICES)
     cover_image = models.ImageField(
@@ -537,6 +539,7 @@ class Chapter(models.Model):
 
     book = models.ForeignKey(Book, verbose_name="作品", on_delete=models.CASCADE, related_name="chapters")
     order = models.PositiveIntegerField("章次", default=1)
+    volume = models.CharField("分卷", max_length=60, blank=True, default="", db_default="")
     title = models.CharField("章名", max_length=100, default="未命名")
     prompt = models.TextField("本章提示・補充內容", blank=True)
     content = models.TextField("內文", blank=True)
@@ -702,3 +705,4 @@ from .list_models import ReadingList, ReadingListItem  # noqa: E402, F401
 from .reader_models import BookBookmark, ReadingProgress  # noqa: E402, F401
 from .revision_models import ChapterRevision  # noqa: E402, F401
 from .sample_models import StyleSample  # noqa: E402, F401
+from .story_models import CharacterLink, StoryThread, WritingDay  # noqa: E402, F401

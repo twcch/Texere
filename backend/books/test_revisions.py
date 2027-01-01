@@ -20,7 +20,13 @@ from .api import generations
 from .endpoints.chapters import _update_chapter
 from .models import Book, Chapter, Genre, LlmModel
 from .revision_models import ChapterRevision
-from .revisions import RevisionStorageError, chapter_version_token, restore_revision, save_revision
+from .revisions import (
+    RevisionStorageError,
+    chapter_version_token,
+    content_version,
+    restore_revision,
+    save_revision,
+)
 from .testing import publish_chapters
 from .utils import reset_stale_generating
 
@@ -52,6 +58,43 @@ class ChapterRevisionTests(TestCase):
 
     def restore(self, token):
         return self.client.post(self.restore_url, data=json.dumps({"expected_version": token}), content_type="application/json")
+
+    def test_stale_manuscript_needs_explicit_resolution_and_does_not_create_history(self):
+        page = self.client.get(reverse("books:studio_chapter", args=[self.book.pk, self.chapter.pk]))
+        version = page.context["studio_cfg"]["contentVersion"]
+        self.assertEqual(version, content_version(self.chapter))
+        response = self.edit("新分頁稿件", expected_content_version=version)
+        current = response["X-Content-Version"]
+        self.assertNotEqual(current, version)
+        count = self.chapter.revisions.count()
+        conflict = self.edit("另一份本機稿件", expected_content_version=version)
+        self.assertEqual(conflict.status_code, 409)
+        self.assertEqual(conflict.json()["error"]["current_version"], current)
+        self.assertEqual(conflict.json()["error"]["current_content"], "新分頁稿件")
+        self.assertEqual(self.chapter.revisions.count(), count)
+        self.chapter.refresh_from_db()
+        self.assertEqual(self.chapter.content, "新分頁稿件")
+        # 第一次其實成功但回應斷線時，重送同稿不誤報衝突或新增版本。
+        retry = self.edit("新分頁稿件", expected_content_version=version)
+        self.assertEqual(retry["X-Content-Version"], current)
+        self.assertEqual(self.chapter.revisions.count(), count)
+        resolved = self.edit("另一份本機稿件", expected_content_version=current)
+        self.assertEqual(resolved.status_code, 200)
+        self.assertNotEqual(resolved["X-Content-Version"], current)
+
+    def test_guard_allows_other_fields_and_handles_generated_draft_without_token(self):
+        version = content_version(self.chapter)
+        self.client.patch(self.patch_url, {"title": "新章名"}, content_type="application/json")
+        saved = self.edit("只調整稿件", expected_content_version=version)
+        self.assertEqual(saved.status_code, 200)
+        self.assertEqual(saved.json()["title"], "新章名")
+        self.assertEqual(self.edit("新內容", expected_content="舊稿").status_code, 409)
+        self.assertEqual(self.edit("新內容", expected_content="只調整稿件").status_code, 200)
+        data = self.client.get(self.detail_url).json()
+        self.assertEqual(data["current"], {"title": "新章名", "content": "新內容"})
+        self.assertEqual(data["revision"]["content"], "不應外洩的歷史原稿")
+        self.client.force_login(self.other)
+        self.assertEqual(self.edit("外人", expected_content_version=version).status_code, 404)
 
     def test_manual_overwrite_saves_previous_and_current_and_preserves_patch_contract(self):
         response = self.edit("人工新稿", title="新章名")

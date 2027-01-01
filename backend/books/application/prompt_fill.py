@@ -8,6 +8,8 @@ from typing import NamedTuple
 from django.db import transaction
 from django.http import JsonResponse
 
+from accounts.models import CreditReservation
+from accounts.reservations import ReservationClosed, refund, reserve, settle
 from audit.ai_log import start_call
 from audit.services import set_audit_context
 from core.api import api_error, json_body
@@ -16,6 +18,7 @@ from core.models import SiteConfiguration
 from core.texts import site_text
 
 from .. import services
+from ..field_versions import check_fields, field_values, field_versions
 from ..setting_history import capture, record_change
 from ..utils import (
     MAX_AI_INSTRUCTION_CHARS,
@@ -35,11 +38,29 @@ class _SavedFill(NamedTuple):
     rows: list[dict]
     extras: dict
     cost: int
+    versions: dict
 
 
-def _fill_request(request, max_supplement: int) -> FillRequest:
+class _FillConflict(Exception):
+    """作者已更新補完對象，將衝突資訊交還編輯器。"""
+
+    def __init__(self, response: JsonResponse):
+        self.response = response
+
+
+def _check_target(request, target: PromptFillTarget, data: dict) -> dict:
+    """在短交易內重讀即將被取代的欄位。命名欄位由 usable_extras 另行保護。"""
+    target.refresh_resource(request)
+    names = ("prompt_details", target.supplement_field)
+    current = field_values(target.resource, names)
+    conflict = check_fields(target.resource, data, names, current=current)
+    if conflict is not None:
+        raise _FillConflict(conflict)
+    return current
+
+
+def _fill_request(data: dict, max_supplement: int) -> FillRequest:
     """使用畫面即時值；自動儲存的 debounce 可能尚未送出。"""
-    data = json_body(request)
     raw_labels = data.get("labels")
     raw_values = data.get("values")
     labels, values = [], []
@@ -68,7 +89,8 @@ def _fill_chars(rows, supplement, extras) -> int:
 
 def run_prompt_fill(request, target: PromptFillTarget) -> JsonResponse:
     """依序執行預扣、生成、儲存、結算；策略只處理資源差異。"""
-    fill = _fill_request(request, target.max_supplement)
+    data = json_body(request)
+    fill = _fill_request(data, target.max_supplement)
     if len(fill["instruction"]) > MAX_AI_INSTRUCTION_CHARS:
         return api_error(
             "instruction_too_long",
@@ -85,7 +107,9 @@ def run_prompt_fill(request, target: PromptFillTarget) -> JsonResponse:
     except SlotUnavailable as exc:
         return busy_response(exc)
     try:
-        return _run_prompt_fill(request, target, fill, config, model)
+        return _run_prompt_fill(request, target, data, fill, config, model)
+    except _FillConflict as exc:
+        return exc.response
     finally:
         release_slot()
 
@@ -111,63 +135,79 @@ def _ask_model(target: PromptFillTarget, fill: FillRequest, config, model, ai_re
     return services.parse_prompt_fill(raw, record=ai_record)
 
 
-def _save_fill(user, target: PromptFillTarget, model, estimate: int, fields, supplement, extras) -> _SavedFill:
+def _save_fill(
+    request, target: PromptFillTarget, model, hold: CreditReservation, versions, fields, supplement, extras,
+) -> _SavedFill:
     """重讀資源後寫入補完並結算；內容、帳本與設定歷程一起提交。"""
     with transaction.atomic():
-        target.refresh_resource()
-        extras = target.usable_extras(extras)
+        original = target.resource
+        _check_target(request, target, {"expected_versions": versions})
+        # 作者等候期間主動清空的名稱或摘要，雖然可補，也不應重填或計費。
+        extras = {
+            key: value for key, value in target.usable_extras(extras).items()
+            if getattr(original, key) == getattr(target.resource, key)
+        }
         if not fields and not supplement and not extras:
             raise services.LlmError(services.EMPTY_FILL_ERROR, text_key="errors.llm_empty_fields")
         before_settings = capture(target.resource, target.target_type)
         rows = target.apply(fields, supplement, extras)
-        cost = min(model.cost_for_chars(_fill_chars(fields, supplement, extras)), estimate)
-        user.settle_credits(estimate, cost, target.action(), model.name)
+        cost = min(model.cost_for_chars(_fill_chars(fields, supplement, extras)), hold.amount)
+        settle(request.user, hold, cost, target.action(), model.name)
         record_change(target, before_settings, cost)
-    return _SavedFill(rows, extras, cost)
+        changed = (*versions, *extras) if fields or supplement else tuple(extras)
+        return _SavedFill(rows, extras, cost, field_versions(target.resource, changed))
 
 
-def _run_prompt_fill(request, target: PromptFillTarget, fill: FillRequest, config, model) -> JsonResponse:
+def _run_prompt_fill(request, target: PromptFillTarget, data, fill: FillRequest, config, model) -> JsonResponse:
     user = request.user
     estimate = model.estimate_cost(SUGGEST_ESTIMATE_CHARS)
     set_audit_context(
         request, **target.audit_target, details=_request_details(target, fill, model, estimate),
     )
-    if not user.reserve_credits(estimate):
-        return api_error(
-            "insufficient_credits", site_text("dialog.insufficient_title"), 402,
-            balance=user.credits,
-        )
-
-    ai_record = start_call(
-        request=request,
-        purpose=target.purpose,
-        model=model,
-        target_type=target.target_type,
-        target_id=target.resource.pk,
-        target_repr=target.record_repr,
-        estimated_credits=estimate,
-    )
+    with transaction.atomic():
+        current = _check_target(request, target, data)
+        versions = field_versions(target.resource, current.keys(), current=current)
+        hold = reserve(user, estimate, "prompt_fill")
+        if hold is None:
+            return api_error(
+                "insufficient_credits", site_text("dialog.insufficient_title"), 402,
+                balance=user.credits,
+            )
+        with transaction.atomic():
+            ai_record = start_call(
+                request=request,
+                purpose=target.purpose,
+                model=model,
+                target_type=target.target_type,
+                target_id=target.resource.pk,
+                target_repr=target.record_repr,
+                estimated_credits=estimate,
+            )
     try:
         fields, supplement, extras = _ask_model(target, fill, config, model, ai_record)
         # 外部呼叫完成後才開交易，避免等待模型期間持有 DB 鎖。
-        saved = _save_fill(user, target, model, estimate, fields, supplement, extras)
-    except services.LlmError as exc:
-        user.settle_credits(estimate, 0, "")
-        ai_record.failed(exc, charged_credits=0)
-        return api_error("llm_error", services.llm_error_message(exc), 502)
+        saved = _save_fill(request, target, model, hold, versions, fields, supplement, extras)
     except Exception as exc:
         # 寫入或結算失敗已退出 atomic 並回滾；退預扣後保留原本的錯誤種類。
-        user.settle_credits(estimate, 0, "")
+        refund(user, hold)
         ai_record.failed(exc, charged_credits=0)
+        if isinstance(exc, services.LlmError):
+            return api_error("llm_error", services.llm_error_message(exc), 502)
+        if isinstance(exc, ReservationClosed):
+            user.refresh_from_db(fields=["credits"])
+            return api_error("reservation_closed", site_text("gen.reservation_closed"), 409, balance=user.credits)
         raise
 
     ai_record.finish(
         charged_credits=saved.cost, meta={"fields": len(fields), **target.record_meta(saved.extras)},
     )
-    return _filled_response(request, target, fill, model, saved)
+    versioned = "expected_versions" in data or "expected_fields" in data
+    return _filled_response(request, target, fill, model, saved, versioned=versioned)
 
 
-def _filled_response(request, target: PromptFillTarget, fill: FillRequest, model, saved: _SavedFill) -> JsonResponse:
+def _filled_response(
+    request, target: PromptFillTarget, fill: FillRequest, model, saved: _SavedFill, *, versioned: bool,
+) -> JsonResponse:
     """補完已寫入：把實扣與餘額留給稽核，並回給畫面新的欄位。"""
     note = site_text(target.note_key(fill), cost=saved.cost)
     balance = request.user.credits
@@ -185,6 +225,7 @@ def _filled_response(request, target: PromptFillTarget, fill: FillRequest, model
     return JsonResponse(
         {
             "details": saved.rows,
+            **({"field_versions": saved.versions} if versioned else {}),
             **target.response_fields(),
             "balance": balance,
             "note": note,

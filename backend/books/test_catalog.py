@@ -4,6 +4,7 @@ from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import AnonymousUser
 from django.core.cache import cache
 from django.db import connection
 from django.test import Client, TestCase
@@ -15,7 +16,7 @@ from books.testing import publish_chapters
 from core.testing import lock_conflict
 from core.texts import site_text
 
-from .catalog import normalize_tag_filter
+from .catalog import normalize_tag_filter, prefetch_public_tags
 from .catalog_models import BookTag, BookTagLink
 from .discovery import discovery_context
 from .duplication import duplicate_book
@@ -262,3 +263,12 @@ class CatalogTests(TestCase):
             rows = list(context["books"])
         with self.assertNumQueries(0):
             self.assertEqual([[link.tag.name for link in book.public_tag_links] for book in rows], [["奇幻"], ["奇幻"]])
+
+    def test_tag_prefetch_rechecks_visibility_for_the_supplied_page(self):
+        cards = list(Book.objects.with_published_stats().filter(
+            pk__in=[self.book.pk, self.second.pk, self.restricted.pk, self.private.pk],
+        ))
+        Book.objects.filter(pk=self.second.pk).update(owner=self.inactive)
+        with self.assertNumQueries(1):
+            prefetch_public_tags(cards, AnonymousUser())
+        self.assertEqual([b.pk for b in cards if b.public_tag_links], [self.book.pk])

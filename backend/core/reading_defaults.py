@@ -1,0 +1,25 @@
+"""閱讀器、作品探索與個人書列的可編輯文案。"""
+
+READING_SITE_TEXTS = {
+    "reader.focus": ("閱讀器全螢幕按鈕", "沉浸閱讀"),
+    "reader.focus_exit": ("閱讀器退出全螢幕", "退出沉浸"),
+    "reader.focus_hint": ("閱讀器沉浸提示", "按 Esc 或「退出沉浸」返回一般閱讀。"),
+    "reader.swipe_hint": ("閱讀器滑動說明", "在正文向左滑讀下一章，向右滑回上一章。"),
+    "reader.sync_retry": ("閱讀進度重試按鈕", "重新同步"),
+    "reader.sync_choose": ("閱讀進度差異提示", "兩邊的閱讀位置不同，請選擇要保留的進度。"),
+    "reader.sync_conflict": ("閱讀進度寫入衝突", "另一台裝置已更新閱讀位置，請重新確認。"),
+    "reader.sync_device": ("閱讀進度本機選項", "保留這台裝置"),
+    "reader.sync_account": ("閱讀進度會員選項", "使用帳號進度"),
+    "reader.sync_empty": ("閱讀進度已清除選項", "無閱讀紀錄"),
+    "shelf.layout": ("書櫃顯示方式標籤", "顯示方式"),
+    "shelf.grid": ("書櫃格狀檢視", "格狀"),
+    "shelf.list": ("書櫃清單檢視", "清單"),
+    "shelf.compact": ("書櫃緊湊檢視", "緊湊"),
+    "discovery.relevance": ("搜尋排序選項", "最相關"),
+    "discovery.keywords": ("搜尋多個條件說明", "用空格分開關鍵字，跨書名、作者、簡介、分類和標籤搜尋。"),
+    "discovery.try_fewer": ("沒有搜尋結果時的建議", "試試較短的書名、作者筆名，或移除部分篩選條件。"),
+    "journey.recommendations": ("首頁個人推薦書列標題", "你可能也喜歡"),
+    "journey.recommendations_note": ("首頁個人推薦書列說明", "依最近閱讀、收藏與追蹤的作者，挑選你還沒讀過的作品。"),
+    "journey.continue_chapter": ("首頁續寫位置", "{number}〈{title}〉"),
+    "journey.reading_progress": ("首頁續讀位置", "第 {number} 章 · 已讀 {ratio}%"),
+}

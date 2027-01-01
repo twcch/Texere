@@ -21,24 +21,14 @@
   </nav>
   <div class="account-layout">
     <aside class="account-surface account-sidebar" aria-labelledby="account-summary-title">
-      <div class="account-member-header">
-        <div class="account-member-heading">
-          <span class="account-member-avatar" aria-hidden="true">{% include "partials/avatar.html" with avatar_user=user avatar_size="64" %}</span>
-          <div class="account-member-name">
-            <p class="kicker">{% t "account.summary_title" %}</p>
-            <h2 id="account-summary-title" class="account-summary-title">{{ user.author_name }}</h2>
-          </div>
+      <div class="account-member-heading">
+        <span class="account-member-avatar" aria-hidden="true">{% include "partials/avatar.html" with avatar_user=user avatar_size="64" %}</span>
+        <div class="account-member-name">
+          <p class="kicker">{% t "account.summary_title" %}</p>
+          <h2 id="account-summary-title" class="account-summary-title">{{ user.author_name }}</h2>
         </div>
       </div>
-      <div class="account-wallets">
-        <div class="account-balance">
-          <div class="account-balance-heading"><span class="account-wallet-icon">{% include "partials/icon.html" with name="spark" %}</span><span class="account-balance-label">{% t "account.balance" %}</span></div>
-          <div class="account-balance-amount">
-            <strong class="account-balance-value tnum" data-credit-balance>{{ user.credits|kcomma }}</strong>
-            <span class="account-balance-unit">{% t "common.credit_unit" %}</span>
-          </div>
-        </div>
-      </div>
+      <div class="account-balance">{% include "accounts/balance.html" %}</div>
       <dl class="account-details">
         <div><dt>{% t "account.joined" %}</dt><dd class="tnum">{{ user.date_joined|date:"Y/m/d" }}</dd></div>
         <div><dt>{% t "account.credit_validity" %}</dt><dd>{% t "account.plan_no_expiry" %}</dd></div>
@@ -113,7 +103,7 @@
         <p class="account-section-note">{% t "account.orders_note" %}</p>
         {% if payment_page_obj.paginator.count %}<p class="account-section-note tnum">{% t "history.records_range" start=payment_page_obj.start_index|kcomma end=payment_page_obj.end_index|kcomma total=payment_page_obj.paginator.count|kcomma %}</p>{% endif %}
         <div class="account-table-wrap" tabindex="0" role="group" aria-labelledby="account-orders-title">
-          <table class="table account-table account-order-table">
+          <table class="table account-table">
             <thead><tr>
               <th scope="col">{% t "payment.label_created" %}</th>
               <th scope="col">{% t "payment.label_item" %}</th>

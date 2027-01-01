@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# 僅檢查即將推送的提交。刪除遠端分支時沒有可驗證的程式碼。
+set -euo pipefail
+project=$(cd "$(dirname "$0")/.." && pwd)
+workspace=$(mktemp -d)
+trap 'rm -rf "$workspace"' EXIT
+while read -r ref oid _remote _old; do
+  [[ $oid =~ ^0+$ ]] && continue
+  [[ $oid =~ ^[0-9a-f]{40,64}$ ]] || exit 1
+  stage="$workspace/$oid"
+  [[ -d $stage ]] && continue
+  echo "驗證 $ref (${oid:0:8})"
+  mkdir "$stage"
+  git archive --format=tar "$oid" -- . ':(exclude).env' ':(exclude)data' | tar -x -C "$stage"
+  bash "$project/deploy/checks" "$stage" </dev/null
+done

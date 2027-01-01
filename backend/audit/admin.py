@@ -505,6 +505,8 @@ class AiCallLogAdmin(RequestIdSearchMixin, ReadOnlyAdmin):
     @admin.display(description="模型輸出原文")
     def response_pretty(self, obj):
         """模型實際吐回來的字。串流被截斷時，這裡就是收到的那一半。"""
+        if obj.response_meta.get("content_saved") is False:
+            return "精簡記錄，未保存提示詞與輸出原文。"
         return self._block(obj.response_text, empty="（沒有收到任何內容）", height="40em")
 
     @admin.display(description="回應中繼資料")

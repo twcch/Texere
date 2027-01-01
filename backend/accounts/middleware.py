@@ -1,4 +1,4 @@
-"""既有會員補填生日；在執行頁面或 API 前擋住未完成的帳號。"""
+"""會員補填生日與逾時點數預扣回收。"""
 from urllib.parse import urlencode
 
 from django.conf import settings
@@ -9,6 +9,29 @@ from django.utils.cache import patch_cache_control
 from core.api import api_error
 from core.middleware import ECPAY_CALLBACK_PREFIX
 from core.texts import site_text
+
+from .reservations import recover_expired
+
+
+class CreditRecoveryMiddleware:
+    """回到寫作或查看餘額時順便清掉本人的逾時預扣，沒有排程也能自動復原。"""
+
+    pages = {
+        "books:studio", "books:studio_chapter", "books:my_books", "books:support_packs", "accounts:account",
+        "books:book_recaps", "books:book_recap_generate", "api:chat_session", "api:conversation_messages",
+        "api:generations", "api:prompt_suggestions", "api:book_prompt_suggestions",
+        "api:character_profile_suggestions", "api:prop_profile_suggestions",
+    }
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        return self.get_response(request)
+
+    def process_view(self, request, view_func, view_args, view_kwargs):
+        if request.resolver_match.view_name in self.pages and request.user.is_authenticated:
+            recover_expired(request.user)
 
 
 class BirthDateRequiredMiddleware:

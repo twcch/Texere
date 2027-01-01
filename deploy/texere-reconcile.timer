@@ -1,0 +1,10 @@
+[Unit]
+Description=Reconcile live ECPay orders
+
+[Timer]
+OnCalendar=*-*-* *:00/15:00
+AccuracySec=30s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

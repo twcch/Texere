@@ -7,6 +7,7 @@ from audit.services import set_audit_context
 from core.api import api_error, clean_id
 from core.texts import site_text
 
+from ..revisions import content_version
 from ..utils import clean_prompt_details, replace_prompt_details
 
 _TARGET_LABELS = {"book": "作品", "chapter": "章節", "character": "角色", "prop": "物件"}
@@ -34,6 +35,19 @@ def chapter_busy() -> JsonResponse:
     409 而不是 400：這不是請求寫錯，是時機不對，等一下再來就好。
     """
     return api_error("chapter_busy", site_text("errors.busy"), 409)
+
+
+def check_content(chapter, data):
+    """手動存檔及重新生成都不能蓋過別頁的新稿。串流未回版本時使用原文核對。"""
+    if "expected_content_version" in data:
+        if data["expected_content_version"] == content_version(chapter):
+            return None
+    elif "expected_content" not in data or data["expected_content"] == chapter.content:
+        return None
+    return api_error(
+        "content_conflict", site_text("studio.content_conflict"), 409,
+        current_version=content_version(chapter), current_content=chapter.content,
+    )
 
 
 def chapter_url(book_id: int, chapter_id: int) -> str:
@@ -66,6 +80,17 @@ def clean_order_ids(raw) -> list[int] | None:
     if len(ids) != len(set(ids)):
         return None
     return ids
+
+
+def check_order(data, ids, existing):
+    """必須在交易內按畫面順序讀出目前清單。其他分頁增刪或重排後，禁止套用舊順序。"""
+    if "expected_ids" in data and ids != existing and clean_order_ids(data["expected_ids"]) != existing:
+        return api_error(
+            "order_conflict", site_text("studio.field_order_changed"), 409, current_ids=existing,
+        )
+    if ids is None or set(ids) != set(existing):
+        return api_error("invalid_order", site_text("errors.invalid_order"), 400)
+    return None
 
 
 def part_json(part, *fields: str) -> dict:

@@ -33,6 +33,7 @@ from .samples import (
     SampleError,
     create_sample,
     remove_sample,
+    sample_version,
     style_sample_stats,
     update_sample,
 )
@@ -80,6 +81,14 @@ def _initial(sample) -> dict:
     return {"title": sample.title, "focus": sample.focus, "content": sample.content, "is_active": sample.is_active}
 
 
+def _expected_version(data, sample) -> str:
+    """舊表單未送版本才用讀取時的快照。明確送出空值或格式錯誤不可取得新版本。"""
+    if "expected_version" not in data:
+        return sample_version(sample)
+    version = data["expected_version"]
+    return version if isinstance(version, str) and len(version) == 64 else ""
+
+
 def _label(sample, index) -> str:
     return sample.title or site_text("sample.untitled", n=index)
 
@@ -103,9 +112,12 @@ def _budget_text(book) -> str:
 
 def _row(sample, index, form=None) -> dict:
     """一篇範文的卡片。form 是驗證沒過、要原樣帶回畫面的那一份；沒有就以目前存的內容起一份。"""
+    form = form or StyleSampleForm(initial=_initial(sample), auto_id=_edit_auto_id(sample))
     return {
         "sample": sample,
-        "form": form or StyleSampleForm(initial=_initial(sample), auto_id=_edit_auto_id(sample)),
+        "form": form,
+        # 驗證失敗或衝突時欄位仍是作者的舊草稿，不可擅自換成伺服器的新版本。
+        "version": _expected_version(form.data, sample),
         "chars_text": _chars_text(sample),
         "updated": _updated_text(sample),
         "label": _label(sample, index),
@@ -191,7 +203,9 @@ def save_sample(request, book_id, sample_id):
     if not form.is_valid():
         return _render(request, book, edit_forms={sample.pk: form})
     try:
-        sample = update_sample(book, sample, **form.payload())
+        sample = update_sample(
+            book, sample, expected_version=_expected_version(request.POST, sample), **form.payload(),
+        )
     except SampleError as exc:
         form.add_error(None, exc.message())
         return _render(request, book, edit_forms={sample.pk: form}, status=exc.status)
@@ -237,9 +251,10 @@ def _invalid(form):
 
 
 def _card_json(book, sample) -> dict:
-    position = list(book.style_samples.values_list("pk", flat=True)).index(sample.pk) + 1
+    position = book.style_samples.filter(pk__lte=sample.pk).count()
     return {
         "id": sample.pk,
+        "version": sample_version(sample),
         "label": _label(sample, position),
         "chars": _chars_text(sample),
         "is_active": sample.is_active,
@@ -257,11 +272,14 @@ def sample_detail(request, book_id, sample_id):
     """
     book = own_book(request, book_id)
     sample = get_object_or_404(book.style_samples, pk=sample_id)
-    form = StyleSampleForm(_merged_fields(sample, json_body(request)))
+    data = json_body(request)
+    form = StyleSampleForm(_merged_fields(sample, data))
     if not form.is_valid():
         return _invalid(form)
     try:
-        sample = update_sample(book, sample, **form.payload())
+        sample = update_sample(
+            book, sample, expected_version=_expected_version(data, sample), **form.payload(),
+        )
     except SampleError as exc:
         return api_error(exc.code, exc.message(), exc.status if exc.status >= 400 else 400)
     except (StyleSample.DoesNotExist, Book.DoesNotExist):

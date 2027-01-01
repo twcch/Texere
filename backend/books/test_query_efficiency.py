@@ -106,6 +106,21 @@ class BookReadEfficiencyTests(TestCase):
             404,
         )
 
+    def test_studio_redirect_only_reads_the_latest_chapter_id(self):
+        self.client.force_login(self.author)
+        with CaptureQueriesContext(connection) as queries:
+            response = self.client.get(reverse("books:studio", args=[self.book.pk]))
+        self.assertRedirects(
+            response, reverse("books:studio_chapter", args=[self.book.pk, self.chapters[-1].pk]),
+            fetch_redirect_response=False,
+        )
+        chapter_queries = [q["sql"] for q in queries if 'FROM "books_chapter"' in q["sql"]]
+        self.assertEqual(len(chapter_queries), 1)
+        self.assertIn("LIMIT 1", chapter_queries[0])
+        for field in ("content", "published_content", "prompt", "title"):
+            self.assertNotIn(f'"books_chapter"."{field}"', chapter_queries[0])
+        self.assertFalse(any(q["sql"].startswith('UPDATE "books_chapter"') for q in queries))
+
     def test_studio_reuses_presets_and_only_reads_current_body(self):
         self.client.force_login(self.author)
         with CaptureQueriesContext(connection) as queries:
@@ -113,6 +128,8 @@ class BookReadEfficiencyTests(TestCase):
                 reverse("books:studio_chapter", args=[self.book.pk, self.chapters[0].pk]),
             )
         self.assertEqual(response.status_code, 200)
+        # 沒有過期的生成作業時，開啟工作台不必取得章節寫入權。
+        self.assertFalse(any(q["sql"].startswith('UPDATE "books_chapter"') for q in queries))
         preset_queries = [q["sql"] for q in queries if 'FROM "books_promptpresetfield"' in q["sql"]]
         # 角色、物件各一份，加上沒有細項的本章；全局已有作者填寫的細項。
         self.assertEqual(len(preset_queries), 3)
@@ -120,6 +137,10 @@ class BookReadEfficiencyTests(TestCase):
         body_queries = [q["sql"] for q in queries if re.search(r'"books_chapter"\."content"(?:,| FROM)', q["sql"])]
         self.assertEqual(len(body_queries), 1)
         self.assertIn(f'"books_chapter"."id" = {self.chapters[0].pk}', body_queries[0])
+        self.assertIn('"books_chapter"."prompt"', body_queries[0])
+        for row in response.context["chapters"]:
+            if row.pk != self.chapters[0].pk:
+                self.assertTrue({"content", "published_content", "prompt"} <= row.get_deferred_fields())
 
     def test_explicit_empty_presets_do_not_query_or_reintroduce_defaults(self):
         with self.assertNumQueries(0):

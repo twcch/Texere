@@ -262,4 +262,8 @@ def _start_reply(request, conversation, model, book, question, config):
         release_slot()
         raise
     reply.release_slot = release_slot
-    return event_stream_response(reply)
+    try:
+        return event_stream_response(reply)
+    except Exception:
+        reply.close()
+        raise

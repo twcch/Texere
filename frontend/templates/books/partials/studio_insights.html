@@ -1,0 +1,7 @@
+{% load sitetext %}
+<a id="story-open" href="{% url 'books:story_tools' book.pk %}{% if tab_in_page %}?chapter={{ chapter.pk }}{% endif %}"
+   {% if active_tab == 'story' %}class="is-current" aria-current="page"{% endif %}>
+  <svg class="workspace-tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+    <circle cx="12" cy="5" r="3"/><circle cx="5" cy="18" r="3"/><circle cx="19" cy="18" r="3"/><path d="M10 7L6 15M14 7L18 15M8 18H16"/>
+  </svg>{% t "story.title" %}
+</a>

@@ -1,10 +1,10 @@
-/* 窄螢幕先呈現搜尋與作品。切回桌機時，摘要列會隱藏，必須同步展開欄位。 */
+/* 窄螢幕先呈現搜尋與作品，有空間顯示側欄時再展開篩選。 */
 (() => {
   'use strict';
   const panel = document.querySelector('[data-discovery-filters]');
   if (!panel || typeof window.matchMedia !== 'function') return;
 
-  const narrow = window.matchMedia('(max-width: 760px)');
+  const narrow = window.matchMedia('(max-width: 959px)');
   panel.open = !narrow.matches;
   function onResize() {
     if (!narrow.matches) panel.open = true;

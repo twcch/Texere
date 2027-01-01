@@ -21,10 +21,13 @@ from .follow_defaults import DEFAULT_FOLLOW_SITE_TEXTS
 from .generation_guard_defaults import GENERATION_GUARD_SITE_TEXTS
 from .list_defaults import LIST_SITE_TEXTS
 from .media_defaults import MEDIA_SITE_TEXTS
+from .reading_defaults import READING_SITE_TEXTS
 from .recap_defaults import RECAP_SITE_TEXTS
 from .recovery_journey_defaults import RECOVERY_JOURNEY_TEXTS
 from .sample_defaults import SAMPLE_SITE_TEXTS
 from .schedule_defaults import SCHEDULE_SITE_TEXTS
+from .story_defaults import STORY_TEXTS
+from .studio_tools_defaults import STUDIO_TOOLS_TEXTS
 
 DEFAULT_SITE_TEXTS = {
     # ── 生日與限制級閱讀 ──
@@ -773,6 +776,7 @@ DEFAULT_SITE_TEXTS = {
     "gen.restored": ("生成失敗：已還原原有內容", "已還原本章原有內容，未扣點。"),
     "gen.partial_kept": ("生成失敗：保留片段", "已生成的片段保留為草稿，未扣點。"),
     "gen.no_charge": ("生成失敗：未扣點", "未扣點。"),
+    "gen.reservation_closed": ("生成逾時：預扣已退回", "本次作業已逾時，預扣點數已退回。請重新送出。"),
     "gen.error_unexpected": ("生成失敗：未預期錯誤", "生成過程發生未預期的錯誤。"),
     "gen.error_empty": ("生成失敗：空白回應", "模型沒有回傳任何內容。"),
     "newbook.error_title": ("新增小說：書名必填錯誤", "請填寫書名。"),
@@ -988,6 +992,7 @@ LEGACY_SITE_TEXT_KEYS = frozenset({
     "studio.character_suggest_btn", "studio.expand_btn", "studio.global_suggest_btn",
     "studio.prop_suggest_btn", "studio.suggest_btn",
     "plans.choose", "plans.current", "plans.current_until", "plans.locked_error",
+    "plans.lede", "plans.ecpay_stage_notice", "plans.purchase_rule",
     "plans.locked_note", "plans.pack_unit", "plans.switched", "plans.switched_no_grant",
     "studio.prompts_title", "studio.publish_title", "studio.supplement_title",
     "tx.topup",
@@ -1340,3 +1345,6 @@ DEFAULT_SITE_TEXTS.update(SCHEDULE_SITE_TEXTS)
 DEFAULT_SITE_TEXTS.update(MEDIA_SITE_TEXTS)
 DEFAULT_SITE_TEXTS.update(SAMPLE_SITE_TEXTS)
 DEFAULT_SITE_TEXTS.update(GENERATION_GUARD_SITE_TEXTS)
+DEFAULT_SITE_TEXTS.update(READING_SITE_TEXTS)
+DEFAULT_SITE_TEXTS.update(STORY_TEXTS)
+DEFAULT_SITE_TEXTS.update(STUDIO_TOOLS_TEXTS)
